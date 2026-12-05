@@ -10,7 +10,7 @@ use blake3::Hash;
 use command_group::CommandGroup;
 use crossbeam_channel::{Receiver, Sender};
 use parking_lot::Mutex;
-use raddle_model::{Build, Command, Path as TaskPath, TaskId, TaskSpec};
+use raddle_model::{Action, Build, Command, Path as TaskPath, TaskId, TaskSpec};
 use raddle_plan::NodeId;
 use wait_timeout::ChildExt;
 
@@ -19,13 +19,14 @@ use super::{
     config::BUFFER,
     fingerprint,
     history::{Entry, Files, Record},
+    operations,
 };
 
 #[derive(Clone, Copy)]
 pub struct Job<'a> {
     pub(super) node: NodeId,
     pub(super) task: TaskId,
-    pub(super) command: &'a Command,
+    pub(super) action: &'a Action,
     pub(super) previous: Option<&'a Record>,
     pub(super) rerun: bool,
 }
@@ -78,14 +79,14 @@ struct TaskRun<'a> {
     task: &'a TaskPath,
     dir: &'a Path,
     spec: &'a TaskSpec,
-    command: &'a Command,
+    action: &'a Action,
 }
 
 pub fn run<'a>(build: &'a Build, job: Job, shared: Shared<'_, 'a>) -> Done<'a> {
     let Job {
         node,
         task,
-        command,
+        action,
         previous,
         rerun,
     } = job;
@@ -95,7 +96,7 @@ pub fn run<'a>(build: &'a Build, job: Job, shared: Shared<'_, 'a>) -> Done<'a> {
         task: tasks.path(task),
         dir: build.projects().dir(tasks.project(task)),
         spec: tasks.spec(task),
-        command,
+        action,
     };
     let result = check(&run, previous.filter(|_| !rerun), shared.files)
         .and_then(|check| match check {
@@ -127,14 +128,14 @@ pub fn panicked<'a>(build: &'a Build, job: Job) -> Done<'a> {
 }
 
 fn check(run: &TaskRun, previous: Option<&Record>, files: &Mutex<Files>) -> Result<Check, ActionError> {
-    let TaskRun { dir, spec, command, .. } = *run;
-    if !spec.sources().is_empty() && fingerprint::is_empty(dir, spec.sources())? {
+    let TaskRun { dir, spec, action, .. } = *run;
+    if spec.sources().next().is_some() && fingerprint::is_empty(dir, spec.sources())? {
         return Ok(Check::NoSource);
     }
-    let inputs = fingerprint::inputs(dir, spec, command, files)?;
+    let inputs = fingerprint::inputs(dir, spec, action, files)?;
     Ok(match previous {
         Some(record)
-            if !spec.outputs().is_empty()
+            if spec.outputs().next().is_some()
                 && record.inputs == *inputs.as_bytes()
                 && record.outputs == *fingerprint::outputs(dir, spec, files)?.hash.as_bytes() =>
         {
@@ -146,7 +147,9 @@ fn check(run: &TaskRun, previous: Option<&Record>, files: &Mutex<Files>) -> Resu
 
 fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Result<Execution, ActionError> {
     let TaskRun { task, dir, spec, .. } = *run;
-    let cache = shared.cache.filter(|_| spec.cacheable() && !spec.outputs().is_empty());
+    let cache = shared
+        .cache
+        .filter(|_| spec.cacheable() && spec.outputs().next().is_some());
     let key = cache::key(inputs);
     if let Some(cache) = cache
         && !rerun
@@ -154,8 +157,14 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
     {
         return record(run, inputs, Outcome::FromCache, shared.files);
     }
-    succeeded(run.command, spawn(dir, run.command, spec.timeout(), run.node, shared)?)?;
-    let execution = record(run, inputs, Outcome::Executed, shared.files)?;
+    let did_work = match run.action {
+        Action::Exec(command) => succeeded(command, spawn(dir, command, spec.timeout(), run.node, shared)?)?,
+        Action::Delete(paths) => operations::delete(dir, paths)?,
+        Action::Copy { from, into } => operations::copy(dir, from, into)?,
+        Action::Zip { from, archive } => operations::zip(dir, from, archive)?,
+    };
+    let outcome = if did_work { Outcome::Executed } else { Outcome::UpToDate };
+    let execution = record(run, inputs, outcome, shared.files)?;
     if let (Some(cache), Entry::Stored(record)) = (cache, &execution.entry) {
         cache::store(cache, key, dir, &record.produced, task)?;
     }
@@ -243,9 +252,9 @@ fn read(reader: &mut impl Read, bytes: &mut [u8]) -> io::Result<usize> {
     }
 }
 
-fn succeeded(command: &Command, status: ExitStatus) -> Result<(), ActionError> {
+fn succeeded(command: &Command, status: ExitStatus) -> Result<bool, ActionError> {
     if status.success() {
-        return Ok(());
+        return Ok(true);
     }
     Err(ActionError::Exit {
         program: command.to_string(),

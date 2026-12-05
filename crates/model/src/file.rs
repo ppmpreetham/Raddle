@@ -5,9 +5,10 @@ use serde::Deserialize;
 use toml::Spanned;
 
 use super::{
-    Command, FilePattern, Relation, TaskSpec,
+    Relation, TaskSpec,
+    action::{Action, Command, FilePattern, MissingValue, TaskProperty, TaskType},
     name::{Include, Name, Project, Task},
-    task::Action,
+    task::Implementation,
 };
 
 const _: () = assert!(
@@ -41,7 +42,13 @@ pub struct BuildFile {
 pub struct TaskFile {
     description: Option<String>,
     group: Option<String>,
+    #[serde(rename = "type")]
+    task_type: Option<TaskType>,
     command: Option<Command>,
+    delete: Option<Vec<String>>,
+    from: Option<Vec<String>>,
+    into: Option<String>,
+    archive: Option<String>,
     #[serde(default)]
     inputs: Vec<FilePattern>,
     #[serde(default)]
@@ -65,11 +72,93 @@ pub struct TaskFile {
     finalized_by: Vec<Reference>,
 }
 
-pub fn split(task: TaskFile) -> (TaskSpec, EnumMap<Relation, Vec<Reference>>) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnknownProperty {
+    pub property: TaskProperty,
+    pub task_type: TaskType,
+}
+
+struct TypedProperties {
+    command: Option<Command>,
+    delete: Option<Vec<String>>,
+    from: Option<Vec<String>>,
+    into: Option<String>,
+    archive: Option<String>,
+}
+
+impl TypedProperties {
+    fn given(&self) -> impl Iterator<Item = TaskProperty> {
+        [
+            (TaskProperty::Command, self.command.is_some()),
+            (TaskProperty::Delete, self.delete.is_some()),
+            (TaskProperty::From, self.from.is_some()),
+            (TaskProperty::Into, self.into.is_some()),
+            (TaskProperty::Archive, self.archive.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(property, given)| given.then_some(property))
+    }
+
+    fn into_implementation(self, task_type: Option<TaskType>) -> Result<Option<Implementation>, UnknownProperty> {
+        let task_type = task_type.unwrap_or_else(|| {
+            if self.command.is_some() {
+                TaskType::Exec
+            } else {
+                TaskType::DefaultTask
+            }
+        });
+        if let Some(property) = self.given().find(|property| !task_type.properties().contains(property)) {
+            return Err(UnknownProperty { property, task_type });
+        }
+        let Self {
+            command,
+            delete,
+            from,
+            into,
+            archive,
+        } = self;
+        let missing = |property| Implementation::Invalid(MissingValue::new(task_type, property));
+        let paths = |values: Option<Vec<String>>| values.into_iter().flatten().map(FilePattern::path).collect();
+        let action = |action| Implementation::Action(action);
+        Ok(match task_type {
+            TaskType::DefaultTask => None,
+            TaskType::Exec => Some(command.map_or_else(
+                || missing(TaskProperty::Command),
+                |command| action(Action::Exec(command)),
+            )),
+            TaskType::Delete => Some(action(Action::Delete(paths(delete)))),
+            TaskType::Copy => Some(into.map_or_else(
+                || missing(TaskProperty::Into),
+                |into| {
+                    action(Action::Copy {
+                        from: paths(from),
+                        into: FilePattern::path(into),
+                    })
+                },
+            )),
+            TaskType::Zip => Some(archive.map_or_else(
+                || missing(TaskProperty::Archive),
+                |archive| {
+                    action(Action::Zip {
+                        from: paths(from),
+                        archive: FilePattern::path(archive),
+                    })
+                },
+            )),
+        })
+    }
+}
+
+pub fn split(task: TaskFile) -> Result<(TaskSpec, EnumMap<Relation, Vec<Reference>>), UnknownProperty> {
     let TaskFile {
         description,
         group,
+        task_type,
         command,
+        delete,
+        from,
+        into,
+        archive,
         inputs,
         sources,
         outputs,
@@ -82,10 +171,17 @@ pub fn split(task: TaskFile) -> (TaskSpec, EnumMap<Relation, Vec<Reference>>) {
         should_run_after,
         finalized_by,
     } = task;
+    let typed = TypedProperties {
+        command,
+        delete,
+        from,
+        into,
+        archive,
+    };
     let spec = TaskSpec {
         description: description.map(Cow::Owned),
         group: group.map(Cow::Owned),
-        action: command.map(Action::Command),
+        implementation: typed.into_implementation(task_type)?,
         inputs,
         sources,
         outputs,
@@ -94,8 +190,8 @@ pub fn split(task: TaskFile) -> (TaskSpec, EnumMap<Relation, Vec<Reference>>) {
         cacheable,
         timeout,
     };
-    (
+    Ok((
         spec,
         EnumMap::from_array([depends_on, must_run_after, should_run_after, finalized_by]),
-    )
+    ))
 }

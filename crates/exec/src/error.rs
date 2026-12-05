@@ -2,7 +2,7 @@ use std::{error::Error, fmt, io, path::PathBuf};
 
 use derive_more::From;
 use miette::Diagnostic;
-use raddle_model::Path;
+use raddle_model::{MissingValue, Path};
 use thiserror::Error;
 
 #[derive(Debug, Error, Diagnostic)]
@@ -34,6 +34,35 @@ pub enum ActionError {
     Panic,
     #[error("Timeout has been exceeded")]
     Timeout,
+    #[error("Unable to delete {} '{}'", if *.directory { "directory" } else { "file" }, .path.display())]
+    Remove {
+        path: PathBuf,
+        directory: bool,
+        #[source]
+        source: io::Error,
+    },
+    #[error("Could not copy file '{}' to '{}'.", .from.display(), .to.display())]
+    Copy {
+        from: PathBuf,
+        to: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("Could not add file '{}' to ZIP '{}'.", .file.display(), .archive.display())]
+    Zip {
+        file: PathBuf,
+        archive: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("Entry {entry} is a duplicate but no duplicate handling strategy has been set.")]
+    Duplicate { entry: String },
+    #[error("Could not create ZIP '{}'.", .archive.display())]
+    ZipCreate {
+        archive: PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error("Failed to load cache entry {key} for task '{task}': {source}")]
     CacheLoad {
         key: String,
@@ -92,9 +121,22 @@ pub enum Warning {
 #[diagnostic(code(raddle::stalled))]
 pub struct Stalled;
 
+#[derive(Debug)]
+pub struct Invalid<'a> {
+    pub task: &'a Path,
+    pub problem: MissingValue,
+}
+
+impl fmt::Display for Invalid<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.problem.describe(self.task))
+    }
+}
+
 #[derive(Debug, From)]
 pub enum BuildFailure<'a> {
     Task(TaskFailure<'a>),
+    Invalid(Invalid<'a>),
     Stalled(Stalled),
 }
 
@@ -102,6 +144,7 @@ impl fmt::Display for BuildFailure<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Task(failure) => failure.fmt(f),
+            Self::Invalid(invalid) => invalid.fmt(f),
             Self::Stalled(stalled) => stalled.fmt(f),
         }
     }
@@ -111,7 +154,7 @@ impl Error for BuildFailure<'_> {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Task(failure) => failure.source(),
-            Self::Stalled(_) => None,
+            Self::Invalid(_) | Self::Stalled(_) => None,
         }
     }
 }

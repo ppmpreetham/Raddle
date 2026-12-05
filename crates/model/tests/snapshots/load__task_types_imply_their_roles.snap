@@ -1,0 +1,12 @@
+---
+source: crates/model/tests/load.rs
+description: "--- build.toml\n[tasks.clean]\ntype = \"Delete\"\ndelete = [\"out\"]\n[tasks.copy]\ntype = \"Copy\"\nfrom = [\"src\"]\ninto = \"out/copy\"\n[tasks.dist]\ntype = \"Zip\"\nfrom = [\"out/copy\"]\narchive = \"out/dist.zip\"\n[tasks.run]\ncommand = [\"rustc\", \"--version\"]\n"
+---
+:clean ("Delete", "raddle.Delete") Some(Destroyer)
+:copy ("Copy", "raddle.Copy") Some(Producer)
+:dist ("Zip", "raddle.Zip") Some(Producer)
+:help ("Help", "raddle.Help") None
+:projects ("ProjectReportTask", "raddle.ProjectReportTask") None
+:properties ("PropertyReportTask", "raddle.PropertyReportTask") None
+:run ("Exec", "raddle.Exec") None
+:tasks ("TaskReportTask", "raddle.TaskReportTask") None

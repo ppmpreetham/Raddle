@@ -1,0 +1,13 @@
+---
+source: crates/exec/tests/execute.rs
+description: "--- src/a.txt\na\n--- src/nested/b.txt\nb\n--- extra.txt\nx\n--- build.toml\n[tasks.copy]\ntype = \"Copy\"\nfrom = [\"src\", \"extra.txt\"]\ninto = \"out/copy\"\n[tasks.dist]\ntype = \"Zip\"\nfrom = [\"out/copy\"]\narchive = \"out/dist.zip\"\ndepends-on = [\"copy\"]\n[tasks.clean]\ntype = \"Delete\"\ndelete = [\"out\"]\n[tasks.empty]\ntype = \"Copy\"\nfrom = [\"missing\"]\ninto = \"out/none\"\n"
+---
+2 actionable tasks: 2 executed
+copied ["out/copy", "out/copy/a.txt", "out/copy/extra.txt", "out/copy/nested", "out/copy/nested/b.txt"]
+entries ["a.txt", "extra.txt", "nested/", "nested/b.txt"]
+2 actionable tasks: 2 up-to-date
+1 actionable task: 1 executed
+1 actionable task: 1 up-to-date
+2 actionable tasks: 2 executed
+reproducible true
+empty []

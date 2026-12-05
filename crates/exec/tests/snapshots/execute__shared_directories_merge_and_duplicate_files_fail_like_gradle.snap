@@ -1,0 +1,9 @@
+---
+source: crates/exec/tests/execute.rs
+description: "--- a/pkg/one.txt\n1\n--- b/pkg/two.txt\n2\n--- c/pkg/one.txt\n3\n--- build.toml\n[tasks.merge]\ntype = \"Copy\"\nfrom = [\"a\", \"b\"]\ninto = \"out/merged\"\n[tasks.pack]\ntype = \"Zip\"\nfrom = [\"a\", \"b\"]\narchive = \"out/pack.zip\"\n[tasks.clash]\ntype = \"Copy\"\nfrom = [\"a\", \"c\"]\ninto = \"out/clash\"\n"
+---
+1 actionable task: 1 executed
+1 actionable task: 1 executed
+1 actionable task: 1 executed
+Execution failed for task ':clash'.
+> Entry pkg/one.txt is a duplicate but no duplicate handling strategy has been set.

@@ -5,6 +5,7 @@ mod console;
 mod error;
 mod fingerprint;
 mod history;
+mod operations;
 mod outcome;
 mod readiness;
 mod schedule;

@@ -1,22 +1,14 @@
-use std::{
-    borrow::Cow,
-    fmt,
-    hash::{Hash, Hasher},
-    iter::{self, Peekable},
-    process,
-    time::Duration,
-};
+use std::{borrow::Cow, iter::Peekable, time::Duration};
 
 use derive_more::{From, Into};
 use enum_map::{Enum, EnumMap};
-use glob::{Pattern, PatternError};
 use raddle_rows::Rows;
-use serde::Deserialize;
 use strum::{EnumCount, EnumIter};
 use typed_index_collections::TiVec;
 
 use super::{
     Path, ProjectId,
+    action::{Action, FilePattern, MissingValue, TaskType},
     builtin::Builtin,
     config::HELP_GROUP,
     option::{self, Argument, OptionError, TaskOption},
@@ -33,70 +25,6 @@ pub enum Relation {
     FinalizedBy,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "Vec<String>")]
-pub struct Command {
-    program: String,
-    args: Vec<String>,
-}
-
-impl fmt::Display for Command {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.program)
-    }
-}
-
-impl Hash for Command {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        iter::once(&self.program).chain(&self.args).for_each(|word| {
-            state.write(&u64::try_from(word.len()).unwrap_or(u64::MAX).to_le_bytes());
-            state.write(word.as_bytes());
-        });
-    }
-}
-
-impl From<&Command> for process::Command {
-    fn from(command: &Command) -> Self {
-        let mut process = Self::new(&command.program);
-        process.args(&command.args);
-        process
-    }
-}
-
-impl TryFrom<Vec<String>> for Command {
-    type Error = &'static str;
-
-    fn try_from(words: Vec<String>) -> Result<Self, Self::Error> {
-        let mut words = words.into_iter();
-        let program = words
-            .next()
-            .filter(|program| !program.is_empty())
-            .ok_or("a command must name a program")?;
-        Ok(Self {
-            program,
-            args: words.collect(),
-        })
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "String")]
-pub struct FilePattern(String);
-
-impl AsRef<str> for FilePattern {
-    fn as_ref(&self) -> &str {
-        &self.0
-    }
-}
-
-impl TryFrom<String> for FilePattern {
-    type Error = PatternError;
-
-    fn try_from(pattern: String) -> Result<Self, PatternError> {
-        Pattern::new(&pattern).map(|_| Self(pattern))
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Enum, EnumCount)]
 pub enum Role {
     Destroyer,
@@ -107,21 +35,23 @@ pub enum Role {
 pub enum Work<'a> {
     Disabled,
     Lifecycle,
-    Command(&'a Command),
+    Action(&'a Action),
     Builtin(Builtin),
+    Invalid(MissingValue),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Action {
-    Command(Command),
+pub(crate) enum Implementation {
+    Action(Action),
     Builtin(Builtin),
+    Invalid(MissingValue),
 }
 
 #[derive(Debug)]
 pub struct TaskSpec {
     pub(crate) description: Option<Cow<'static, str>>,
     pub(crate) group: Option<Cow<'static, str>>,
-    pub(crate) action: Option<Action>,
+    pub(crate) implementation: Option<Implementation>,
     pub(crate) inputs: Vec<FilePattern>,
     pub(crate) sources: Vec<FilePattern>,
     pub(crate) outputs: Vec<FilePattern>,
@@ -143,28 +73,36 @@ impl TaskSpec {
     }
 
     #[must_use]
-    pub const fn role(&self) -> Option<Role> {
-        match (self.destroys.is_empty(), self.outputs.is_empty()) {
-            (false, _) => Some(Role::Destroyer),
-            (true, false) => Some(Role::Producer),
-            (true, true) => None,
+    pub fn role(&self) -> Option<Role> {
+        match (self.destroys().next(), self.outputs().next()) {
+            (Some(_), _) => Some(Role::Destroyer),
+            (None, Some(_)) => Some(Role::Producer),
+            (None, None) => None,
         }
     }
 
     #[must_use]
     pub const fn work(&self) -> Work<'_> {
-        match (&self.action, self.enabled) {
+        match (&self.implementation, self.enabled) {
             (_, false) => Work::Disabled,
             (None, true) => Work::Lifecycle,
-            (Some(Action::Command(command)), true) => Work::Command(command),
-            (Some(Action::Builtin(builtin)), true) => Work::Builtin(*builtin),
+            (Some(Implementation::Action(action)), true) => Work::Action(action),
+            (Some(Implementation::Builtin(builtin)), true) => Work::Builtin(*builtin),
+            (Some(Implementation::Invalid(missing)), true) => Work::Invalid(*missing),
+        }
+    }
+
+    const fn action(&self) -> Option<&Action> {
+        match &self.implementation {
+            Some(Implementation::Action(action)) => Some(action),
+            Some(Implementation::Builtin(_) | Implementation::Invalid(_)) | None => None,
         }
     }
 
     const fn builtin(&self) -> Option<Builtin> {
-        match self.action {
-            Some(Action::Builtin(builtin)) => Some(builtin),
-            Some(Action::Command(_)) | None => None,
+        match self.implementation {
+            Some(Implementation::Builtin(builtin)) => Some(builtin),
+            Some(Implementation::Action(_) | Implementation::Invalid(_)) | None => None,
         }
     }
 
@@ -184,11 +122,13 @@ impl TaskSpec {
     }
 
     #[must_use]
-    pub const fn type_name(&self) -> (&'static str, &'static str) {
-        match &self.action {
-            Some(Action::Builtin(builtin)) => builtin.type_name(),
-            Some(Action::Command(_)) => ("Exec", "raddle.Exec"),
-            None => ("DefaultTask", "raddle.DefaultTask"),
+    pub fn type_name(&self) -> (&'static str, &'static str) {
+        let task_type = |task_type: TaskType| (task_type.into(), task_type.qualified());
+        match &self.implementation {
+            Some(Implementation::Builtin(builtin)) => builtin.type_name(),
+            Some(Implementation::Action(action)) => task_type(action.task_type()),
+            Some(Implementation::Invalid(missing)) => task_type(missing.task_type()),
+            None => task_type(TaskType::DefaultTask),
         }
     }
 
@@ -196,7 +136,7 @@ impl TaskSpec {
         Self {
             description: Some(builtin.description(project, has_children)),
             group: Some(Cow::Borrowed(HELP_GROUP)),
-            action: Some(Action::Builtin(builtin)),
+            implementation: Some(Implementation::Builtin(builtin)),
             inputs: Vec::new(),
             sources: Vec::new(),
             outputs: Vec::new(),
@@ -207,9 +147,8 @@ impl TaskSpec {
         }
     }
 
-    #[must_use]
-    pub fn sources(&self) -> &[FilePattern] {
-        &self.sources
+    pub fn sources(&self) -> impl Iterator<Item = &FilePattern> + Clone {
+        self.sources.iter().chain(self.action().map_or_default(Action::sources))
     }
 
     #[must_use]
@@ -227,9 +166,14 @@ impl TaskSpec {
         &self.inputs
     }
 
-    #[must_use]
-    pub fn outputs(&self) -> &[FilePattern] {
-        &self.outputs
+    pub fn outputs(&self) -> impl Iterator<Item = &FilePattern> + Clone {
+        self.outputs.iter().chain(self.action().and_then(Action::outputs))
+    }
+
+    pub fn destroys(&self) -> impl Iterator<Item = &FilePattern> + Clone {
+        self.destroys
+            .iter()
+            .chain(self.action().map_or_default(Action::destroys))
     }
 }
 

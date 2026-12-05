@@ -8,7 +8,7 @@ use std::{
 use blake3::{Hash, Hasher};
 use glob::Pattern;
 use parking_lot::Mutex;
-use raddle_model::{Command, FilePattern, TaskSpec};
+use raddle_model::{Action, FilePattern, TaskSpec};
 use walkdir::WalkDir;
 
 use super::{
@@ -17,18 +17,17 @@ use super::{
     history::{FileHash, Files, Record},
 };
 
-pub fn inputs(dir: &Path, spec: &TaskSpec, command: &Command, cache: &Mutex<Files>) -> Result<Hash, ActionError> {
+pub fn inputs(dir: &Path, spec: &TaskSpec, action: &Action, cache: &Mutex<Files>) -> Result<Hash, ActionError> {
     let mut hasher = Hasher::new();
-    command.hash(&mut Feed(&mut hasher));
-    spec.outputs()
-        .iter()
-        .for_each(|pattern| word(&mut hasher, pattern.as_ref()));
+    action.hash(&mut Feed(&mut hasher));
+    hasher.update(&u64::try_from(spec.outputs().count()).unwrap_or(u64::MAX).to_le_bytes());
+    spec.outputs().for_each(|pattern| word(&mut hasher, pattern.as_ref()));
     hash_files(&mut hasher, dir, spec.inputs(), cache)?;
     hash_files(&mut hasher, dir, spec.sources(), cache)?;
     Ok(hasher.finalize())
 }
 
-pub fn is_empty(dir: &Path, patterns: &[FilePattern]) -> Result<bool, ActionError> {
+pub fn is_empty<'a>(dir: &Path, patterns: impl IntoIterator<Item = &'a FilePattern>) -> Result<bool, ActionError> {
     Ok(files(dir, patterns)?.is_empty())
 }
 
@@ -70,10 +69,10 @@ pub fn outputs(dir: &Path, spec: &TaskSpec, cache: &Mutex<Files>) -> Result<Outp
     })
 }
 
-fn hash_files(
+fn hash_files<'a>(
     hasher: &mut Hasher,
     dir: &Path,
-    patterns: &[FilePattern],
+    patterns: impl IntoIterator<Item = &'a FilePattern>,
     cache: &Mutex<Files>,
 ) -> Result<Vec<PathBuf>, ActionError> {
     files(dir, patterns)?
@@ -103,11 +102,17 @@ fn snapshot(file: &Path, cache: &Mutex<Files>) -> io::Result<[u8; 32]> {
     Ok(hash)
 }
 
-pub fn files(dir: &Path, patterns: &[FilePattern]) -> Result<Vec<PathBuf>, ActionError> {
+pub fn files<'a>(dir: &Path, patterns: impl IntoIterator<Item = &'a FilePattern>) -> Result<Vec<PathBuf>, ActionError> {
     let base = Pattern::escape(&dir.to_string_lossy());
-    let mut files = patterns.iter().try_fold(Vec::new(), |mut files, pattern| {
-        let literal = Pattern::escape(pattern.as_ref()) == pattern.as_ref();
-        glob::glob(&format!("{base}/{}", pattern.as_ref()))
+    let mut files = patterns.into_iter().try_fold(Vec::new(), |mut files, pattern| {
+        let escaped = Pattern::escape(pattern.as_ref());
+        let literal = pattern.is_literal() || escaped == pattern.as_ref();
+        let text = if pattern.is_literal() {
+            &escaped
+        } else {
+            pattern.as_ref()
+        };
+        glob::glob(&format!("{base}/{text}"))
             .map_err(|error| unreadable(dir.to_path_buf(), io::Error::new(ErrorKind::InvalidInput, error)))?
             .try_for_each(|found| {
                 let found = found.map_err(|error| unreadable(error.path().to_path_buf(), error.into()))?;

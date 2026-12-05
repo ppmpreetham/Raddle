@@ -180,3 +180,62 @@ fn build_src_is_reserved() {
     "#};
     assert_fixture_snapshot!(fixture, render(fixture, ""));
 }
+
+#[test]
+fn task_types_check_their_properties_like_gradle() {
+    let fixtures = [
+        indoc! {r#"
+            --- build.toml
+            [tasks.clean]
+            type = "Delete"
+            into = "out"
+        "#},
+        indoc! {r#"
+            --- settings.toml
+            name = "demo"
+            --- build.toml
+            [tasks.copy]
+            type = "Copy"
+            from = ["src"]
+        "#},
+        indoc! {r#"
+            --- build.toml
+            [tasks.lifecycle]
+            delete = ["out"]
+        "#},
+    ];
+    let out = fixtures.map(|fixture| render(fixture, "")).join("\n");
+    assert_fixture_snapshot!(fixtures.join("\n"), out);
+}
+
+#[test]
+fn task_types_imply_their_roles() {
+    let fixture = indoc! {r#"
+        --- build.toml
+        [tasks.clean]
+        type = "Delete"
+        delete = ["out"]
+        [tasks.copy]
+        type = "Copy"
+        from = ["src"]
+        into = "out/copy"
+        [tasks.dist]
+        type = "Zip"
+        from = ["out/copy"]
+        archive = "out/dist.zip"
+        [tasks.run]
+        command = ["rustc", "--version"]
+    "#};
+    let dir = unpack(fixture).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let tasks = build.tasks();
+    let out = tasks
+        .ids()
+        .map(|task| {
+            let spec = tasks.spec(task);
+            format!("{} {:?} {:?}", tasks.path(task), spec.type_name(), spec.role())
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_fixture_snapshot!(fixture, out);
+}

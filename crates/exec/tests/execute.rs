@@ -1,9 +1,18 @@
-use std::{error::Error, fmt::Write, fs, iter, num::NonZeroUsize, path::Path};
+use std::{
+    borrow::Cow,
+    error::Error,
+    fmt::Write,
+    fs, iter,
+    num::NonZeroUsize,
+    path::{MAIN_SEPARATOR, Path},
+};
 
 use raddle_exec::{Options, execute};
 use raddle_model::{StartParameter, load};
 use raddle_plan::plan;
 use raddle_testing::{assert_fixture_snapshot, indoc, unpack};
+use walkdir::WalkDir;
+use zip::ZipArchive;
 
 const NOTHING: &[&str] = &[];
 
@@ -495,4 +504,124 @@ fn parallel_tasks_with_the_same_key_share_one_entry() {
         .for_each(|out| fs::remove_dir_all(dir.path().join(out)).expect("outputs are removable"));
     let loaded = summary(dir.path(), &["compile"], parallel);
     assert_fixture_snapshot!(TWINS, format!("{stored}\n{loaded}"));
+}
+
+const TYPED: &str = indoc! {r#"
+    --- src/a.txt
+    a
+    --- src/nested/b.txt
+    b
+    --- extra.txt
+    x
+    --- build.toml
+    [tasks.copy]
+    type = "Copy"
+    from = ["src", "extra.txt"]
+    into = "out/copy"
+    [tasks.dist]
+    type = "Zip"
+    from = ["out/copy"]
+    archive = "out/dist.zip"
+    depends-on = ["copy"]
+    [tasks.clean]
+    type = "Delete"
+    delete = ["out"]
+    [tasks.empty]
+    type = "Copy"
+    from = ["missing"]
+    into = "out/none"
+"#};
+
+#[test]
+fn task_types_copy_zip_and_delete_like_gradle() {
+    let dir = unpack(TYPED).expect("fixture unpacks");
+    let run = |tasks: &[&str]| summary(dir.path(), tasks, OPTIONS);
+    let archive = dir.path().join("out/dist.zip");
+    let built = run(&["dist"]);
+    let copied = WalkDir::new(dir.path().join("out/copy"))
+        .sort_by_file_name()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            Some(
+                entry
+                    .path()
+                    .strip_prefix(dir.path())
+                    .ok()?
+                    .to_string_lossy()
+                    .replace(MAIN_SEPARATOR, "/"),
+            )
+        })
+        .collect::<Vec<_>>();
+    let bytes = fs::read(&archive).expect("archive exists");
+    let entries = ZipArchive::new(fs::File::open(&archive).expect("archive opens"))
+        .and_then(|zip| {
+            zip.file_names()
+                .map(|name| name.map(Cow::into_owned))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .expect("archive reads");
+    let unchanged = run(&["dist"]);
+    let cleaned = run(&["clean"]);
+    let nothing = run(&["clean"]);
+    let rebuilt = run(&["dist"]);
+    let reproducible = fs::read(&archive).is_ok_and(|again| again == bytes);
+    let empty = run(&["empty"]);
+    let out = [
+        built,
+        format!("copied {copied:?}"),
+        format!("entries {entries:?}"),
+        unchanged,
+        cleaned,
+        nothing,
+        rebuilt,
+        format!("reproducible {reproducible}"),
+        format!("empty [{empty}]"),
+    ];
+    assert_fixture_snapshot!(TYPED, out.join("\n"));
+}
+
+const DUPLICATES: &str = indoc! {r#"
+    --- a/pkg/one.txt
+    1
+    --- b/pkg/two.txt
+    2
+    --- c/pkg/one.txt
+    3
+    --- build.toml
+    [tasks.merge]
+    type = "Copy"
+    from = ["a", "b"]
+    into = "out/merged"
+    [tasks.pack]
+    type = "Zip"
+    from = ["a", "b"]
+    archive = "out/pack.zip"
+    [tasks.clash]
+    type = "Copy"
+    from = ["a", "c"]
+    into = "out/clash"
+"#};
+
+#[test]
+fn shared_directories_merge_and_duplicate_files_fail_like_gradle() {
+    let out = ["merge", "pack", "clash"]
+        .map(|task| summaries(DUPLICATES, &[task], &[OPTIONS]))
+        .join("\n");
+    assert_fixture_snapshot!(DUPLICATES, out);
+}
+
+const INCOMPLETE: &str = indoc! {r#"
+    --- build.toml
+    [tasks.dist]
+    type = "Zip"
+    from = ["src"]
+"#};
+
+#[test]
+fn missing_task_values_fail_only_when_the_task_runs() {
+    let out = [&["tasks"][..], &["dist"]]
+        .map(|tasks| summaries(INCOMPLETE, tasks, &[OPTIONS]))
+        .join("\n---\n");
+    assert_fixture_snapshot!(INCOMPLETE, out);
 }

@@ -7,7 +7,7 @@ use std::{
 use crossbeam_channel::Sender;
 use fixedbitset::FixedBitSet;
 use parking_lot::Mutex;
-use raddle_model::{Build, Command, Work};
+use raddle_model::{Action, Build, Work};
 use raddle_plan::{ExecutionPlan, NodeId, Progress};
 use raddle_text::terse;
 use smallvec::SmallVec;
@@ -18,7 +18,7 @@ use super::{
     action::{self, Chunk, Done, Job, Message, Shared},
     config::RECYCLED,
     console::Console,
-    error::Stalled,
+    error::{Invalid, Stalled},
     history::{Entry, Files, Tasks},
     readiness::Readiness,
 };
@@ -139,7 +139,15 @@ impl<'a: 'p, 'p> Scheduler<'a, 'p> {
         let tasks = self.build.tasks();
         let work = tasks.spec(task).work();
         let outcome = match work {
-            Work::Command(command) => return self.submit(node, command, jobs),
+            Work::Action(action) => return self.submit(node, action, jobs),
+            Work::Invalid(problem) => {
+                self.summary.fail(Invalid {
+                    task: tasks.path(task),
+                    problem,
+                });
+                self.aborted = !self.options.keep_going;
+                Outcome::Failed
+            }
             Work::Disabled => Outcome::Skipped,
             Work::Lifecycle
                 if self
@@ -161,13 +169,13 @@ impl<'a: 'p, 'p> Scheduler<'a, 'p> {
         self.readiness.settle(self.plan, node, outcome.into());
     }
 
-    fn submit(&mut self, node: NodeId, command: &'p Command, jobs: &Sender<Job<'p>>) {
+    fn submit(&mut self, node: NodeId, action: &'p Action, jobs: &Sender<Job<'p>>) {
         let task = self.plan.tasks()[node];
         let tasks = self.build.tasks();
         let job = Job {
             node,
             task,
-            command,
+            action,
             previous: self.history.get(tasks.path(task).as_ref()),
             rerun: self.options.rerun || self.plan.reruns(node),
         };

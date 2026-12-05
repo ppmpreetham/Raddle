@@ -60,6 +60,7 @@ raddle build -x test --parallel --continue
 - [x] `sources` with `NO-SOURCE` and cleanup of previous outputs, task `timeout`
 - [x] properties: `gradle.properties` in the build, each project and the user home, `ORG_GRADLE_PROJECT_*`, `-Dorg.gradle.project.*`, `-P`, `-g`, the `properties` report with `--property`, `org.gradle.parallel` and `org.gradle.workers.max`
 - [x] local build cache: `cacheable` tasks, `--build-cache`, `--no-build-cache`, `org.gradle.caching`, `FROM-CACHE`
+- [x] task types `Exec`, `Delete`, `Copy`, `Zip` with gradle property checks, reproducible archives
 - [x] gradle command line parsing: unknown options before the first task, `--`, short option clusters
 - [ ] plugin and task-type mechanism: `apply plugin`, plugin resolution, plugin development
 - [ ] lazy properties and providers: `Property`, `Provider`, output to input wiring

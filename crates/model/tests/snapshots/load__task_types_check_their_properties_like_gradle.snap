@@ -1,0 +1,14 @@
+---
+source: crates/model/tests/load.rs
+description: "--- build.toml\n[tasks.clean]\ntype = \"Delete\"\ninto = \"out\"\n\n--- settings.toml\nname = \"demo\"\n--- build.toml\n[tasks.copy]\ntype = \"Copy\"\nfrom = [\"src\"]\n\n--- build.toml\n[tasks.lifecycle]\ndelete = [\"out\"]\n"
+---
+error: Could not set unknown property 'into' for task ':clean' of type raddle.Delete.
+current: :
+: (root project 'demo')
+:copy
+:help
+:projects
+:properties
+:tasks
+
+error: Could not set unknown property 'delete' for task ':lifecycle' of type raddle.DefaultTask.

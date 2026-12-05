@@ -1,0 +1,191 @@
+use std::{
+    fs::{self, File},
+    io::{self, ErrorKind},
+    path::{Path, PathBuf},
+};
+
+use itertools::Itertools;
+use raddle_model::FilePattern;
+use rustc_hash::FxHashSet;
+use walkdir::WalkDir;
+use zip::{CompressionMethod, DateTime, ZipWriter, write::SimpleFileOptions};
+
+use super::{
+    ActionError,
+    config::{ARCHIVE_DATE, ARCHIVE_DIRECTORY_MODE, ARCHIVE_FILE_MODE},
+};
+
+struct Entry {
+    source: PathBuf,
+    relative: PathBuf,
+    directory: bool,
+}
+
+pub fn delete(dir: &Path, paths: &[FilePattern]) -> Result<bool, ActionError> {
+    paths.iter().try_fold(false, |deleted, path| {
+        let path = dir.join(path.as_ref());
+        let directory = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata.is_dir(),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(deleted),
+            Err(source) => {
+                return Err(ActionError::Remove {
+                    path,
+                    directory: false,
+                    source,
+                });
+            }
+        };
+        let removed = if directory {
+            fs::remove_dir_all(&path)
+        } else {
+            fs::remove_file(&path)
+        };
+        removed.map(|()| true).map_err(|source| ActionError::Remove {
+            path,
+            directory,
+            source,
+        })
+    })
+}
+
+pub fn copy(dir: &Path, from: &[FilePattern], into: &FilePattern) -> Result<bool, ActionError> {
+    let target = dir.join(into.as_ref());
+    visit(dir, from, |source, relative, directory| {
+        let destination = target.join(relative);
+        let copied = if directory {
+            fs::create_dir_all(&destination)
+        } else {
+            destination
+                .parent()
+                .map_or(Ok(()), fs::create_dir_all)
+                .and_then(|()| fs::copy(&source, &destination).map(drop))
+        };
+        copied.map_err(|error| ActionError::Copy {
+            from: source,
+            to: destination,
+            source: error,
+        })
+    })
+    .map(|()| true)
+}
+
+pub fn zip(dir: &Path, from: &[FilePattern], archive: &FilePattern) -> Result<bool, ActionError> {
+    let archive = dir.join(archive.as_ref());
+    let (year, month, day) = ARCHIVE_DATE;
+    let options = SimpleFileOptions::default()
+        .compression_method(CompressionMethod::Deflated)
+        .last_modified_time(DateTime::from_date_and_time(year, month, day, 0, 0, 0).unwrap_or_default());
+    let written = archive
+        .parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| File::create(&archive))
+        .map_err(Failure::Create)
+        .and_then(|file| {
+            let mut writer = ZipWriter::new(file);
+            visit(dir, from, |source, relative, directory| {
+                add(&mut writer, source, relative, directory, options)
+            })?;
+            writer
+                .finish()
+                .map(drop)
+                .map_err(|error| Failure::Create(io::Error::other(error)))
+        });
+    written.map(|()| true).map_err(|failure| match failure {
+        Failure::Walk(error) => error,
+        Failure::Add(file, source) => ActionError::Zip { file, archive, source },
+        Failure::Create(source) => ActionError::ZipCreate { archive, source },
+    })
+}
+
+enum Failure {
+    Walk(ActionError),
+    Add(PathBuf, io::Error),
+    Create(io::Error),
+}
+
+impl From<ActionError> for Failure {
+    fn from(error: ActionError) -> Self {
+        Self::Walk(error)
+    }
+}
+
+fn add(
+    writer: &mut ZipWriter<File>,
+    source: PathBuf,
+    relative: &Path,
+    directory: bool,
+    options: SimpleFileOptions,
+) -> Result<(), Failure> {
+    let added = if directory {
+        writer
+            .add_directory_from_path(relative, options.unix_permissions(ARCHIVE_DIRECTORY_MODE))
+            .map_err(io::Error::other)
+    } else {
+        writer
+            .start_file_from_path(relative, options.unix_permissions(ARCHIVE_FILE_MODE))
+            .map_err(io::Error::other)
+            .and_then(|()| File::open(&source))
+            .and_then(|mut file| io::copy(&mut file, writer).map(drop))
+    };
+    added.map_err(|error| Failure::Add(source, error))
+}
+
+fn visit<E: From<ActionError>>(
+    dir: &Path,
+    from: &[FilePattern],
+    mut apply: impl FnMut(PathBuf, &Path, bool) -> Result<(), E>,
+) -> Result<(), E> {
+    let mut seen = FxHashSet::default();
+    entries(dir, from).try_for_each(|entry| {
+        let Entry {
+            source,
+            relative,
+            directory,
+        } = entry?;
+        if seen.contains(&relative) {
+            return if directory {
+                Ok(())
+            } else {
+                Err(ActionError::Duplicate {
+                    entry: relative.iter().map(|part| part.to_string_lossy()).join("/"),
+                }
+                .into())
+            };
+        }
+        apply(source, &relative, directory)?;
+        seen.insert(relative);
+        Ok(())
+    })
+}
+
+fn entries<'a>(dir: &'a Path, from: &'a [FilePattern]) -> impl Iterator<Item = Result<Entry, ActionError>> + 'a {
+    from.iter()
+        .map(|root| dir.join(root.as_ref()))
+        .filter(|root| root.exists())
+        .flat_map(|root| {
+            let directory = root.is_dir();
+            WalkDir::new(&root)
+                .min_depth(usize::from(directory))
+                .sort_by_file_name()
+                .into_iter()
+                .map(move |entry| {
+                    let entry = entry.map_err(|error| ActionError::Fingerprint {
+                        path: error.path().unwrap_or(&root).to_path_buf(),
+                        source: error.into(),
+                    })?;
+                    let relative = if directory {
+                        entry
+                            .path()
+                            .strip_prefix(&root)
+                            .map_or_else(|_| entry.path().to_path_buf(), Path::to_path_buf)
+                    } else {
+                        PathBuf::from(entry.file_name())
+                    };
+                    Ok(Entry {
+                        directory: entry.file_type().is_dir(),
+                        source: entry.into_path(),
+                        relative,
+                    })
+                })
+        })
+}

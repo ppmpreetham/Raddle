@@ -14,7 +14,7 @@ use typed_index_collections::TiVec;
 use super::{
     Builtin, LoadError, LoadErrorKind, Path, ProjectId, Projects, Relation, TaskId, TaskSpec, Tasks,
     error::{ReferenceError, Source},
-    file::{self, Reference, TaskFile},
+    file::{self, Reference, TaskFile, UnknownProperty},
     name::{Name, Task},
 };
 
@@ -85,8 +85,13 @@ fn declare(
 ) -> Result<Vec<Declared>, LoadError> {
     let mut declared = tasks
         .into_iter()
-        .map(|(name, task)| (Cow::Owned(name.into_string()), file::split(task)))
-        .collect::<BTreeMap<_, _>>();
+        .map(|(name, task)| {
+            let name = name.into_string();
+            let split =
+                file::split(task).map_err(|problem| misconfigured(projects.path(project).child(&name), problem))?;
+            Ok((Cow::Owned(name), split))
+        })
+        .collect::<Result<BTreeMap<_, _>, LoadError>>()?;
     let display = projects.display(project).to_string();
     let has_children = !projects.children(project).is_empty();
     Builtin::iter().try_for_each(|builtin| match declared.entry(Cow::Borrowed(builtin.name())) {
@@ -103,6 +108,16 @@ fn declare(
         .into_iter()
         .map(|(name, (spec, references))| (project, projects.path(project).child(&name), spec, references))
         .collect())
+}
+
+fn misconfigured(task: Path, problem: UnknownProperty) -> LoadError {
+    let UnknownProperty { property, task_type } = problem;
+    LoadErrorKind::UnknownProperty {
+        task,
+        property,
+        task_type,
+    }
+    .into()
 }
 
 struct Resolver<'a> {

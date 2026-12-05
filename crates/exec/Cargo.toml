@@ -16,6 +16,7 @@ crossbeam-channel.workspace = true
 derive_more.workspace = true
 fixedbitset.workspace = true
 glob.workspace = true
+itertools.workspace = true
 miette.workspace = true
 postcard.workspace = true
 rustc-hash.workspace = true
@@ -27,9 +28,10 @@ walkdir.workspace = true
 wait-timeout.workspace = true
 parking_lot.workspace = true
 command-group.workspace = true
-tar = "0.4.46"
-flate2 = "1.1.11"
+tar.workspace = true
+flate2.workspace = true
 tempfile.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

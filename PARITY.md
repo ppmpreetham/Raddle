@@ -17,6 +17,10 @@
 - tasks with outputs outside their project directory are never cached; gradle stores every output root wherever it lives
 - the cache key hashes the command, the output patterns and the input files; gradle also hashes the task implementation and every input property
 - loading from the cache removes the files that match the output patterns, not whole output directories
+- `Copy` and `Zip` take plain paths in `from`; gradle also takes file trees with includes, excludes, renames, filters and a duplicates strategy
+- an unknown task property is reported for the first property in a fixed order; gradle reports whichever assignment its script runs first
+- the duplicate entry and missing value failures leave out gradle's links to its documentation
+- only `Exec`, `Delete`, `Copy` and `Zip` exist among gradle's task types
 
 # P1
 

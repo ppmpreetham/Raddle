@@ -3,7 +3,11 @@ use std::{io, path::PathBuf};
 use miette::{Diagnostic, NamedSource, SourceSpan};
 use thiserror::Error;
 
-use super::{Path, name::NameError};
+use super::{
+    Path,
+    action::{TaskProperty, TaskType},
+    name::NameError,
+};
 
 pub type Source = NamedSource<String>;
 
@@ -53,6 +57,13 @@ pub enum LoadErrorKind {
     #[error(transparent)]
     #[diagnostic(code(raddle::root_name))]
     RootName(#[from] NameError),
+    #[error("Could not set unknown property '{property}' for task '{task}' of type {}.", .task_type.qualified())]
+    #[diagnostic(code(raddle::unknown_property))]
+    UnknownProperty {
+        task: Path,
+        property: TaskProperty,
+        task_type: TaskType,
+    },
     #[error("Cannot add task '{0}' as a task with that name already exists.")]
     #[diagnostic(code(raddle::duplicate_task))]
     DuplicateTask(&'static str),

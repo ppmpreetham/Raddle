@@ -1,0 +1,15 @@
+---
+source: crates/exec/tests/execute.rs
+description: "--- build.toml\n[tasks.dist]\ntype = \"Zip\"\nfrom = [\"src\"]\n"
+---
+1 actionable task: 1 executed
+---
+1 actionable task: 1 executed
+A problem was found with the configuration of task ':dist' (type 'Zip').
+  - Type 'raddle.Zip' property 'archive' doesn't have a configured value.
+    
+    Reason: This property isn't marked as optional and no value has been configured.
+    
+    Possible solutions:
+      1. Assign a value to 'archive'.
+      2. Mark property 'archive' as optional.

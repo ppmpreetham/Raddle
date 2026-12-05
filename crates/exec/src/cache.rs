@@ -25,12 +25,12 @@ pub fn key(inputs: Hash) -> Hash {
         .finalize()
 }
 
-pub fn load(
+pub fn load<'a>(
     cache: &Path,
     key: Hash,
     state: &Path,
     dir: &Path,
-    outputs: &[FilePattern],
+    outputs: impl IntoIterator<Item = &'a FilePattern>,
     task: &TaskPath,
 ) -> Result<bool, ActionError> {
     let failed = |source| ActionError::CacheLoad {
