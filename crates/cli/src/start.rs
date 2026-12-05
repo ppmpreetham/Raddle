@@ -1,4 +1,8 @@
-use std::{env, ffi::OsString, path::PathBuf};
+use std::{
+    env,
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
 use clap::{
     Args,
@@ -35,32 +39,41 @@ pub struct Start {
     user_home: Option<PathBuf>,
 }
 
-impl From<Start> for StartParameter {
-    fn from(start: Start) -> Self {
-        let home = user_home(
-            start.user_home,
-            &start.system_properties,
+impl Start {
+    pub fn user_home(&self) -> Option<PathBuf> {
+        user_home(
+            self.user_home.as_deref(),
+            &self.system_properties,
             env::var_os(USER_HOME_ENV),
             env::home_dir(),
-        );
-        Self::new(home, env::vars_os(), start.system_properties, start.project_properties)
+        )
+    }
+
+    pub fn into_parameter(self, user_home: Option<&Path>) -> StartParameter<'_> {
+        StartParameter::new(
+            user_home,
+            env::vars_os(),
+            self.system_properties,
+            self.project_properties,
+        )
     }
 }
 
 fn user_home(
-    flag: Option<PathBuf>,
+    flag: Option<&Path>,
     system: &[Property],
     environment: Option<OsString>,
     home: Option<PathBuf>,
 ) -> Option<PathBuf> {
-    flag.or_else(|| {
-        system
-            .iter()
-            .rfind(|(name, _)| name == USER_HOME_PROPERTY)
-            .map(|(_, value)| PathBuf::from(value))
-    })
-    .or_else(|| environment.map(PathBuf::from))
-    .or_else(|| home.map(|home| home.join(USER_HOME)))
+    flag.map(Path::to_path_buf)
+        .or_else(|| {
+            system
+                .iter()
+                .rfind(|(name, _)| name == USER_HOME_PROPERTY)
+                .map(|(_, value)| PathBuf::from(value))
+        })
+        .or_else(|| environment.map(PathBuf::from))
+        .or_else(|| home.map(|home| home.join(USER_HOME)))
 }
 
 fn property(mut text: String) -> Property {
@@ -74,7 +87,10 @@ fn property(mut text: String) -> Property {
 
 #[cfg(test)]
 mod tests {
-    use std::{ffi::OsString, path::PathBuf};
+    use std::{
+        ffi::OsString,
+        path::{Path, PathBuf},
+    };
 
     use super::{property, user_home};
 
@@ -85,7 +101,7 @@ mod tests {
         let home = || Some(PathBuf::from("home"));
         assert_eq!(
             [
-                user_home(Some(PathBuf::from("flag")), &system, environment(), home()),
+                user_home(Some(Path::new("flag")), &system, environment(), home()),
                 user_home(None, &system, environment(), home()),
                 user_home(None, &[], environment(), home()),
                 user_home(None, &[], None, home()),

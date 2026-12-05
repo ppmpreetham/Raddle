@@ -1,10 +1,4 @@
-use std::{
-    collections::BTreeMap,
-    ffi::OsString,
-    fs::File,
-    io::ErrorKind,
-    path::{Path as FsPath, PathBuf},
-};
+use std::{collections::BTreeMap, ffi::OsString, fs::File, io::ErrorKind, path::Path as FsPath};
 
 use itertools::{Either, Itertools};
 use typed_index_collections::TiVec;
@@ -19,17 +13,22 @@ type Layer = BTreeMap<String, String>;
 pub type Property = (String, String);
 
 #[derive(Debug, Default)]
-pub struct StartParameter {
-    user_home: Option<PathBuf>,
+struct Overrides {
     environment: Layer,
     system: Layer,
     system_project: Layer,
     project: Layer,
 }
 
-impl StartParameter {
+#[derive(Debug, Default)]
+pub struct StartParameter<'a> {
+    user_home: Option<&'a FsPath>,
+    overrides: Overrides,
+}
+
+impl<'a> StartParameter<'a> {
     pub fn new(
-        user_home: Option<PathBuf>,
+        user_home: Option<&'a FsPath>,
         environment: impl IntoIterator<Item = (OsString, OsString)>,
         system: Vec<Property>,
         project: Vec<Property>,
@@ -42,8 +41,7 @@ impl StartParameter {
                 Either::Right((name, value))
             }
         });
-        Self {
-            user_home,
+        let overrides = Overrides {
             environment: named(
                 environment
                     .into_iter()
@@ -65,26 +63,27 @@ impl StartParameter {
             system: named(system),
             system_project: named(system_project),
             project: named(project.into_iter().collect()),
-        }
+        };
+        Self { user_home, overrides }
     }
 }
 
 #[derive(Debug)]
 pub struct Properties {
-    start: StartParameter,
+    overrides: Overrides,
     user_home: Layer,
     projects: TiVec<ProjectId, Layer>,
 }
 
 impl Properties {
     pub(crate) fn load(projects: &Projects, start: StartParameter) -> Result<Self, LoadError> {
-        let user_home = start.user_home.as_deref().map(read).transpose()?.unwrap_or_default();
+        let user_home = start.user_home.map(read).transpose()?.unwrap_or_default();
         let projects = projects
             .ids()
             .map(|project| read(projects.dir(project)))
             .collect::<Result<_, _>>()?;
         Ok(Self {
-            start,
+            overrides: start.overrides,
             user_home,
             projects,
         })
@@ -98,7 +97,7 @@ impl Properties {
     #[must_use]
     pub fn build_option(&self, name: &str) -> Option<&str> {
         find(
-            [&self.start.system, &self.user_home, &self.projects[Projects::ROOT]].into_iter(),
+            [&self.overrides.system, &self.user_home, &self.projects[Projects::ROOT]].into_iter(),
             name,
         )
     }
@@ -118,9 +117,9 @@ impl Properties {
 
     fn project_layers(&self, project: ProjectId) -> impl Iterator<Item = &Layer> {
         [
-            &self.start.project,
-            &self.start.system_project,
-            &self.start.environment,
+            &self.overrides.project,
+            &self.overrides.system_project,
+            &self.overrides.environment,
             &self.user_home,
             &self.projects[project],
             &self.projects[Projects::ROOT],

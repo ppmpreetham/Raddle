@@ -1,0 +1,6 @@
+---
+source: crates/exec/tests/execute.rs
+description: "--- src/main.rs\nfn main() {}\n--- build.toml\n[tasks.compile]\ncommand = [\"rustc\", \"--crate-name\", \"demo\", \"--out-dir\", \"out\", \"src/main.rs\"]\ninputs = [\"src/**/*.rs\"]\noutputs = [\"out\"]\ncacheable = true\n"
+---
+1 actionable task: 1 executed
+1 actionable task: 1 executed

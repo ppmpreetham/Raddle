@@ -51,6 +51,8 @@ pub struct TaskFile {
     #[serde(default)]
     destroys: Vec<FilePattern>,
     enabled: Option<bool>,
+    #[serde(default)]
+    cacheable: bool,
     #[serde(default, with = "humantime_serde")]
     timeout: Option<Duration>,
     #[serde(default)]
@@ -73,6 +75,7 @@ pub fn split(task: TaskFile) -> (TaskSpec, EnumMap<Relation, Vec<Reference>>) {
         outputs,
         destroys,
         enabled,
+        cacheable,
         timeout,
         depends_on,
         must_run_after,
@@ -88,6 +91,7 @@ pub fn split(task: TaskFile) -> (TaskSpec, EnumMap<Relation, Vec<Reference>>) {
         outputs,
         destroys,
         enabled: enabled.unwrap_or(true),
+        cacheable,
         timeout,
     };
     (

@@ -1,4 +1,10 @@
-use std::{borrow::Cow, env, path::PathBuf, process::ExitCode, time::Instant};
+use std::{
+    borrow::Cow,
+    env,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    time::Instant,
+};
 
 use clap::{Args, CommandFactory, Parser, error::ErrorKind};
 use miette::{IntoDiagnostic, Result};
@@ -6,7 +12,7 @@ use raddle_exec::Summary;
 use raddle_model::{Build, Builtin, LoadErrorKind, ProjectId, StartParameter};
 
 use super::{
-    config::END_OF_OPTIONS,
+    config::{BUILD_CACHE, END_OF_OPTIONS},
     options::{Execution, options},
     report,
     split::split,
@@ -63,10 +69,13 @@ impl Cli {
     pub fn execute(self, started: Instant) -> ExitCode {
         let Self { launch, start } = self;
         let elapsed = || started.elapsed();
-        match launch.load(start.into()) {
-            Ok(Some((build, current))) => {
-                report::finish(launch.run(&build, current).map(Some), launch.quiet, elapsed())
-            }
+        let user_home = start.user_home();
+        match launch.load(start.into_parameter(user_home.as_deref())) {
+            Ok(Some((build, current))) => report::finish(
+                launch.run(&build, current, user_home.as_deref()).map(Some),
+                launch.quiet,
+                elapsed(),
+            ),
             other => report::finish(other.map(|_| None), launch.quiet, elapsed()),
         }
     }
@@ -88,8 +97,9 @@ impl Launch {
         }
     }
 
-    fn run<'a>(&'a self, build: &'a Build, current: ProjectId) -> Result<Summary<'a>> {
-        let options = options(&self.execution, build.properties(), self.quiet)?;
+    fn run<'a>(&'a self, build: &'a Build, current: ProjectId, user_home: Option<&Path>) -> Result<Summary<'a>> {
+        let build_cache = user_home.map(|home| home.join(BUILD_CACHE));
+        let options = options(&self.execution, build.properties(), build_cache.as_deref(), self.quiet)?;
         let plan = raddle_plan::plan(build, current, &self.tasks, &self.excluded)?;
         if self.dry_run {
             raddle_exec::dry_run(build, &plan, self.quiet);

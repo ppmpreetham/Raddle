@@ -53,7 +53,8 @@ fn render(fixture: &str) -> String {
         ("", "empty"),
         ("org.gradle.workers.max", "-P"),
     ]);
-    let start = StartParameter::new(Some(dir.path().join("home")), environment, system, project);
+    let home = dir.path().join("home");
+    let start = StartParameter::new(Some(&home), environment, system, project);
     let (build, _) = load(dir.path(), start).expect("build loads");
     let properties = build.properties();
     let mut out = build.projects().ids().fold(String::new(), |mut out, project| {
@@ -87,7 +88,8 @@ fn environment_that_is_not_unicode_never_panics() {
         (OsString::from("ORG_GRADLE_PROJECT_lossy"), invalid.clone()),
         (invalid, OsString::from("dropped")),
     ];
-    let start = StartParameter::new(Some(dir.path().join("home")), environment, Vec::new(), Vec::new());
+    let home = dir.path().join("home");
+    let start = StartParameter::new(Some(&home), environment, Vec::new(), Vec::new());
     let (build, current) = load(dir.path(), start).expect("build loads");
     assert_eq!(
         build.properties().entries(current).collect::<Vec<_>>(),

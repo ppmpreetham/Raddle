@@ -127,6 +127,7 @@ pub struct TaskSpec {
     pub(crate) outputs: Vec<FilePattern>,
     pub(crate) destroys: Vec<FilePattern>,
     pub(crate) enabled: bool,
+    pub(crate) cacheable: bool,
     pub(crate) timeout: Option<Duration>,
 }
 
@@ -201,6 +202,7 @@ impl TaskSpec {
             outputs: Vec::new(),
             destroys: Vec::new(),
             enabled: true,
+            cacheable: false,
             timeout: None,
         }
     }
@@ -208,6 +210,11 @@ impl TaskSpec {
     #[must_use]
     pub fn sources(&self) -> &[FilePattern] {
         &self.sources
+    }
+
+    #[must_use]
+    pub const fn cacheable(&self) -> bool {
+        self.cacheable
     }
 
     #[must_use]

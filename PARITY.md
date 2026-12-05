@@ -13,6 +13,10 @@
 - the `properties` report lists only the built-in project properties raddle models; gradle also lists `ant`, `buildDir`, `configurations`, `extensions`, `tasks` and others
 - of the `org.gradle.*` build options only `org.gradle.parallel` and `org.gradle.workers.max` are read from properties
 - the user home defaults to `~/.gradle`, the same directory a gradle installation uses
+- the local build cache lives in `caches/raddle-build-cache-1` of the user home, beside gradle's own `build-cache-1`, since the entry formats differ; there is no remote cache
+- tasks with outputs outside their project directory are never cached; gradle stores every output root wherever it lives
+- the cache key hashes the command, the output patterns and the input files; gradle also hashes the task implementation and every input property
+- loading from the cache removes the files that match the output patterns, not whole output directories
 
 # P1
 
@@ -31,3 +35,4 @@
 # P4
 
 # P5
+- the build cache cleanup scans every entry at the end of each build with the cache enabled; gradle cleans up at most once a day

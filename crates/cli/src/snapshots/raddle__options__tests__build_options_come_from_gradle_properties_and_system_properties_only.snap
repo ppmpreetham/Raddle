@@ -2,10 +2,14 @@
 source: crates/cli/src/options.rs
 description: "--- build.toml\n--- gradle.properties\norg.gradle.workers.max=3\n"
 ---
-[] -D[] -P[] => 1
-[] -D["org.gradle.parallel"] -P[] => 3
-[] -D[] -P["org.gradle.parallel"] => 1
-["--no-parallel"] -D["org.gradle.parallel"] -P[] => 1
-["--max-workers", "2"] -D["org.gradle.parallel"] -P[] => 2
-["--parallel", "--no-parallel"] -D[] -P[] => 1
-["--no-parallel", "--parallel"] -D[] -P[] => 3
+[] -D[] -P[] => workers 1 cache false
+[] -D["org.gradle.parallel"] -P[] => workers 3 cache false
+[] -D[] -P["org.gradle.parallel"] => workers 1 cache false
+["--no-parallel"] -D["org.gradle.parallel"] -P[] => workers 1 cache false
+["--max-workers", "2"] -D["org.gradle.parallel"] -P[] => workers 2 cache false
+["--parallel", "--no-parallel"] -D[] -P[] => workers 1 cache false
+["--no-parallel", "--parallel"] -D[] -P[] => workers 3 cache false
+["--build-cache"] -D[] -P[] => workers 1 cache true
+[] -D["org.gradle.caching"] -P[] => workers 1 cache true
+["--no-build-cache"] -D["org.gradle.caching"] -P[] => workers 1 cache false
+[] -D[] -P["org.gradle.caching"] => workers 1 cache false

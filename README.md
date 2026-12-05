@@ -59,6 +59,7 @@ raddle build -x test --parallel --continue
 - [x] file hash cache keyed by length and modified time
 - [x] `sources` with `NO-SOURCE` and cleanup of previous outputs, task `timeout`
 - [x] properties: `gradle.properties` in the build, each project and the user home, `ORG_GRADLE_PROJECT_*`, `-Dorg.gradle.project.*`, `-P`, `-g`, the `properties` report with `--property`, `org.gradle.parallel` and `org.gradle.workers.max`
+- [x] local build cache: `cacheable` tasks, `--build-cache`, `--no-build-cache`, `org.gradle.caching`, `FROM-CACHE`
 - [x] gradle command line parsing: unknown options before the first task, `--`, short option clusters
 - [ ] plugin and task-type mechanism: `apply plugin`, plugin resolution, plugin development
 - [ ] lazy properties and providers: `Property`, `Provider`, output to input wiring
@@ -69,7 +70,6 @@ raddle build -x test --parallel --continue
 - [ ] `test`: test execution, junit and testng, reports
 - [ ] `application` and `base` plugins
 - [ ] java toolchains
-- [ ] build cache and `FROM-CACHE`
 - [ ] configuration cache
 - [ ] composite builds
 - [ ] daemon, file watching, continuous build

@@ -12,6 +12,7 @@ const OPTIONS: Options = Options {
     keep_going: false,
     rerun: false,
     quiet: true,
+    build_cache: None,
 };
 
 fn summaries(fixture: &str, requested: &[&str], options: &[Options]) -> String {
@@ -333,4 +334,165 @@ fn ordering_against_an_unreachable_finalizer_cannot_progress_like_gradle() {
         ORDERED_UNREACHABLE_FINALIZER,
         summaries(ORDERED_UNREACHABLE_FINALIZER, &["t0"], &[OPTIONS])
     );
+}
+
+const CACHEABLE: &str = indoc! {r#"
+    --- src/main.rs
+    fn main() {}
+    --- build.toml
+    [tasks.compile]
+    command = ["rustc", "--crate-name", "demo", "--out-dir", "out", "src/main.rs"]
+    inputs = ["src/**/*.rs"]
+    outputs = ["out"]
+    cacheable = true
+"#};
+
+#[test]
+fn build_cache_restores_outputs_like_gradle() {
+    let dir = unpack(CACHEABLE).expect("fixture unpacks");
+    let cache = unpack("--- .keep\n").expect("cache dir exists");
+    let cached = Options {
+        build_cache: Some(cache.path()),
+        ..OPTIONS
+    };
+    let source = dir.path().join("src/main.rs");
+    let original = fs::read(&source).expect("source is readable");
+    let run = |options| summary(dir.path(), &["compile"], options);
+    let stored = run(cached);
+    fs::remove_dir_all(dir.path().join("out")).expect("outputs are removable");
+    let loaded = run(cached);
+    let restored = dir.path().join("out").read_dir().map_or(0, Iterator::count);
+    let unchanged = run(cached);
+    fs::write(&source, "fn main() { let _ = 1; }\n").expect("source is writable");
+    let changed = run(cached);
+    fs::write(&source, original).expect("source is writable");
+    let reverted = run(cached);
+    let rerun = run(Options { rerun: true, ..cached });
+    let out = [
+        stored,
+        loaded,
+        format!("restored {restored}"),
+        unchanged,
+        changed,
+        reverted,
+        rerun,
+    ];
+    assert_fixture_snapshot!(CACHEABLE, out.join("\n"));
+}
+
+fn redact_keys(text: &str) -> String {
+    text.split(' ')
+        .map(|word| {
+            if word.len() == 64 && word.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                "<key>"
+            } else {
+                word
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn corrupt_cache_entries_fail_without_touching_outputs() {
+    let dir = unpack(CACHEABLE).expect("fixture unpacks");
+    let cache = unpack("--- .keep\n").expect("cache dir exists");
+    let cached = Options {
+        build_cache: Some(cache.path()),
+        ..OPTIONS
+    };
+    let stored = summary(dir.path(), &["compile"], cached);
+    fs::read_dir(cache.path())
+        .expect("cache dir is readable")
+        .flatten()
+        .filter(|entry| entry.file_name() != ".keep")
+        .for_each(|entry| fs::write(entry.path(), "not an archive").expect("entry is writable"));
+    let output = fs::read_dir(dir.path().join("out"))
+        .expect("outputs exist")
+        .flatten()
+        .next()
+        .expect("an output exists")
+        .path();
+    fs::write(&output, "changed").expect("output is writable");
+    let failed = summary(dir.path(), &["compile"], cached);
+    let kept = fs::read_to_string(&output).unwrap_or_default();
+    assert_fixture_snapshot!(CACHEABLE, redact_keys(&format!("{stored}\n{failed}\noutput: {kept}")));
+}
+
+const OUTSIDE: &str = indoc! {r#"
+    --- project/src/main.rs
+    fn main() {}
+    --- project/build.toml
+    [tasks.compile]
+    command = ["rustc", "--crate-name", "demo", "--out-dir", "../shared", "src/main.rs"]
+    inputs = ["src/**/*.rs"]
+    outputs = ["../shared"]
+    cacheable = true
+"#};
+
+#[test]
+fn outputs_outside_the_project_are_never_cached() {
+    let dir = unpack(OUTSIDE).expect("fixture unpacks");
+    let cache = unpack("--- .keep\n").expect("cache dir exists");
+    let cached = Options {
+        build_cache: Some(cache.path()),
+        ..OPTIONS
+    };
+    let project = dir.path().join("project");
+    let first = summary(&project, &["compile"], cached);
+    fs::remove_dir_all(dir.path().join("shared")).expect("outputs are removable");
+    let second = summary(&project, &["compile"], cached);
+    assert_fixture_snapshot!(OUTSIDE, format!("{first}\n{second}"));
+}
+
+#[test]
+fn per_task_rerun_skips_the_cache() {
+    let dir = unpack(CACHEABLE).expect("fixture unpacks");
+    let cache = unpack("--- .keep\n").expect("cache dir exists");
+    let cached = Options {
+        build_cache: Some(cache.path()),
+        ..OPTIONS
+    };
+    let stored = summary(dir.path(), &["compile"], cached);
+    fs::remove_dir_all(dir.path().join("out")).expect("outputs are removable");
+    let rerun = summary(dir.path(), &["compile", "--rerun"], cached);
+    assert_fixture_snapshot!(CACHEABLE, format!("{stored}\n{rerun}"));
+}
+
+const TWINS: &str = indoc! {r#"
+    --- settings.toml
+    include = ["a", "b"]
+    --- a/src/main.rs
+    fn main() {}
+    --- a/build.toml
+    [tasks.compile]
+    command = ["rustc", "--crate-name", "demo", "--out-dir", "out", "src/main.rs"]
+    inputs = ["src/**/*.rs"]
+    outputs = ["out"]
+    cacheable = true
+    --- b/src/main.rs
+    fn main() {}
+    --- b/build.toml
+    [tasks.compile]
+    command = ["rustc", "--crate-name", "demo", "--out-dir", "out", "src/main.rs"]
+    inputs = ["src/**/*.rs"]
+    outputs = ["out"]
+    cacheable = true
+"#};
+
+#[test]
+fn parallel_tasks_with_the_same_key_share_one_entry() {
+    let dir = unpack(TWINS).expect("fixture unpacks");
+    let cache = unpack("--- .keep\n").expect("cache dir exists");
+    let parallel = Options {
+        workers: NonZeroUsize::new(2).unwrap_or(NonZeroUsize::MIN),
+        build_cache: Some(cache.path()),
+        ..OPTIONS
+    };
+    let stored = summary(dir.path(), &["compile"], parallel);
+    ["a/out", "b/out"]
+        .iter()
+        .for_each(|out| fs::remove_dir_all(dir.path().join(out)).expect("outputs are removable"));
+    let loaded = summary(dir.path(), &["compile"], parallel);
+    assert_fixture_snapshot!(TWINS, format!("{stored}\n{loaded}"));
 }

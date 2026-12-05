@@ -9,3 +9,5 @@ pub(crate) const USER_HOME: &str = ".gradle";
 pub(crate) const PARALLEL_PROPERTY: &str = "org.gradle.parallel";
 pub(crate) const WORKERS_PROPERTY: &str = "org.gradle.workers.max";
 pub(crate) const TRUE: &str = "true";
+pub(crate) const CACHING_PROPERTY: &str = "org.gradle.caching";
+pub(crate) const BUILD_CACHE: &str = "caches/raddle-build-cache-1";

@@ -3,12 +3,14 @@ use std::fmt;
 use derive_more::Display;
 use raddle_plan::Progress;
 
-use super::BuildFailure;
+use super::{BuildFailure, Warning};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Display)]
 pub enum Outcome {
     #[display("")]
     Executed,
+    #[display("FROM-CACHE")]
+    FromCache,
     #[display("UP-TO-DATE")]
     UpToDate,
     #[display("SKIPPED")]
@@ -23,7 +25,7 @@ impl From<Outcome> for Progress {
     fn from(outcome: Outcome) -> Self {
         match outcome {
             Outcome::Executed => Self::Executed,
-            Outcome::UpToDate | Outcome::Skipped | Outcome::NoSource => Self::Skipped,
+            Outcome::FromCache | Outcome::UpToDate | Outcome::Skipped | Outcome::NoSource => Self::Skipped,
             Outcome::Failed => Self::Failed,
         }
     }
@@ -39,15 +41,17 @@ impl Outcome {
 #[derive(Debug, Default)]
 pub struct Summary<'a> {
     executed: usize,
+    from_cache: usize,
     up_to_date: usize,
     failures: Vec<BuildFailure<'a>>,
-    history_reset: bool,
+    warnings: Vec<Warning>,
 }
 
 impl<'a> Summary<'a> {
     pub(crate) const fn count(&mut self, outcome: Outcome) {
         match outcome {
             Outcome::Executed => self.executed += 1,
+            Outcome::FromCache => self.from_cache += 1,
             Outcome::UpToDate => self.up_to_date += 1,
             Outcome::Skipped | Outcome::NoSource | Outcome::Failed => {}
         }
@@ -58,13 +62,14 @@ impl<'a> Summary<'a> {
     }
 
     #[must_use]
-    pub fn with_history_reset(self, history_reset: bool) -> Self {
-        Self { history_reset, ..self }
+    pub(crate) fn with_warnings(mut self, warnings: impl IntoIterator<Item = Warning>) -> Self {
+        self.warnings.extend(warnings);
+        self
     }
 
     #[must_use]
-    pub const fn is_history_reset(&self) -> bool {
-        self.history_reset
+    pub fn warnings(&self) -> impl fmt::Display {
+        fmt::from_fn(|f| self.warnings.iter().try_for_each(|warning| writeln!(f, "{warning}")))
     }
 
     #[must_use]
@@ -85,13 +90,17 @@ impl fmt::Display for Summary<'_> {
             .iter()
             .filter(|failure| matches!(failure, BuildFailure::Task(_)))
             .count();
-        let total = self.executed + self.up_to_date + failed;
+        let total = self.executed + self.from_cache + self.up_to_date + failed;
         if total == 0 {
             return Ok(());
         }
         let noun = if total > 1 { "tasks" } else { "task" };
         write!(f, "{total} actionable {noun}:")?;
-        let details = [(self.executed + failed, "executed"), (self.up_to_date, "up-to-date")];
+        let details = [
+            (self.executed + failed, "executed"),
+            (self.from_cache, "from cache"),
+            (self.up_to_date, "up-to-date"),
+        ];
         details
             .iter()
             .filter(|(count, _)| *count > 0)

@@ -1,0 +1,6 @@
+---
+source: crates/exec/tests/execute.rs
+description: "--- settings.toml\ninclude = [\"a\", \"b\"]\n--- a/src/main.rs\nfn main() {}\n--- a/build.toml\n[tasks.compile]\ncommand = [\"rustc\", \"--crate-name\", \"demo\", \"--out-dir\", \"out\", \"src/main.rs\"]\ninputs = [\"src/**/*.rs\"]\noutputs = [\"out\"]\ncacheable = true\n--- b/src/main.rs\nfn main() {}\n--- b/build.toml\n[tasks.compile]\ncommand = [\"rustc\", \"--crate-name\", \"demo\", \"--out-dir\", \"out\", \"src/main.rs\"]\ninputs = [\"src/**/*.rs\"]\noutputs = [\"out\"]\ncacheable = true\n"
+---
+2 actionable tasks: 2 executed
+2 actionable tasks: 2 from cache

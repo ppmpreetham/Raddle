@@ -1,5 +1,6 @@
 use std::{
     panic::{self, AssertUnwindSafe},
+    path::Path,
     thread,
 };
 
@@ -27,9 +28,10 @@ pub type Records = TiVec<NodeId, Entry>;
 pub fn run<'a>(
     build: &'a Build,
     plan: &ExecutionPlan,
-    options: Options,
+    options: Options<'_>,
     history: &Tasks,
     files: &Mutex<Files>,
+    state: &Path,
 ) -> (Summary<'a>, Records) {
     let (jobs, queue) = crossbeam_channel::unbounded::<Job>();
     let (messages, inbox) = crossbeam_channel::unbounded::<Message<'a>>();
@@ -40,6 +42,8 @@ pub fn run<'a>(
             messages: &messages,
             recycled: &recycled,
             files,
+            cache: options.build_cache,
+            state,
         };
         let queue = &queue;
         (0..options.workers.get()).for_each(|_| {
@@ -70,7 +74,7 @@ pub fn run<'a>(
 struct Scheduler<'a, 'p> {
     build: &'a Build,
     plan: &'p ExecutionPlan<'p>,
-    options: Options,
+    options: Options<'p>,
     history: &'p Tasks<'p>,
     readiness: Readiness,
     records: Records,
@@ -85,7 +89,7 @@ impl<'a: 'p, 'p> Scheduler<'a, 'p> {
     fn new(
         build: &'a Build,
         plan: &'p ExecutionPlan<'p>,
-        options: Options,
+        options: Options<'p>,
         history: &'p Tasks<'p>,
         recycle: Sender<Vec<u8>>,
     ) -> Self {

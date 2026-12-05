@@ -103,7 +103,7 @@ fn snapshot(file: &Path, cache: &Mutex<Files>) -> io::Result<[u8; 32]> {
     Ok(hash)
 }
 
-fn files(dir: &Path, patterns: &[FilePattern]) -> Result<Vec<PathBuf>, ActionError> {
+pub fn files(dir: &Path, patterns: &[FilePattern]) -> Result<Vec<PathBuf>, ActionError> {
     let base = Pattern::escape(&dir.to_string_lossy());
     let mut files = patterns.iter().try_fold(Vec::new(), |mut files, pattern| {
         let literal = Pattern::escape(pattern.as_ref()) == pattern.as_ref();

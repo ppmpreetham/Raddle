@@ -21,9 +21,13 @@ pub fn finish(outcome: Result<Option<Summary<'_>>>, quiet: bool, elapsed: Durati
         Ok(None) => (true, None),
         Ok(Some(summary)) => {
             let statistics = (!quiet).then(|| summary.to_string()).filter(|line| !line.is_empty());
-            let reset = summary.is_history_reset() && !quiet;
+            let warned = if quiet {
+                Ok(())
+            } else {
+                write!(stderr, "{}", summary.warnings())
+            };
             let failures = summary.into_failures();
-            warn_reset(&mut stderr, reset)
+            warned
                 .and_then(|()| failures_report(&mut stderr, &failures))
                 .unwrap_or(());
             (failures.is_empty(), statistics)
@@ -61,14 +65,6 @@ pub fn missing_build(dir: &Path, quiet: bool) -> io::Result<()> {
         writeln!(stdout, "> Task {}{}", TaskPath::ROOT, Builtin::Help.name())?;
     }
     write!(stdout, "{}", raddle_help::missing_build(dir))
-}
-
-fn warn_reset(out: &mut impl Write, reset: bool) -> io::Result<()> {
-    if reset {
-        writeln!(out, "The task history could not be read and was reset.")
-    } else {
-        Ok(())
-    }
 }
 
 fn failures_report(out: &mut impl Write, failures: &[BuildFailure]) -> io::Result<()> {

@@ -34,6 +34,20 @@ pub enum ActionError {
     Panic,
     #[error("Timeout has been exceeded")]
     Timeout,
+    #[error("Failed to load cache entry {key} for task '{task}': {source}")]
+    CacheLoad {
+        key: String,
+        task: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error("Failed to store cache entry {key} for task '{task}': {source}")]
+    CacheStore {
+        key: String,
+        task: String,
+        #[source]
+        source: io::Error,
+    },
     #[error("Couldn't delete {}", .path.display())]
     Delete {
         path: PathBuf,
@@ -59,6 +73,18 @@ pub enum HistoryError {
     },
     #[error("could not encode the task history")]
     Encode(#[from] postcard::Error),
+}
+
+#[derive(Debug, Error)]
+pub enum Warning {
+    #[error("The task history could not be read and was reset.")]
+    HistoryReset,
+    #[error("Could not clean up the build cache at {}: {source}", .path.display())]
+    CacheCleanup {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
 }
 
 #[derive(Debug, Error, Diagnostic)]

@@ -10,12 +10,12 @@ use blake3::Hash;
 use command_group::CommandGroup;
 use crossbeam_channel::{Receiver, Sender};
 use parking_lot::Mutex;
-use raddle_model::{Build, Command, TaskId, TaskSpec};
+use raddle_model::{Build, Command, Path as TaskPath, TaskId, TaskSpec};
 use raddle_plan::NodeId;
 use wait_timeout::ChildExt;
 
 use super::{
-    ActionError, Outcome, TaskFailure,
+    ActionError, Outcome, TaskFailure, cache,
     config::BUFFER,
     fingerprint,
     history::{Entry, Files, Record},
@@ -35,6 +35,8 @@ pub struct Shared<'p, 'a> {
     pub(super) messages: &'p Sender<Message<'a>>,
     pub(super) recycled: &'p Receiver<Vec<u8>>,
     pub(super) files: &'p Mutex<Files>,
+    pub(super) cache: Option<&'p Path>,
+    pub(super) state: &'p Path,
 }
 
 pub enum Message<'a> {
@@ -71,6 +73,14 @@ enum Check {
     Stale(Hash),
 }
 
+struct TaskRun<'a> {
+    node: NodeId,
+    task: &'a TaskPath,
+    dir: &'a Path,
+    spec: &'a TaskSpec,
+    command: &'a Command,
+}
+
 pub fn run<'a>(build: &'a Build, job: Job, shared: Shared<'_, 'a>) -> Done<'a> {
     let Job {
         node,
@@ -79,12 +89,17 @@ pub fn run<'a>(build: &'a Build, job: Job, shared: Shared<'_, 'a>) -> Done<'a> {
         previous,
         rerun,
     } = job;
-    let spec = build.tasks().spec(task);
-    let dir = build.projects().dir(build.tasks().project(task));
-    let files = shared.files;
-    let result = check(dir, spec, command, previous.filter(|_| !rerun), files)
+    let tasks = build.tasks();
+    let run = TaskRun {
+        node,
+        task: tasks.path(task),
+        dir: build.projects().dir(tasks.project(task)),
+        spec: tasks.spec(task),
+        command,
+    };
+    let result = check(&run, previous.filter(|_| !rerun), shared.files)
         .and_then(|check| match check {
-            Check::NoSource => fingerprint::clean(dir, previous).map(|cleaned| Execution {
+            Check::NoSource => fingerprint::clean(run.dir, previous).map(|cleaned| Execution {
                 outcome: if cleaned { Outcome::Executed } else { Outcome::NoSource },
                 entry: Entry::Forgotten,
             }),
@@ -92,11 +107,10 @@ pub fn run<'a>(build: &'a Build, job: Job, shared: Shared<'_, 'a>) -> Done<'a> {
                 outcome: Outcome::UpToDate,
                 entry: Entry::Kept,
             }),
-            Check::Stale(inputs) => spawn(dir, command, spec.timeout(), node, shared)
-                .and_then(|status| record(dir, spec, command, inputs, status, files)),
+            Check::Stale(inputs) => stale(&run, inputs, rerun, shared),
         })
         .map_err(|cause| TaskFailure {
-            task: build.tasks().path(task),
+            task: tasks.path(task),
             cause,
         });
     Done { node, result }
@@ -112,13 +126,8 @@ pub fn panicked<'a>(build: &'a Build, job: Job) -> Done<'a> {
     }
 }
 
-fn check(
-    dir: &Path,
-    spec: &TaskSpec,
-    command: &Command,
-    previous: Option<&Record>,
-    files: &Mutex<Files>,
-) -> Result<Check, ActionError> {
+fn check(run: &TaskRun, previous: Option<&Record>, files: &Mutex<Files>) -> Result<Check, ActionError> {
+    let TaskRun { dir, spec, command, .. } = *run;
     if !spec.sources().is_empty() && fingerprint::is_empty(dir, spec.sources())? {
         return Ok(Check::NoSource);
     }
@@ -133,6 +142,24 @@ fn check(
         }
         _ => Check::Stale(inputs),
     })
+}
+
+fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Result<Execution, ActionError> {
+    let TaskRun { task, dir, spec, .. } = *run;
+    let cache = shared.cache.filter(|_| spec.cacheable() && !spec.outputs().is_empty());
+    let key = cache::key(inputs);
+    if let Some(cache) = cache
+        && !rerun
+        && cache::load(cache, key, shared.state, dir, spec.outputs(), task)?
+    {
+        return record(run, inputs, Outcome::FromCache, shared.files);
+    }
+    succeeded(run.command, spawn(dir, run.command, spec.timeout(), run.node, shared)?)?;
+    let execution = record(run, inputs, Outcome::Executed, shared.files)?;
+    if let (Some(cache), Entry::Stored(record)) = (cache, &execution.entry) {
+        cache::store(cache, key, dir, &record.produced, task)?;
+    }
+    Ok(execution)
 }
 
 fn spawn(
@@ -216,23 +243,20 @@ fn read(reader: &mut impl Read, bytes: &mut [u8]) -> io::Result<usize> {
     }
 }
 
-fn record(
-    dir: &Path,
-    spec: &TaskSpec,
-    command: &Command,
-    inputs: Hash,
-    status: ExitStatus,
-    files: &Mutex<Files>,
-) -> Result<Execution, ActionError> {
-    if !status.success() {
-        return Err(ActionError::Exit {
-            program: command.to_string(),
-            code: status.code().unwrap_or(-1),
-        });
+fn succeeded(command: &Command, status: ExitStatus) -> Result<(), ActionError> {
+    if status.success() {
+        return Ok(());
     }
-    let outputs = fingerprint::outputs(dir, spec, files)?;
+    Err(ActionError::Exit {
+        program: command.to_string(),
+        code: status.code().unwrap_or(-1),
+    })
+}
+
+fn record(run: &TaskRun, inputs: Hash, outcome: Outcome, files: &Mutex<Files>) -> Result<Execution, ActionError> {
+    let outputs = fingerprint::outputs(run.dir, run.spec, files)?;
     Ok(Execution {
-        outcome: Outcome::Executed,
+        outcome,
         entry: Entry::Stored(Record {
             inputs: *inputs.as_bytes(),
             outputs: *outputs.hash.as_bytes(),

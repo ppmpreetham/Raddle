@@ -1,4 +1,5 @@
 mod action;
+mod cache;
 mod config;
 mod console;
 mod error;
@@ -14,24 +15,32 @@ use parking_lot::Mutex;
 use raddle_model::{Build, Projects};
 use raddle_plan::ExecutionPlan;
 
+use config::STATE_DIR;
 use console::Console;
+use error::Warning;
 pub use error::{ActionError, BuildFailure, HistoryError, Stalled, TaskFailure};
 use history::{Entry, Files, History};
 pub use outcome::{Outcome, Summary};
 
 #[derive(Debug, Clone, Copy)]
-pub struct Options {
+pub struct Options<'c> {
     pub workers: NonZeroUsize,
     pub keep_going: bool,
     pub rerun: bool,
     pub quiet: bool,
+    pub build_cache: Option<&'c Path>,
 }
 
-pub fn execute<'a>(build: &'a Build, plan: &ExecutionPlan<'_>, options: Options) -> Result<Summary<'a>, HistoryError> {
+pub fn execute<'a>(
+    build: &'a Build,
+    plan: &ExecutionPlan<'_>,
+    options: Options<'_>,
+) -> Result<Summary<'a>, HistoryError> {
     let root = build.projects().dir(Projects::ROOT);
     let (History { mut tasks, files }, reset) = history::load(root)?;
     let files = Mutex::new(files);
-    let (summary, records) = schedule::run(build, plan, options, &tasks, &files);
+    let state = root.join(STATE_DIR);
+    let (summary, records) = schedule::run(build, plan, options, &tasks, &files, &state);
     let path = |task| AsRef::<str>::as_ref(build.tasks().path(task));
     let mut saved = build
         .tasks()
@@ -52,7 +61,13 @@ pub fn execute<'a>(build: &'a Build, plan: &ExecutionPlan<'_>, options: Options)
         files: retained(files.into_inner(), root),
     };
     history::save(root, &history)?;
-    Ok(summary.with_history_reset(reset))
+    let cleanup = options.build_cache.and_then(|cache| {
+        cache::prune(cache).err().map(|source| Warning::CacheCleanup {
+            path: cache.to_path_buf(),
+            source,
+        })
+    });
+    Ok(summary.with_warnings(reset.then_some(Warning::HistoryReset).into_iter().chain(cleanup)))
 }
 
 pub fn dry_run(build: &Build, plan: &ExecutionPlan<'_>, quiet: bool) {

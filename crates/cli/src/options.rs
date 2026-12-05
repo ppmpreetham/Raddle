@@ -1,11 +1,11 @@
-use std::{num::NonZeroUsize, thread};
+use std::{num::NonZeroUsize, path::Path, thread};
 
 use clap::Args;
 use miette::{Result, miette};
 use raddle_exec::Options;
 use raddle_model::{Properties, compare_ignoring_case};
 
-use super::config::{PARALLEL_PROPERTY, TRUE, WORKERS_HINT, WORKERS_PROPERTY};
+use super::config::{CACHING_PROPERTY, PARALLEL_PROPERTY, TRUE, WORKERS_HINT, WORKERS_PROPERTY};
 
 #[derive(Debug, Args)]
 pub struct Execution {
@@ -15,6 +15,20 @@ pub struct Execution {
     rerun_tasks: bool,
     #[command(flatten)]
     parallelism: Parallelism,
+    #[command(flatten)]
+    caching: Caching,
+}
+
+#[derive(Debug, Args)]
+struct Caching {
+    #[arg(
+        long,
+        overrides_with = "no_build_cache",
+        help = "Enables the Raddle build cache. Raddle will try to reuse outputs from previous builds."
+    )]
+    build_cache: bool,
+    #[arg(long, overrides_with = "build_cache", help = "Disables the Raddle build cache.")]
+    no_build_cache: bool,
 }
 
 #[derive(Debug, Args)]
@@ -36,17 +50,23 @@ struct Parallelism {
     max_workers: Option<NonZeroUsize>,
 }
 
-pub fn options(execution: &Execution, properties: &Properties, quiet: bool) -> Result<Options> {
+pub fn options<'c>(
+    execution: &Execution,
+    properties: &Properties,
+    build_cache: Option<&'c Path>,
+    quiet: bool,
+) -> Result<Options<'c>> {
     let Parallelism {
         parallel,
         no_parallel,
         max_workers,
     } = execution.parallelism;
-    let parallel = parallel
-        || (!no_parallel
-            && properties
-                .build_option(PARALLEL_PROPERTY)
-                .is_some_and(|value| compare_ignoring_case(value.trim(), TRUE).is_eq()));
+    let Caching {
+        build_cache: cache,
+        no_build_cache,
+    } = execution.caching;
+    let parallel = enabled(parallel, no_parallel, properties, PARALLEL_PROPERTY);
+    let caching = enabled(cache, no_build_cache, properties, CACHING_PROPERTY);
     let max_workers = max_workers
         .map(Ok)
         .or_else(|| {
@@ -65,7 +85,15 @@ pub fn options(execution: &Execution, properties: &Properties, quiet: bool) -> R
         keep_going: execution.keep_going,
         rerun: execution.rerun_tasks,
         quiet,
+        build_cache: build_cache.filter(|_| caching),
     })
+}
+
+fn enabled(on: bool, off: bool, properties: &Properties, name: &str) -> bool {
+    on || (!off
+        && properties
+            .build_option(name)
+            .is_some_and(|value| compare_ignoring_case(value.trim(), TRUE).is_eq()))
 }
 
 fn workers(value: &str) -> Result<NonZeroUsize, String> {
@@ -97,11 +125,15 @@ mod tests {
     fn resolve(fixture: &str, flags: &[&str], system: &[&str], project: &[&str]) -> String {
         let dir = unpack(fixture).expect("fixture unpacks");
         let pairs = |names: &[&str]| names.iter().map(|&name| (name.to_owned(), "true".to_owned())).collect();
-        let start = StartParameter::new(Some(dir.path().join("home")), [], pairs(system), pairs(project));
+        let home = dir.path().join("home");
+        let start = StartParameter::new(Some(&home), [], pairs(system), pairs(project));
         let (build, _) = load(dir.path(), start).expect("build loads");
         let Flags { execution } = Flags::parse_from(["raddle"].iter().chain(flags));
-        let resolved = options(&execution, build.properties(), false);
-        let shown = resolved.map_or_else(|error| error.to_string(), |options| options.workers.to_string());
+        let resolved = options(&execution, build.properties(), Some(dir.path()), false);
+        let shown = resolved.map_or_else(
+            |error| error.to_string(),
+            |options| format!("workers {} cache {}", options.workers, options.build_cache.is_some()),
+        );
         format!("{flags:?} -D{system:?} -P{project:?} => {shown}")
     }
 
@@ -116,6 +148,10 @@ mod tests {
             resolve(WORKERS, &["--max-workers", "2"], &parallel, &[]),
             resolve(WORKERS, &["--parallel", "--no-parallel"], &[], &[]),
             resolve(WORKERS, &["--no-parallel", "--parallel"], &[], &[]),
+            resolve(WORKERS, &["--build-cache"], &[], &[]),
+            resolve(WORKERS, &[], &["org.gradle.caching"], &[]),
+            resolve(WORKERS, &["--no-build-cache"], &["org.gradle.caching"], &[]),
+            resolve(WORKERS, &[], &[], &["org.gradle.caching"]),
         ]
         .join("\n");
         assert_fixture_snapshot!(WORKERS, out);
