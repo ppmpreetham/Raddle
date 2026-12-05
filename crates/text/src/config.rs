@@ -1,4 +1,4 @@
-pub const SEPARATOR: &str = "------------------------------------------------------------";
+pub(crate) const HEADING_RULE: &str = "------------------------------------------------------------";
 pub(crate) const SECOND: u128 = 1000;
 pub(crate) const MINUTE: u128 = 60 * SECOND;
 pub(crate) const HOUR: u128 = 60 * MINUTE;

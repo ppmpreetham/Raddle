@@ -1,14 +1,17 @@
 use std::{
     collections::BTreeSet,
     fmt, iter,
-    path::{Path as FsPath, PathBuf},
+    path::{MAIN_SEPARATOR, Path as FsPath, PathBuf},
 };
 
 use derive_more::{From, Into};
 use raddle_rows::Rows;
 use typed_index_collections::{TiSlice, TiVec};
 
-use super::Path;
+use super::{
+    Path,
+    config::{BUILD_FILE, GROUP_SEPARATOR},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
 pub struct ProjectId(usize);
@@ -84,6 +87,11 @@ impl Projects {
     }
 
     #[must_use]
+    pub fn parent(&self, id: ProjectId) -> Option<ProjectId> {
+        self.parent[id]
+    }
+
+    #[must_use]
     pub fn children(&self, id: ProjectId) -> &[ProjectId] {
         self.children.get(id)
     }
@@ -91,6 +99,28 @@ impl Projects {
     #[must_use]
     pub fn is_within(&self, id: ProjectId, ancestor: ProjectId) -> bool {
         iter::successors(Some(id), |&project| self.parent[project]).any(|project| project == ancestor)
+    }
+
+    pub fn within(&self, id: ProjectId) -> impl Iterator<Item = ProjectId> {
+        self.ids().filter(move |&project| self.is_within(project, id))
+    }
+
+    #[must_use]
+    pub fn build_file(&self, id: ProjectId) -> impl fmt::Display {
+        fmt::from_fn(move |f| write!(f, "{}{MAIN_SEPARATOR}{BUILD_FILE}", self.dir[id].display()))
+    }
+
+    #[must_use]
+    pub fn default_group(&self, id: ProjectId) -> impl fmt::Display {
+        fmt::from_fn(move |f| {
+            let Some(parent) = self.parent[id] else {
+                return Ok(());
+            };
+            f.write_str(&self.root_name)?;
+            self.path[parent]
+                .segments()
+                .try_for_each(|segment| write!(f, "{GROUP_SEPARATOR}{segment}"))
+        })
     }
 
     #[must_use]

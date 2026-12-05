@@ -8,6 +8,7 @@ use super::option::TaskOption;
 pub enum Builtin {
     Help,
     Projects,
+    Properties,
     Tasks,
 }
 
@@ -17,6 +18,7 @@ impl Builtin {
         match self {
             Self::Help => "help",
             Self::Projects => "projects",
+            Self::Properties => "properties",
             Self::Tasks => "tasks",
         }
     }
@@ -26,6 +28,7 @@ impl Builtin {
         match self {
             Self::Help => &[TaskOption::Task, TaskOption::Rerun],
             Self::Projects => &[TaskOption::Rerun],
+            Self::Properties => &[TaskOption::Property, TaskOption::Rerun],
             Self::Tasks => &[TaskOption::All, TaskOption::Rerun],
         }
     }
@@ -35,6 +38,7 @@ impl Builtin {
         match self {
             Self::Help => ("Help", "raddle.Help"),
             Self::Projects => ("ProjectReportTask", "raddle.ProjectReportTask"),
+            Self::Properties => ("PropertyReportTask", "raddle.PropertyReportTask"),
             Self::Tasks => ("TaskReportTask", "raddle.TaskReportTask"),
         }
     }
@@ -44,6 +48,7 @@ impl Builtin {
         match (self, has_children) {
             (Self::Help, _) => Cow::Borrowed("Displays a help message."),
             (Self::Projects, _) => Cow::Owned(format!("Displays the sub-projects of {project}.")),
+            (Self::Properties, _) => Cow::Owned(format!("Displays the properties of {project}.")),
             (Self::Tasks, false) => Cow::Owned(format!("Displays the tasks runnable from {project}.")),
             (Self::Tasks, true) => Cow::Owned(format!(
                 "Displays the tasks runnable from {project} (some of the displayed tasks may belong to subprojects)."

@@ -1,0 +1,11 @@
+---
+source: crates/cli/src/options.rs
+description: "--- build.toml\n--- gradle.properties\norg.gradle.workers.max=3\n"
+---
+[] -D[] -P[] => 1
+[] -D["org.gradle.parallel"] -P[] => 3
+[] -D[] -P["org.gradle.parallel"] => 1
+["--no-parallel"] -D["org.gradle.parallel"] -P[] => 1
+["--max-workers", "2"] -D["org.gradle.parallel"] -P[] => 2
+["--parallel", "--no-parallel"] -D[] -P[] => 1
+["--no-parallel", "--parallel"] -D[] -P[] => 3

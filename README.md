@@ -58,12 +58,13 @@ raddle build -x test --parallel --continue
 - [x] live task output, grouped when tasks overlap
 - [x] file hash cache keyed by length and modified time
 - [x] `sources` with `NO-SOURCE` and cleanup of previous outputs, task `timeout`
+- [x] properties: `gradle.properties` in the build, each project and the user home, `ORG_GRADLE_PROJECT_*`, `-Dorg.gradle.project.*`, `-P`, `-g`, the `properties` report with `--property`, `org.gradle.parallel` and `org.gradle.workers.max`
 - [x] gradle command line parsing: unknown options before the first task, `--`, short option clusters
-- [ ] built-in tasks `properties`, `dependencies`
+- [ ] built-in task `dependencies`
 - [ ] `onlyIf`
 - [ ] build cache and `FROM-CACHE`
 - [ ] configuration cache
-- [ ] properties: `gradle.properties`, `-P`, `-D`, init scripts
+- [ ] init scripts
 - [ ] dependency management: repositories, resolution, pom and module metadata, version catalogs
 - [ ] plugins: `base`, `java`, `application`, `test`
 - [ ] composite builds

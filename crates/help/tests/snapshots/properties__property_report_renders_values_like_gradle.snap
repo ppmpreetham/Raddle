@@ -1,0 +1,41 @@
+---
+source: crates/help/tests/properties.rs
+description: "--- settings.toml\nname = 'demo'\ninclude = ['a', 'zz']\n--- gradle.properties\nversion=2.0\nextra=value\n--- a/build.toml\n--- zz/build.toml\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+allprojects: [root project 'demo', project ':a', project ':zz']
+buildFile: <dir>/build.toml
+childProjects: {zz=project ':zz', a=project ':a'}
+defaultTasks: []
+depth: 0
+description: null
+displayName: root project 'demo'
+extra: value
+group: 
+name: demo
+parent: null
+path: :
+project: root project 'demo'
+projectDir: <dir>
+properties: {...}
+rootDir: <dir>
+rootProject: root project 'demo'
+status: release
+subprojects: [project ':a', project ':zz']
+version: 2.0
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+version: 2.0
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+missing: null

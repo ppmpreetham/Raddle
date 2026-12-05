@@ -2,7 +2,7 @@ use std::{fmt::Write, num::NonZeroUsize};
 
 use proptest::{prelude::*, sample::Index};
 use raddle_exec::{Options, execute};
-use raddle_model::load;
+use raddle_model::{StartParameter, load};
 use raddle_plan::{ExecutionPlan, PlanError, plan};
 use raddle_testing::unpack;
 
@@ -105,7 +105,7 @@ proptest! {
         keep_going in any::<bool>(),
     ) {
         let dir = unpack(&fixture(&tasks)).expect("fixture unpacks");
-        let (build, current) = load(dir.path()).expect("build loads");
+        let (build, current) = load(dir.path(), StartParameter::default()).expect("build loads");
         let requested = requested
             .iter()
             .map(|index| format!("t{}", index.index(tasks.len())))

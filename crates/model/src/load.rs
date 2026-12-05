@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use typed_index_collections::TiVec;
 
 use super::{
-    Build, LoadError, LoadErrorKind, Path, ProjectId, Projects,
+    Build, LoadError, LoadErrorKind, Path, ProjectId, Projects, Properties, StartParameter,
     config::{BUILD_FILE, BUILD_SRC, SETTINGS_FILE},
     error::Source,
     file::{BuildFile, SettingsFile},
@@ -25,7 +25,7 @@ struct Layout {
     dirs: TiVec<ProjectId, PathBuf>,
 }
 
-pub fn load(start: &FsPath) -> Result<(Build, ProjectId), LoadError> {
+pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, ProjectId), LoadError> {
     let start = canonical(start)?;
     let Layout { name, paths, dirs } = layout(&start)?;
     let Some(current) = dirs.position(|dir| canonical(dir).is_ok_and(|dir| dir == start)) else {
@@ -38,7 +38,15 @@ pub fn load(start: &FsPath) -> Result<(Build, ProjectId), LoadError> {
     let (default_tasks, documents) = documents(&dirs)?;
     let projects = Projects::new(name, paths, dirs, default_tasks);
     let tasks = resolve::tasks(&projects, documents)?;
-    Ok((Build { projects, tasks }, current))
+    let properties = Properties::load(&projects, parameter)?;
+    Ok((
+        Build {
+            projects,
+            tasks,
+            properties,
+        },
+        current,
+    ))
 }
 
 fn layout(start: &FsPath) -> Result<Layout, LoadError> {

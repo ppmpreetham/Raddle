@@ -6,16 +6,17 @@ use std::{
     time::Duration,
 };
 
-use config::{CHILD, CHILD_INDENT, HOUR, LAST_CHILD, LAST_CHILD_INDENT, MINUTE, OMITTED, SECOND, SEEN, SEPARATOR};
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
+
+use config::{CHILD, CHILD_INDENT, HEADING_RULE, HOUR, LAST_CHILD, LAST_CHILD_INDENT, MINUTE, OMITTED, SECOND, SEEN};
 
 pub fn prefixed(value: impl Display, prefix: &str) -> impl Display {
     fmt::from_fn(move |f| write!(Prefix { out: f, prefix }, "{value}"))
 }
 
 pub fn heading(title: impl Display) -> impl Display {
-    fmt::from_fn(move |f| write!(f, "\n{SEPARATOR}\n{title}\n{SEPARATOR}\n\n"))
+    fmt::from_fn(move |f| write!(f, "\n{HEADING_RULE}\n{title}\n{HEADING_RULE}\n\n"))
 }
 
 pub fn subheading(title: impl Display) -> impl Display {

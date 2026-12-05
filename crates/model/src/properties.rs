@@ -1,0 +1,150 @@
+use std::{
+    collections::BTreeMap,
+    ffi::OsString,
+    fs::File,
+    io::ErrorKind,
+    path::{Path as FsPath, PathBuf},
+};
+
+use itertools::{Either, Itertools};
+use typed_index_collections::TiVec;
+
+use super::{
+    LoadError, LoadErrorKind, ProjectId, Projects,
+    config::{ENVIRONMENT_PREFIX, PROPERTIES_FILE, SYSTEM_PREFIX},
+};
+
+type Layer = BTreeMap<String, String>;
+
+pub type Property = (String, String);
+
+#[derive(Debug, Default)]
+pub struct StartParameter {
+    user_home: Option<PathBuf>,
+    environment: Layer,
+    system: Layer,
+    system_project: Layer,
+    project: Layer,
+}
+
+impl StartParameter {
+    pub fn new(
+        user_home: Option<PathBuf>,
+        environment: impl IntoIterator<Item = (OsString, OsString)>,
+        system: Vec<Property>,
+        project: Vec<Property>,
+    ) -> Self {
+        let (system_project, system): (Layer, Layer) = system.into_iter().partition_map(|(mut name, value)| {
+            if name.starts_with(SYSTEM_PREFIX) {
+                name.drain(..SYSTEM_PREFIX.len());
+                Either::Left((name, value))
+            } else {
+                Either::Right((name, value))
+            }
+        });
+        Self {
+            user_home,
+            environment: named(
+                environment
+                    .into_iter()
+                    .filter_map(|(name, value)| {
+                        let mut name = name
+                            .into_string()
+                            .ok()
+                            .filter(|name| name.starts_with(ENVIRONMENT_PREFIX))?;
+                        name.drain(..ENVIRONMENT_PREFIX.len());
+                        Some((
+                            name,
+                            value
+                                .into_string()
+                                .unwrap_or_else(|value| value.to_string_lossy().into_owned()),
+                        ))
+                    })
+                    .collect(),
+            ),
+            system: named(system),
+            system_project: named(system_project),
+            project: named(project.into_iter().collect()),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Properties {
+    start: StartParameter,
+    user_home: Layer,
+    projects: TiVec<ProjectId, Layer>,
+}
+
+impl Properties {
+    pub(crate) fn load(projects: &Projects, start: StartParameter) -> Result<Self, LoadError> {
+        let user_home = start.user_home.as_deref().map(read).transpose()?.unwrap_or_default();
+        let projects = projects
+            .ids()
+            .map(|project| read(projects.dir(project)))
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            start,
+            user_home,
+            projects,
+        })
+    }
+
+    #[must_use]
+    pub fn get(&self, project: ProjectId, name: &str) -> Option<&str> {
+        find(self.project_layers(project), name)
+    }
+
+    #[must_use]
+    pub fn build_option(&self, name: &str) -> Option<&str> {
+        find(
+            [&self.start.system, &self.user_home, &self.projects[Projects::ROOT]].into_iter(),
+            name,
+        )
+    }
+
+    pub fn entries(&self, project: ProjectId) -> impl Iterator<Item = (&str, &str)> {
+        self.project_layers(project)
+            .enumerate()
+            .map(|(rank, layer)| {
+                layer
+                    .iter()
+                    .map(move |(name, value)| (name.as_str(), rank, value.as_str()))
+            })
+            .kmerge_by(|left, right| (left.0, left.1) < (right.0, right.1))
+            .dedup_by(|left, right| left.0 == right.0)
+            .map(|(name, _, value)| (name, value))
+    }
+
+    fn project_layers(&self, project: ProjectId) -> impl Iterator<Item = &Layer> {
+        [
+            &self.start.project,
+            &self.start.system_project,
+            &self.start.environment,
+            &self.user_home,
+            &self.projects[project],
+            &self.projects[Projects::ROOT],
+        ]
+        .into_iter()
+    }
+}
+
+fn find<'a>(mut layers: impl Iterator<Item = &'a Layer>, name: &str) -> Option<&'a str> {
+    layers.find_map(|layer| layer.get(name)).map(String::as_str)
+}
+
+fn named(mut layer: Layer) -> Layer {
+    layer.remove("");
+    layer
+}
+
+fn read(dir: &FsPath) -> Result<Layer, LoadError> {
+    let path = dir.join(PROPERTIES_FILE);
+    match File::open(&path) {
+        Ok(file) => java_properties::read(file)
+            .map(|properties| named(properties.into_iter().collect()))
+            .map_err(|source| LoadErrorKind::Properties { path, source }.into()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(Layer::new()),
+        Err(source) => Err(LoadErrorKind::Read { path, source }.into()),
+    }
+}

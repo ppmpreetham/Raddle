@@ -9,6 +9,7 @@ use super::{
 pub enum Invocation<'a> {
     Help(Option<TaskHelp<'a>>),
     Projects,
+    Properties { property: Option<&'a str> },
     Tasks { all: bool },
 }
 
@@ -36,6 +37,7 @@ impl Invocation<'_> {
         match builtin {
             Builtin::Help => Self::Help(None),
             Builtin::Projects => Self::Projects,
+            Builtin::Properties => Self::Properties { property: None },
             Builtin::Tasks => Self::Tasks { all: false },
         }
     }
@@ -63,6 +65,9 @@ pub fn invocation<'t>(
             .transpose()
             .map(Invocation::Help),
         Builtin::Projects => Ok(Invocation::Projects),
+        Builtin::Properties => Ok(Invocation::Properties {
+            property: value(TaskOption::Property).flatten(),
+        }),
         Builtin::Tasks => Ok(Invocation::Tasks {
             all: value(TaskOption::All).is_some(),
         }),

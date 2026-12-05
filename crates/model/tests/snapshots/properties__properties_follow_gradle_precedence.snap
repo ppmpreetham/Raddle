@@ -1,0 +1,25 @@
+---
+source: crates/model/tests/properties.rs
+description: "--- settings.toml\nname = 'demo'\ninclude = ['lib']\n--- gradle.properties\nfromRoot=root\nfromProject=root\nfromHome=root\n=empty\norg.gradle.parallel=root\n--- lib/gradle.properties\nfromProject=lib\nfromHome=lib\n--- home/gradle.properties\nfromHome=home\nfromEnvironment=home\norg.gradle.workers.max=home\n"
+---
+fromCommandLine=command line
+fromEnvironment=environment
+fromHome=home
+fromProject=root
+fromRoot=root
+fromSystem=system
+org.gradle.parallel=root
+org.gradle.workers.max=-P
+
+fromCommandLine=command line
+fromEnvironment=environment
+fromHome=home
+fromProject=lib
+fromRoot=root
+fromSystem=system
+org.gradle.parallel=root
+org.gradle.workers.max=-P
+
+build option org.gradle.parallel: Some("system")
+build option org.gradle.workers.max: Some("home")
+build option fromCommandLine: None

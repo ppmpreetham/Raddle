@@ -1,6 +1,7 @@
 mod config;
 mod general;
 mod projects;
+mod properties;
 mod task;
 mod tasks;
 
@@ -16,6 +17,7 @@ pub fn render(build: &Build, project: ProjectId, invocation: &Invocation) -> Str
         Invocation::Help(None) => general::help(&mut out),
         Invocation::Help(Some(help)) => task::help(&mut out, build, help),
         Invocation::Projects => projects::report(&mut out, build, project),
+        Invocation::Properties { property } => properties::report(&mut out, build, project, *property),
         Invocation::Tasks { all } => tasks::report(&mut out, build, project, *all),
     };
     written.map_or_default(|()| out)

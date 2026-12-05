@@ -1,6 +1,6 @@
 [package]
 name = "raddle-help"
-description = "help, tasks and projects reports of a raddle build"
+description = "help, tasks, projects and properties reports of a raddle build"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,6 +14,7 @@ itertools.workspace = true
 smallvec.workspace = true
 
 [dev-dependencies]
+dunce.workspace = true
 raddle-testing.workspace = true
 insta.workspace = true
 

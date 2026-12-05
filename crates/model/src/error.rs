@@ -34,6 +34,13 @@ pub enum LoadErrorKind {
         #[source]
         source: io::Error,
     },
+    #[error("Could not load properties from '{}'.", .path.display())]
+    #[diagnostic(code(raddle::properties))]
+    Properties {
+        path: PathBuf,
+        #[source]
+        source: java_properties::PropertiesError,
+    },
     #[error("Directory '{}' does not contain a Raddle build.", .dir.display())]
     #[diagnostic(code(raddle::no_build))]
     NoBuild { dir: PathBuf },

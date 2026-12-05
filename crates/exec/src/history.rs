@@ -46,7 +46,7 @@ pub struct History<'a> {
 }
 
 pub fn load(root: &Path) -> Result<(History<'static>, bool), HistoryError> {
-    let path = root.join(STATE_DIR).join(HISTORY_FILE);
+    let path = location(root);
     match fs::read(&path) {
         Ok(bytes) => {
             Ok(postcard::from_bytes(&bytes).map_or_else(|_| (History::default(), true), |history| (history, false)))
@@ -57,10 +57,14 @@ pub fn load(root: &Path) -> Result<(History<'static>, bool), HistoryError> {
 }
 
 pub fn save(root: &Path, history: &History) -> Result<(), HistoryError> {
-    let dir = root.join(STATE_DIR);
-    let path = dir.join(HISTORY_FILE);
+    let path = location(root);
     let bytes = postcard::to_stdvec(history)?;
-    fs::create_dir_all(&dir)
+    path.parent()
+        .map_or(Ok(()), fs::create_dir_all)
         .and_then(|()| fs::write(&path, bytes))
         .map_err(|source| HistoryError::Io { path, source })
+}
+
+fn location(root: &Path) -> PathBuf {
+    root.join(STATE_DIR).join(HISTORY_FILE)
 }

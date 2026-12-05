@@ -17,7 +17,7 @@ raddle-rows = { path = "crates/rows" }
 raddle-text = { path = "crates/text" }
 raddle-help = { path = "crates/help" }
 blake3 = "1.8"
-clap = { version = "4.6", features = ["derive"] }
+clap = { version = "4.6", features = ["derive", "env"] }
 command-group = "5.0"
 crossbeam-channel = "0.5"
 derive_more = { version = "2.1", features = ["from", "into", "display"] }
@@ -27,6 +27,7 @@ fixedbitset = "0.5"
 glob = "0.3"
 humantime-serde = "1.1"
 indexmap = "2.14"
+java-properties = "2.0"
 itertools = "0.14"
 indoc = "2.0"
 insta = "1.49"

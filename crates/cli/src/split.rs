@@ -53,10 +53,10 @@ mod tests {
     use clap::CommandFactory;
 
     use super::*;
-    use crate::args::Args;
+    use crate::args::Cli;
 
     fn run(arguments: &[&str]) -> Result<Split, String> {
-        let mut command = Args::command();
+        let mut command = Cli::command();
         command.build();
         let arguments = iter::once("raddle").chain(arguments.iter().copied()).map(str::to_owned);
         split(&command, arguments)

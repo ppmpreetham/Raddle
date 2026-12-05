@@ -1,13 +1,15 @@
 mod args;
 mod config;
+mod options;
 mod report;
 mod split;
+mod start;
 
 use std::{process::ExitCode, time::Instant};
 
-use args::Args;
+use args::Cli;
 
 fn main() -> ExitCode {
     let started = Instant::now();
-    Args::from_env().execute(started)
+    Cli::from_env().execute(started)
 }

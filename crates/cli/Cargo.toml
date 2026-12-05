@@ -15,5 +15,9 @@ raddle-text.workspace = true
 clap.workspace = true
 miette.workspace = true
 
+[dev-dependencies]
+raddle-testing.workspace = true
+insta.workspace = true
+
 [lints]
 workspace = true

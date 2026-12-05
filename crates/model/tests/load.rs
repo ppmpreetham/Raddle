@@ -1,11 +1,11 @@
-use raddle_model::{Build, ProjectId, Relation, load};
+use raddle_model::{Build, ProjectId, Relation, StartParameter, load};
 use raddle_testing::{assert_fixture_snapshot, indoc, unpack};
 use strum::IntoEnumIterator;
 
 fn render(fixture: &str, start: &str) -> String {
     let dir = unpack(fixture).expect("fixture unpacks");
     let root = dunce::canonicalize(dir.path()).expect("fixture dir exists");
-    let out = match load(&dir.path().join(start)) {
+    let out = match load(&dir.path().join(start), StartParameter::default()) {
         Ok((build, current)) => describe(&build, current),
         Err(error) => format!("error: {error}"),
     };

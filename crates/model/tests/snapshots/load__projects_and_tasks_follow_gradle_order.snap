@@ -12,23 +12,29 @@ current: :
 :Alpha
 :help
 :projects
+:properties
 :tasks
 :zeta
 :a:help
 :a:projects
+:a:properties
 :a:tasks
 :a:x
 :a-b:help
 :a-b:projects
+:a-b:properties
 :a-b:tasks
 :B:help
 :B:projects
+:B:properties
 :B:tasks
 :a:c:help
 :a:c:projects
+:a:c:properties
 :a:c:tasks
 :a:c:x MustRunAfter=:a:x FinalizedBy=:zeta
 :a-b:c:help
 :a-b:c:projects
+:a-b:c:properties
 :a-b:c:tasks
 :a-b:c:x DependsOn=:a:x DependsOn=:a:c:x DependsOn=:a-b:c:x

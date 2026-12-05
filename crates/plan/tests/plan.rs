@@ -1,13 +1,13 @@
 use std::{error::Error, iter};
 
 use itertools::Itertools;
-use raddle_model::load;
+use raddle_model::{StartParameter, load};
 use raddle_plan::{Wait, plan};
 use raddle_testing::{assert_fixture_snapshot, indoc, unpack};
 
 fn render(fixture: &str, start: &str, requested: &[&str], excluded: &[&str]) -> String {
     let dir = unpack(fixture).expect("fixture unpacks");
-    let (build, current) = load(&dir.path().join(start)).expect("build loads");
+    let (build, current) = load(&dir.path().join(start), StartParameter::default()).expect("build loads");
     let header = format!("requested: {requested:?} excluded: {excluded:?}\n");
     match plan(&build, current, requested, excluded) {
         Err(error) => {

@@ -1,0 +1,5 @@
+---
+source: crates/cli/src/options.rs
+description: "--- build.toml\n--- gradle.properties\norg.gradle.parallel= TRUE\norg.gradle.workers.max=0\n"
+---
+[] -D[] -P[] => Value '0' given for org.gradle.workers.max Gradle property is invalid (must be a positive, non-zero, integer)
