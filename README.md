@@ -39,6 +39,7 @@ raddle build -x test --parallel --continue
 | `exec`    | task executer chain, up-to-date checks, worker scheduling                             |
 | `help`    | `help`, `tasks` and `projects` reports                                                |
 | `text`    | report headings and tree rendering                                                    |
+| `rows`    | compact row tables keyed by typed ids                                                 |
 | `cli`     | command line, build result and failure reporting                                      |
 | `testing` | fixture and snapshot helpers                                                          |
 
@@ -55,9 +56,11 @@ raddle build -x test --parallel --continue
 - [x] ordinal groups: `destroys` tasks ordered against producers across command line groups
 - [x] built-in tasks `help`, `tasks`, `projects` with task options `--all`, `--task`, `--rerun`
 - [x] live task output, grouped when tasks overlap
+- [x] file hash cache keyed by length and modified time
+- [x] `sources` with `NO-SOURCE` and cleanup of previous outputs, task `timeout`
+- [x] gradle command line parsing: unknown options before the first task, `--`, short option clusters
 - [ ] built-in tasks `properties`, `dependencies`
-- [ ] `NO-SOURCE`, `onlyIf`, timeouts
-- [ ] file hash cache keyed by length and modified time
+- [ ] `onlyIf`
 - [ ] build cache and `FROM-CACHE`
 - [ ] configuration cache
 - [ ] properties: `gradle.properties`, `-P`, `-D`, init scripts
