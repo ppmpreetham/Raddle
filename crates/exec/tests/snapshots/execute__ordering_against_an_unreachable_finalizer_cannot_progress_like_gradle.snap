@@ -1,0 +1,6 @@
+---
+source: crates/exec/tests/execute.rs
+description: "--- build.toml\n[tasks.t0]\nfinalized-by = [\"t5\"]\n[tasks.t5]\nmust-run-after = [\"t2\"]\nfinalized-by = [\"t3\"]\n[tasks.t3]\ndepends-on = [\"t2\"]\n[tasks.t2]\n"
+---
+
+Unable to make progress running work. There are items queued for execution but none of them can be started

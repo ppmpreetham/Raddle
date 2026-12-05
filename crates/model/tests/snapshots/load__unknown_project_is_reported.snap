@@ -1,0 +1,5 @@
+---
+source: crates/model/tests/load.rs
+description: "--- settings.toml\n--- build.toml\n[tasks.build]\ndepends-on = [\":nope:build\"]\n"
+---
+error: Project with path ':nope' not found in build ':'.

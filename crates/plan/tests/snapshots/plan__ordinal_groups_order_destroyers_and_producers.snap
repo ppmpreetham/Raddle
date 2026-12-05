@@ -1,0 +1,30 @@
+---
+source: crates/plan/tests/plan.rs
+description: "--- build.toml\n[tasks.clean]\ndestroys = [\"out\"]\n[tasks.compile]\noutputs = [\"out/classes\"]\n[tasks.jar]\noutputs = [\"out/app.jar\"]\ndepends-on = [\"compile\"]\n[tasks.build]\ndepends-on = [\"jar\"]\n"
+---
+requested: ["clean", "build"] excluded: []
+0: :clean []
+1: :compile [after 4]
+2: :jar [dep 1, after 4]
+3: :build [dep 2]
+4: <barrier> [after 0]
+5: <barrier> []
+
+requested: ["build", "clean"] excluded: []
+0: :compile []
+1: :jar [dep 0]
+2: :build [dep 1]
+3: :clean [after 5]
+4: <barrier> []
+5: <barrier> [after 0, after 1]
+
+requested: ["clean", "compile", "clean"] excluded: []
+0: :clean []
+1: :compile [after 2]
+2: <barrier> [after 0]
+3: <barrier> []
+
+requested: ["build"] excluded: []
+0: :compile []
+1: :jar [dep 0]
+2: :build [dep 1]

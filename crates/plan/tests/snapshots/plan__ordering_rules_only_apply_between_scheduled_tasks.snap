@@ -1,0 +1,11 @@
+---
+source: crates/plan/tests/plan.rs
+description: "--- build.toml\n[tasks.a]\nmust-run-after = [\"b\"]\n[tasks.b]\n[tasks.c]\nshould-run-after = [\"a\"]\n"
+---
+requested: ["a"] excluded: []
+0: :a []
+
+requested: ["a", "b", "c"] excluded: []
+0: :b []
+1: :a [after 0]
+2: :c []

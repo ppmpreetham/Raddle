@@ -1,0 +1,5 @@
+---
+source: crates/model/tests/load.rs
+description: "--- settings.toml\ninclude = [\"missing\"]\n"
+---
+error: Configuring project ':missing' without an existing directory is not allowed. The configured projectDirectory '<dir>\missing' does not exist, can't be written to or is not a directory.

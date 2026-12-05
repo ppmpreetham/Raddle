@@ -1,0 +1,16 @@
+---
+source: crates/plan/src/matcher.rs
+expression: table
+---
+build in ["build", "buildAll"] -> build
+cJ in ["compileJava", "clean"] -> compileJava
+cJa in ["compileJava", "compileJar"] -> Task 'cJa' is ambiguous in root project 'r'. Candidates are: 'compileJar', 'compileJava'.
+comJ in ["compileJava", "compile"] -> compileJava
+c-j in ["compile-java", "clean"] -> compile-java
+cJ in ["compile-java"] -> compile-java
+BUILD in ["build"] -> build
+bui in ["build"] -> build
+c in ["clean", "compile"] -> Task 'c' is ambiguous in root project 'r'. Candidates are: 'clean', 'compile'.
+biuld in ["build"] -> Task 'biuld' not found in root project 'r'. Some candidates are: 'build'.
+tR in ["testRuntime", "test-runtime"] -> Task 'tR' is ambiguous in root project 'r'. Candidates are: 'test-runtime', 'testRuntime'.
+a1 in ["a1b", "a10"] -> Task 'a1' is ambiguous in root project 'r'. Candidates are: 'a10', 'a1b'.

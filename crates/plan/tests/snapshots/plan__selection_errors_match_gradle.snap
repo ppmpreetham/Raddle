@@ -1,0 +1,18 @@
+---
+source: crates/plan/tests/plan.rs
+description: "--- settings.toml\nname = \"app\"\ninclude = [\"core\", \"web\"]\n--- build.toml\ndefault-tasks = [\"build\"]\n[tasks.build]\n--- core/build.toml\n[tasks.compileJava]\n[tasks.processResources]\n[tasks.classes]\ndepends-on = [\"compileJava\", \"processResources\"]\n[tasks.jar]\ndepends-on = [\"classes\"]\n[tasks.test]\ndepends-on = [\"classes\"]\n[tasks.check]\ndepends-on = [\"test\"]\n[tasks.build]\ndepends-on = [\"jar\", \"check\"]\n[tasks.clean]\n--- web/build.toml\n[tasks.compileJava]\ndepends-on = [\":core:jar\"]\n[tasks.build]\ndepends-on = [\"compileJava\"]\n[tasks.clean]\n"
+---
+requested: ["c"] excluded: []
+error: Task 'c' is ambiguous in root project 'app' and its subprojects. Candidates are: 'check', 'classes', 'clean'.
+requested: ["nothing"] excluded: []
+error: Task 'nothing' not found in root project 'app' and its subprojects.
+requested: [":x:build"] excluded: []
+error: Cannot locate tasks that match ':x:build' as project 'x' not found in root project 'app'.
+requested: ["core:bild"] excluded: []
+error: Cannot locate tasks that match 'core:bild' as task 'bild' not found in project ':core'. Some candidates are: 'build'.
+requested: ["a::b"] excluded: []
+error: Cannot locate tasks that match 'a::b'. The path should not include an empty segment (try 'a:b' instead).
+requested: [":"] excluded: []
+error: Cannot locate tasks that match ':'. The path should include a task name (for example ':help' or 'help').
+requested: [" "] excluded: []
+error: Cannot locate matching tasks for an empty path. The path should include a task name (for example ':help' or 'help').

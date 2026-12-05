@@ -1,0 +1,7 @@
+---
+source: crates/exec/tests/execute.rs
+description: "--- build.toml\n[tasks.broken]\ncommand = [\"rustc\", \"--no-such-flag\"]\nfinalized-by = [\"report\"]\n[tasks.report]\ncommand = [\"rustc\", \"--version\"]\ndepends-on = [\"prepare\"]\n[tasks.prepare]\ncommand = [\"rustc\", \"--version\"]\n"
+---
+3 actionable tasks: 3 executed
+Execution failed for task ':broken'.
+> Process 'command 'rustc'' finished with non-zero exit value 1

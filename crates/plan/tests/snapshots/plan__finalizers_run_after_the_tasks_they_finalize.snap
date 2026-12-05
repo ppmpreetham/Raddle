@@ -1,0 +1,9 @@
+---
+source: crates/plan/tests/plan.rs
+description: "--- build.toml\n[tasks.a]\nfinalized-by = [\"cleanup\"]\n[tasks.b]\ndepends-on = [\"a\"]\n[tasks.cleanup]\ndepends-on = [\"prepare\"]\n[tasks.prepare]\n"
+---
+requested: ["b"] excluded: []
+0: :a []
+1: :prepare [group 0]
+2: :cleanup [dep 1, finalizes 0]
+3: :b [dep 0]

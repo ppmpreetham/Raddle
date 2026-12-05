@@ -1,0 +1,5 @@
+---
+source: crates/exec/tests/execute.rs
+description: "--- build.toml\n[tasks.a]\nmust-run-after = [\"d\"]\nfinalized-by = [\"f\"]\n[tasks.f]\nfinalized-by = [\"g\"]\n[tasks.g]\ndepends-on = [\"d\"]\n[tasks.d]\n"
+---
+

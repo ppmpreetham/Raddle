@@ -1,0 +1,5 @@
+---
+source: crates/model/tests/load.rs
+description: "--- build.toml\n[tasks.\"lib:x\"]\n"
+---
+error: The task name 'lib:x' must not contain any of the following characters: [/, \, :, <, >, ", ?, *, |].

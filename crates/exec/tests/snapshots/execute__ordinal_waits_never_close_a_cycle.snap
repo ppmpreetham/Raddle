@@ -1,0 +1,5 @@
+---
+source: crates/exec/tests/execute.rs
+description: "--- build.toml\n[tasks.a]\ncommand = [\"rustc\", \"--version\"]\ndepends-on = [\"q\"]\n[tasks.q]\ncommand = [\"rustc\", \"--version\"]\n[tasks.x]\ncommand = [\"rustc\", \"--version\"]\ndepends-on = [\"d\"]\nfinalized-by = [\"f\"]\n[tasks.d]\ncommand = [\"rustc\", \"--version\"]\ndestroys = [\"out\"]\n[tasks.f]\ncommand = [\"rustc\", \"--version\"]\ndepends-on = [\"p\"]\n[tasks.p]\ncommand = [\"rustc\", \"--version\"]\ndepends-on = [\"q\"]\noutputs = [\"out\"]\n"
+---
+6 actionable tasks: 6 executed

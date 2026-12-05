@@ -1,0 +1,6 @@
+---
+source: crates/plan/tests/plan.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"lib\"]\n--- lib/build.toml\n[tasks.compile]\n"
+---
+requested: [] excluded: []
+0: :help [] Help(None)

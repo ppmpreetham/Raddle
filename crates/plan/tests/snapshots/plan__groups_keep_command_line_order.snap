@@ -1,0 +1,17 @@
+---
+source: crates/plan/tests/plan.rs
+description: "--- settings.toml\nname = \"app\"\ninclude = [\"core\", \"web\"]\n--- build.toml\ndefault-tasks = [\"build\"]\n[tasks.build]\n--- core/build.toml\n[tasks.compileJava]\n[tasks.processResources]\n[tasks.classes]\ndepends-on = [\"compileJava\", \"processResources\"]\n[tasks.jar]\ndepends-on = [\"classes\"]\n[tasks.test]\ndepends-on = [\"classes\"]\n[tasks.check]\ndepends-on = [\"test\"]\n[tasks.build]\ndepends-on = [\"jar\", \"check\"]\n[tasks.clean]\n--- web/build.toml\n[tasks.compileJava]\ndepends-on = [\":core:jar\"]\n[tasks.build]\ndepends-on = [\"compileJava\"]\n[tasks.clean]\n"
+---
+requested: ["clean", "build"] excluded: []
+0: :core:clean []
+1: :web:clean []
+2: :build []
+3: :core:compileJava []
+4: :core:processResources []
+5: :core:classes [dep 3, dep 4]
+6: :core:test [dep 5]
+7: :core:check [dep 6]
+8: :core:jar [dep 5]
+9: :core:build [dep 7, dep 8]
+10: :web:compileJava [dep 8]
+11: :web:build [dep 10]

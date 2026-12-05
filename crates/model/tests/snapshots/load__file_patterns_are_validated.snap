@@ -1,0 +1,5 @@
+---
+source: crates/model/tests/load.rs
+description: "--- build.toml\n[tasks.run]\ninputs = [\"src/[a\"]\n"
+---
+error: Pattern syntax error near position 4: invalid range pattern

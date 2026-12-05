@@ -1,0 +1,5 @@
+---
+source: crates/model/tests/load.rs
+description: "--- settings.toml\ninclude = [\"a::b\"]\n"
+---
+error: The project name must not be empty. Set the 'name' or adjust the 'include' entry in settings.toml.

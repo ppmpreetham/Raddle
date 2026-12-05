@@ -1,0 +1,5 @@
+---
+source: crates/model/tests/load.rs
+description: "--- settings.toml\ninclude = [\"buildSrc\"]\n--- buildSrc/build.toml\n"
+---
+error: 'buildSrc' cannot be used as a project name as it is a reserved name

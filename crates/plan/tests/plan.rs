@@ -19,7 +19,7 @@ fn render(fixture: &str, start: &str, requested: &[&str], excluded: &[&str]) -> 
                 Wait::Dependency(other) => format!("dep {}", usize::from(other)),
                 Wait::Finalizes(other) => format!("finalizes {}", usize::from(other)),
                 Wait::Order(other) => format!("after {}", usize::from(other)),
-                Wait::Group(other) => format!("group {}", usize::from(other)),
+                Wait::Group { node: other, .. } => format!("group {}", usize::from(other)),
                 Wait::Active(other) => format!("active {}", usize::from(other)),
             });
             let invocation = plan
@@ -321,4 +321,22 @@ const ORDINAL_CYCLE: &str = indoc! {r#"
 #[test]
 fn ordinal_cycles_fall_back_to_member_waits() {
     assert_fixture_snapshot!(ORDINAL_CYCLE, render(ORDINAL_CYCLE, "", &["a", "x", "clean2"], &[]));
+}
+
+#[test]
+fn hard_cycles_left_by_should_run_after_restores_are_reported() {
+    let fixture = indoc! {r#"
+        --- build.toml
+        [tasks.t0]
+        should-run-after = ["t1"]
+        [tasks.t1]
+        must-run-after = ["t0"]
+        should-run-after = ["t3"]
+        finalized-by = ["t2"]
+        [tasks.t2]
+        [tasks.t3]
+        depends-on = ["t2"]
+        finalized-by = ["t2"]
+    "#};
+    assert_fixture_snapshot!(fixture, render(fixture, "", &["t0", "t3", "t1"], &[]));
 }

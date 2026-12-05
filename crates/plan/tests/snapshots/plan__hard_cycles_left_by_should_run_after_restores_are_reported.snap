@@ -1,0 +1,11 @@
+---
+source: crates/plan/tests/plan.rs
+description: "--- build.toml\n[tasks.t0]\nshould-run-after = [\"t1\"]\n[tasks.t1]\nmust-run-after = [\"t0\"]\nshould-run-after = [\"t3\"]\nfinalized-by = [\"t2\"]\n[tasks.t2]\n[tasks.t3]\ndepends-on = [\"t2\"]\nfinalized-by = [\"t2\"]\n"
+---
+requested: ["t0", "t3", "t1"] excluded: []
+error: Circular dependency between the following tasks:
+:t2
+\--- :t3
+     \--- :t2 (*)
+
+(*) - details omitted (listed previously)

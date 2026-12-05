@@ -1,0 +1,13 @@
+---
+source: crates/plan/tests/plan.rs
+description: "--- build.toml\n[tasks.a]\ndepends-on = [\"b\"]\n[tasks.b]\ndepends-on = [\"c\"]\n[tasks.c]\ndepends-on = [\"a\", \"b\"]\n"
+---
+requested: ["a"] excluded: []
+error: Circular dependency between the following tasks:
+:a
+\--- :b
+     \--- :c
+          +--- :a (*)
+          \--- :b (*)
+
+(*) - details omitted (listed previously)

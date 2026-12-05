@@ -1,0 +1,5 @@
+---
+source: crates/model/tests/load.rs
+description: "--- build.toml\n[tasks.run]\ncommand = [\"\"]\n"
+---
+error: a command must name a program

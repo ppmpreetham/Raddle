@@ -1,0 +1,16 @@
+---
+source: crates/plan/tests/plan.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"lib\"]\n--- lib/build.toml\n[tasks.compile]\ndescription = \"Compiles the library.\"\ngroup = \"build\"\n"
+---
+requested: ["tasks", "--all"] excluded: []
+0: :tasks [] Tasks { all: true }
+
+requested: ["help", "--task", "comp"] excluded: []
+0: :help [] Help(Some(TaskHelp { path: "comp", tasks: [TaskId(3)] }))
+
+requested: ["lib:tasks", "help", "--task=:lib:compile"] excluded: []
+0: :lib:tasks [] Tasks { all: false }
+1: :help [] Help(Some(TaskHelp { path: ":lib:compile", tasks: [TaskId(3)] }))
+
+requested: ["projects"] excluded: []
+0: :projects [] Projects

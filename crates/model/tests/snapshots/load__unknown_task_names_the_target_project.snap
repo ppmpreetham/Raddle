@@ -1,0 +1,5 @@
+---
+source: crates/model/tests/load.rs
+description: "--- settings.toml\ninclude = [\"lib\"]\n--- build.toml\n[tasks.build]\ndepends-on = [\"lib:missing\"]\n--- lib/build.toml\n[tasks.compile]\n"
+---
+error: Task with name 'missing' not found in project ':lib'.

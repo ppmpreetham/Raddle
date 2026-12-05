@@ -1,0 +1,7 @@
+---
+source: crates/exec/tests/execute.rs
+description: "--- build.toml\n[tasks.slow]\ncommand = [\"rustc\", \"--version\"]\ntimeout = \"1ns\"\n"
+---
+1 actionable task: 1 executed
+Execution failed for task ':slow'.
+> Timeout has been exceeded

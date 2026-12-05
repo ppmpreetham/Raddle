@@ -1,0 +1,34 @@
+---
+source: crates/model/tests/load.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"B\", \"a\", \"a-b:c\", \":a:c\", \"\", \":\"]\n--- B/build.toml\n--- build.toml\n[tasks.zeta]\n[tasks.Alpha]\n--- a/build.toml\n[tasks.x]\n--- a-b/c/build.toml\n[tasks.x]\ndepends-on = [\":a:x\", \"x\", \":a:c:x\"]\n--- a/c/build.toml\n[tasks.x]\nfinalized-by = [\":zeta\"]\nmust-run-after = [\"::a::x\"]\n"
+---
+current: :
+: (root project 'demo')
+:a (project ':a')
+:a-b (project ':a-b')
+:B (project ':B')
+:a:c (project ':a:c')
+:a-b:c (project ':a-b:c')
+:Alpha
+:help
+:projects
+:tasks
+:zeta
+:a:help
+:a:projects
+:a:tasks
+:a:x
+:a-b:help
+:a-b:projects
+:a-b:tasks
+:B:help
+:B:projects
+:B:tasks
+:a:c:help
+:a:c:projects
+:a:c:tasks
+:a:c:x MustRunAfter=:a:x FinalizedBy=:zeta
+:a-b:c:help
+:a-b:c:projects
+:a-b:c:tasks
+:a-b:c:x DependsOn=:a:x DependsOn=:a:c:x DependsOn=:a-b:c:x

@@ -1,0 +1,10 @@
+---
+source: crates/plan/tests/plan.rs
+description: "--- build.toml\n[tasks.build]\ndepends-on = [\"compile\"]\nfinalized-by = [\"report\"]\n[tasks.compile]\n[tasks.report]\ndepends-on = [\"collect\"]\n[tasks.collect]\ndepends-on = [\"compile\", \"scan\"]\n[tasks.scan]\n"
+---
+requested: ["build"] excluded: []
+0: :compile []
+1: :build [dep 0]
+2: :scan [group 1]
+3: :collect [dep 0, dep 2, group 1]
+4: :report [dep 3, finalizes 1]

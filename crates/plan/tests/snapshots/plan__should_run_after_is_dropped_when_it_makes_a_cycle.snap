@@ -1,0 +1,7 @@
+---
+source: crates/plan/tests/plan.rs
+description: "--- build.toml\n[tasks.a]\ndepends-on = [\"b\"]\n[tasks.b]\nshould-run-after = [\"a\"]\n"
+---
+requested: ["a"] excluded: []
+0: :b []
+1: :a [dep 0]

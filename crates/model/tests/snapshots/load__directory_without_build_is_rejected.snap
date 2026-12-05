@@ -1,0 +1,5 @@
+---
+source: crates/model/tests/load.rs
+description: "--- readme.txt\n"
+---
+error: Directory '<dir>' does not contain a Raddle build.

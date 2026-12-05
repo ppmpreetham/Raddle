@@ -1,0 +1,21 @@
+---
+source: crates/model/tests/load.rs
+description: "--- settings.toml\nname = \"app\"\ninclude = [\"lib\", \"lib:util\"]\n--- lib/build.toml\n[tasks.compile]\ndepends-on = [\"util:compile\", \"check\", \":lib:util:check\"]\n[tasks.check]\n--- lib/util/build.toml\n[tasks.compile]\n[tasks.check]\n"
+---
+current: :lib
+: (root project 'app')
+:lib (project ':lib')
+:lib:util (project ':lib:util')
+:help
+:projects
+:tasks
+:lib:check
+:lib:compile DependsOn=:lib:check DependsOn=:lib:util:check DependsOn=:lib:util:compile
+:lib:help
+:lib:projects
+:lib:tasks
+:lib:util:check
+:lib:util:compile
+:lib:util:help
+:lib:util:projects
+:lib:util:tasks

@@ -1,0 +1,5 @@
+---
+source: crates/model/tests/load.rs
+description: "--- build.toml\n[tasks.build]\ndepends-on = [\":\"]\n"
+---
+error: The root path is not a valid task path

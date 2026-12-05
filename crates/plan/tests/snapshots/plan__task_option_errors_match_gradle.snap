@@ -1,0 +1,24 @@
+---
+source: crates/plan/tests/plan.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"lib\"]\n--- lib/build.toml\n[tasks.compile]\ndescription = \"Compiles the library.\"\ngroup = \"build\"\n"
+---
+requested: ["tasks", "--bogus"] excluded: []
+error: Problem configuring task :tasks from command line. > Unknown command-line option '--bogus'.
+requested: ["help", "--task"] excluded: []
+error: Problem configuring task :help from command line. > No argument was provided for command-line option '--task' with description: 'The task to show help for.'
+requested: ["tasks", "--all=yes"] excluded: []
+error: Problem configuring task :tasks from command line. > Command-line option '--all' does not take an argument.
+requested: ["help", "--task", "a", "--task", "b"] excluded: []
+error: Problem configuring task :help from command line. > Multiple arguments were provided for command-line option '--task'.
+requested: ["--all"] excluded: []
+error: Unknown command-line option '--all'.
+requested: ["lib:compile", "--all"] excluded: []
+error: Problem configuring task :lib:compile from command line. > Unknown command-line option '--all'.
+requested: ["help", "--task="] excluded: []
+error: Problem configuring task :help from command line. > An empty argument was provided for command-line option '--task'.
+requested: ["tasks", "--all", "--all", "--rerun"] excluded: []
+0: :tasks [] Tasks { all: true } rerun
+
+requested: ["lib:compile", "--rerun", "tasks", "--rerun"] excluded: []
+0: :lib:compile [] rerun
+1: :tasks [] Tasks { all: false } rerun

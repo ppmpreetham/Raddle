@@ -1,0 +1,17 @@
+---
+source: crates/plan/tests/plan.rs
+description: "--- build.toml\n[tasks.a]\ndepends-on = [\"q\", \"r\"]\n[tasks.q]\n[tasks.r]\noutputs = [\"out/r\"]\n[tasks.x]\ndepends-on = [\"d\"]\nfinalized-by = [\"f\"]\n[tasks.d]\ndestroys = [\"out\"]\n[tasks.f]\ndepends-on = [\"p\"]\n[tasks.p]\ndepends-on = [\"q\"]\noutputs = [\"out/p\"]\n[tasks.clean2]\ndestroys = [\"out\"]\n"
+---
+requested: ["a", "x", "clean2"] excluded: []
+0: :q []
+1: :r []
+2: :a [dep 0, dep 1]
+3: :d [after 1]
+4: :x [dep 3]
+5: :p [dep 0, group 4]
+6: :f [dep 5, finalizes 4]
+7: :clean2 [after 11]
+8: <barrier> []
+9: <barrier> [after 1, after 5]
+10: <barrier> [after 3, after 8]
+11: <barrier> [after 9]

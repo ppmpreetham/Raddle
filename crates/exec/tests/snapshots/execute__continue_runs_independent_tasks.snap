@@ -1,0 +1,10 @@
+---
+source: crates/exec/tests/execute.rs
+description: "--- build.toml\n[tasks.broken]\ncommand = [\"rustc\", \"--no-such-flag\"]\nfinalized-by = [\"cleanup\"]\n[tasks.cleanup]\ncommand = [\"rustc\", \"--version\"]\n[tasks.other]\ncommand = [\"rustc\", \"--version\"]\n[tasks.after]\ndepends-on = [\"broken\"]\n[tasks.missing]\ncommand = [\"no-such-program-raddle\"]\n"
+---
+4 actionable tasks: 4 executed
+Execution failed for task ':broken'.
+> Process 'command 'rustc'' finished with non-zero exit value 1
+Execution failed for task ':missing'.
+> A problem occurred starting process 'command 'no-such-program-raddle''
+> program not found
