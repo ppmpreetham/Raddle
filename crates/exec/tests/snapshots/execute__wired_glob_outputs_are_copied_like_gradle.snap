@@ -1,0 +1,7 @@
+---
+source: crates/exec/tests/execute.rs
+description: "--- gen/a.txt\na\n--- gen/skip.log\nskip\n--- build.toml\n[tasks.gen]\noutputs = [\"gen/*.txt\"]\n[tasks.dist]\ntype = \"Copy\"\nfrom = [{ outputs = \"gen\" }]\ninto = \"dist\"\n"
+---
+1 actionable task: 1 executed
+copied true
+skipped true

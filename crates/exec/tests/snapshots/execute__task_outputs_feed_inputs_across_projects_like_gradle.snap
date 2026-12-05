@@ -1,0 +1,9 @@
+---
+source: crates/exec/tests/execute.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"core\"]\n--- core/src/lib.txt\nlib\n--- core/build.toml\n[tasks.jar]\ntype = \"Copy\"\nfrom = [\"src\"]\ninto = \"build/libs\"\n--- build.toml\n[tasks.dist]\ntype = \"Copy\"\nfrom = [{ outputs = \":core:jar\" }]\ninto = \"build/dist\"\n"
+---
+2 actionable tasks: 2 executed
+lib
+2 actionable tasks: 2 up-to-date
+2 actionable tasks: 2 executed
+changed

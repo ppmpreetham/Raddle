@@ -1,10 +1,11 @@
 use std::{
     fs::{self, File},
     io::{self, ErrorKind},
+    iter,
     path::{Path, PathBuf},
 };
 
-use itertools::Itertools;
+use itertools::{Either, Itertools};
 use raddle_model::FilePattern;
 use rustc_hash::FxHashSet;
 use walkdir::WalkDir;
@@ -13,7 +14,7 @@ use zip::{CompressionMethod, DateTime, ZipWriter, write::SimpleFileOptions};
 use super::{
     ActionError,
     config::{ARCHIVE_DATE, ARCHIVE_DIRECTORY_MODE, ARCHIVE_FILE_MODE},
-    fingerprint,
+    fingerprint::{self, Root},
 };
 
 struct Entry {
@@ -25,7 +26,7 @@ struct Entry {
 pub fn delete<'a>(dir: &Path, patterns: impl IntoIterator<Item = &'a FilePattern>) -> Result<bool, ActionError> {
     patterns.into_iter().try_fold(false, |deleted, pattern| {
         if !pattern.is_path() {
-            return fingerprint::files(dir, [pattern])?
+            return fingerprint::files([(dir, pattern)])?
                 .into_iter()
                 .try_fold(deleted, |_, path| remove(path, false));
         }
@@ -55,9 +56,9 @@ fn remove(path: PathBuf, directory: bool) -> Result<bool, ActionError> {
     })
 }
 
-pub fn copy(dir: &Path, from: &[FilePattern], into: &FilePattern) -> Result<bool, ActionError> {
+pub fn copy<'a>(dir: &Path, from: impl IntoIterator<Item = Root<'a>>, into: &FilePattern) -> Result<bool, ActionError> {
     let target = dir.join(into.as_ref());
-    visit(dir, from, |source, relative, directory| {
+    visit(from, |source, relative, directory| {
         let destination = target.join(relative);
         let copied = if directory {
             fs::create_dir_all(&destination)
@@ -73,15 +74,19 @@ pub fn copy(dir: &Path, from: &[FilePattern], into: &FilePattern) -> Result<bool
             source: error,
         })
     })
-    .map(|()| true)
 }
 
-pub fn zip(dir: &Path, from: &[FilePattern], archive: &FilePattern) -> Result<bool, ActionError> {
+pub fn zip<'a>(
+    dir: &Path,
+    from: impl IntoIterator<Item = Root<'a>>,
+    archive: &FilePattern,
+) -> Result<bool, ActionError> {
     let archive = dir.join(archive.as_ref());
     let (year, month, day) = ARCHIVE_DATE;
     let options = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
         .last_modified_time(DateTime::from_date_and_time(year, month, day, 0, 0, 0).unwrap_or_default());
+    let mut added = false;
     let written = archive
         .parent()
         .map_or(Ok(()), fs::create_dir_all)
@@ -89,7 +94,7 @@ pub fn zip(dir: &Path, from: &[FilePattern], archive: &FilePattern) -> Result<bo
         .map_err(Failure::Create)
         .and_then(|file| {
             let mut writer = ZipWriter::new(file);
-            visit(dir, from, |source, relative, directory| {
+            added = visit(from, |source, relative, directory| {
                 add(&mut writer, source, relative, directory, options)
             })?;
             writer
@@ -97,7 +102,7 @@ pub fn zip(dir: &Path, from: &[FilePattern], archive: &FilePattern) -> Result<bo
                 .map(drop)
                 .map_err(|error| Failure::Create(io::Error::other(error)))
         });
-    written.map(|()| true).map_err(|failure| match failure {
+    written.map(|()| added).map_err(|failure| match failure {
         Failure::Walk(error) => error,
         Failure::Add(file, source) => ActionError::Zip { file, archive, source },
         Failure::Create(source) => ActionError::ZipCreate { archive, source },
@@ -137,13 +142,12 @@ fn add(
     added.map_err(|error| Failure::Add(source, error))
 }
 
-fn visit<E: From<ActionError>>(
-    dir: &Path,
-    from: &[FilePattern],
+fn visit<'a, E: From<ActionError>>(
+    from: impl IntoIterator<Item = Root<'a>>,
     mut apply: impl FnMut(PathBuf, &Path, bool) -> Result<(), E>,
-) -> Result<(), E> {
+) -> Result<bool, E> {
     let mut seen = FxHashSet::default();
-    entries(dir, from).try_for_each(|entry| {
+    entries(from).try_for_each(|entry| {
         let Entry {
             source,
             relative,
@@ -161,38 +165,52 @@ fn visit<E: From<ActionError>>(
         }
         apply(source, &relative, directory)?;
         seen.insert(relative);
-        Ok(())
-    })
+        Ok::<_, E>(())
+    })?;
+    Ok(!seen.is_empty())
 }
 
-fn entries<'a>(dir: &'a Path, from: &'a [FilePattern]) -> impl Iterator<Item = Result<Entry, ActionError>> + 'a {
-    from.iter()
-        .map(|root| dir.join(root.as_ref()))
-        .filter(|root| root.exists())
-        .flat_map(|root| {
-            let directory = root.is_dir();
-            WalkDir::new(&root)
-                .min_depth(usize::from(directory))
-                .sort_by_file_name()
-                .into_iter()
-                .map(move |entry| {
-                    let entry = entry.map_err(|error| ActionError::Fingerprint {
-                        path: error.path().unwrap_or(&root).to_path_buf(),
-                        source: error.into(),
-                    })?;
-                    let relative = if directory {
-                        entry
-                            .path()
-                            .strip_prefix(&root)
-                            .map_or_else(|_| entry.path().to_path_buf(), Path::to_path_buf)
-                    } else {
-                        PathBuf::from(entry.file_name())
-                    };
-                    Ok(Entry {
-                        directory: entry.file_type().is_dir(),
-                        source: entry.into_path(),
-                        relative,
-                    })
-                })
+fn entries<'a>(from: impl IntoIterator<Item = Root<'a>>) -> impl Iterator<Item = Result<Entry, ActionError>> {
+    from.into_iter()
+        .flat_map(|(dir, pattern)| {
+            if pattern.is_path() {
+                return Either::Left(iter::once(Ok(dir.join(pattern.as_ref()))));
+            }
+            Either::Right(match fingerprint::files([(dir, pattern)]) {
+                Ok(files) => Either::Left(files.into_iter().map(Ok)),
+                Err(error) => Either::Right(iter::once(Err(error))),
+            })
+        })
+        .filter(|root| root.as_ref().is_ok_and(|root| root.exists()) || root.is_err())
+        .flat_map(|root| match root {
+            Ok(root) => Either::Left(walk(root)),
+            Err(error) => Either::Right(iter::once(Err(error))),
+        })
+}
+
+fn walk(root: PathBuf) -> impl Iterator<Item = Result<Entry, ActionError>> {
+    let directory = root.is_dir();
+    WalkDir::new(&root)
+        .min_depth(usize::from(directory))
+        .sort_by_file_name()
+        .into_iter()
+        .map(move |entry| {
+            let entry = entry.map_err(|error| ActionError::Fingerprint {
+                path: error.path().unwrap_or(&root).to_path_buf(),
+                source: error.into(),
+            })?;
+            let relative = if directory {
+                entry
+                    .path()
+                    .strip_prefix(&root)
+                    .map_or_else(|_| entry.path().to_path_buf(), Path::to_path_buf)
+            } else {
+                PathBuf::from(entry.file_name())
+            };
+            Ok(Entry {
+                directory: entry.file_type().is_dir(),
+                source: entry.into_path(),
+                relative,
+            })
         })
 }

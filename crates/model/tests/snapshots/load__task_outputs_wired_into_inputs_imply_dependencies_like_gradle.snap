@@ -1,0 +1,22 @@
+---
+source: crates/model/tests/load.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"core\"]\n--- core/build.toml\n[tasks.gen]\noutputs = [\"build/gen\"]\n--- build.toml\n[tasks.pack]\ntype = \"Zip\"\nfrom = [\"docs\", { outputs = \":core:gen\" }]\narchive = \"build/pack.zip\"\n[tasks.check]\ninputs = [{ outputs = \"pack\" }, \"rules.txt\"]\nsources = [{ outputs = \"pack\" }]\n\n--- settings.toml\nname = \"demo\"\n--- build.toml\n[tasks.check]\ninputs = [{ outputs = \"missing\" }]\n\n--- build.toml\n[tasks.check]\ninputs = [{ outputs = \"check\", extra = true }]\n\n--- settings.toml\nname = \"demo\"\n--- build.toml\n[tasks.pack]\ntype = \"Copy\"\nfrom = [{ outputs = \"nope\" }]\n"
+---
+current: :
+: (root project 'demo')
+:core (project ':core')
+:check DependsOn=:pack
+:help
+:pack DependsOn=:core:gen
+:projects
+:properties
+:tasks
+:core:gen
+:core:help
+:core:projects
+:core:properties
+:core:tasks
+
+error: Task with name 'missing' not found in root project 'demo'.
+error: unknown field `extra`, expected `outputs`
+error: Task with name 'nope' not found in root project 'demo'.

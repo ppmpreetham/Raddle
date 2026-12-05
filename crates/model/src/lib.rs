@@ -11,7 +11,7 @@ mod plugin;
 mod project;
 mod task;
 
-pub use action::{Action, Command, FilePattern, MissingValue};
+pub use action::{Action, Command, FilePattern, FileSource, MissingValue};
 pub use builtin::Builtin;
 pub use config::SEPARATOR;
 pub use error::{LoadError, LoadErrorKind, ReferenceError};

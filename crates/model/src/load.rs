@@ -17,8 +17,8 @@ use file::{BuildFile, SettingsFile};
 use resolve::Document;
 
 use super::{
-    Build, Builtin, LoadError, LoadErrorKind, Path, Plugin, ProjectId, Projects, Properties, Relation, StartParameter,
-    TaskId, TaskSpec, Tasks, action,
+    Build, Builtin, LoadError, LoadErrorKind, Path, Plugin, ProjectId, Projects, Properties, ReferenceError, Relation,
+    StartParameter, TaskId, TaskSpec, Tasks, action,
     config::{self, BUILD_FILE, BUILD_SRC, SETTINGS_FILE},
     error::{self, Source},
     name::{self, Name, Project},

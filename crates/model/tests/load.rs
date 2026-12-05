@@ -258,3 +258,47 @@ fn plugins_reject_unknown_ids_and_redeclared_types() {
     let out = fixtures.map(|fixture| render(fixture, "")).join("\n");
     assert_fixture_snapshot!(fixtures.join("\n"), out);
 }
+
+#[test]
+fn task_outputs_wired_into_inputs_imply_dependencies_like_gradle() {
+    let fixtures = [
+        indoc! {r#"
+            --- settings.toml
+            name = "demo"
+            include = ["core"]
+            --- core/build.toml
+            [tasks.gen]
+            outputs = ["build/gen"]
+            --- build.toml
+            [tasks.pack]
+            type = "Zip"
+            from = ["docs", { outputs = ":core:gen" }]
+            archive = "build/pack.zip"
+            [tasks.check]
+            inputs = [{ outputs = "pack" }, "rules.txt"]
+            sources = [{ outputs = "pack" }]
+        "#},
+        indoc! {r#"
+            --- settings.toml
+            name = "demo"
+            --- build.toml
+            [tasks.check]
+            inputs = [{ outputs = "missing" }]
+        "#},
+        indoc! {r#"
+            --- build.toml
+            [tasks.check]
+            inputs = [{ outputs = "check", extra = true }]
+        "#},
+        indoc! {r#"
+            --- settings.toml
+            name = "demo"
+            --- build.toml
+            [tasks.pack]
+            type = "Copy"
+            from = [{ outputs = "nope" }]
+        "#},
+    ];
+    let out = fixtures.map(|fixture| render(fixture, "")).join("\n");
+    assert_fixture_snapshot!(fixtures.join("\n"), out);
+}

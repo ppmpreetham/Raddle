@@ -1,0 +1,7 @@
+---
+source: crates/plan/tests/plan.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"core\"]\n--- core/build.toml\n[tasks.gen]\noutputs = [\"build/gen\"]\n--- build.toml\n[tasks.pack]\ntype = \"Copy\"\nfrom = [{ outputs = \":core:gen\" }]\ninto = \"build/pack\"\n"
+---
+requested: ["pack"] excluded: []
+0: :core:gen []
+1: :pack [dep 0]

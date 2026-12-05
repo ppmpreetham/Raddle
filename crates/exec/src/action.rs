@@ -10,7 +10,7 @@ use blake3::Hash;
 use command_group::CommandGroup;
 use crossbeam_channel::{Receiver, Sender};
 use parking_lot::Mutex;
-use raddle_model::{Action, Build, Command, Path as TaskPath, TaskId, TaskSpec, Tasks};
+use raddle_model::{Action, Build, Command, Path as TaskPath, TaskId, TaskSpec};
 use raddle_plan::NodeId;
 use wait_timeout::ChildExt;
 
@@ -80,7 +80,7 @@ struct TaskRun<'a> {
     dir: &'a Path,
     spec: &'a TaskSpec,
     action: &'a Action,
-    tasks: &'a Tasks,
+    build: &'a Build,
 }
 
 pub fn run<'a>(build: &'a Build, job: Job, shared: Shared<'_, 'a>) -> Done<'a> {
@@ -98,7 +98,7 @@ pub fn run<'a>(build: &'a Build, job: Job, shared: Shared<'_, 'a>) -> Done<'a> {
         dir: build.projects().dir(tasks.project(task)),
         spec: tasks.spec(task),
         action,
-        tasks,
+        build,
     };
     let result = check(&run, previous.filter(|_| !rerun), shared.files)
         .and_then(|check| match check {
@@ -130,11 +130,17 @@ pub fn panicked<'a>(build: &'a Build, job: Job) -> Done<'a> {
 }
 
 fn check(run: &TaskRun, previous: Option<&Record>, files: &Mutex<Files>) -> Result<Check, ActionError> {
-    let TaskRun { dir, spec, action, .. } = *run;
-    if spec.sources().next().is_some() && fingerprint::is_empty(dir, spec.sources())? {
+    let TaskRun {
+        dir,
+        spec,
+        action,
+        build,
+        ..
+    } = *run;
+    if spec.sources().next().is_some() && fingerprint::is_empty(fingerprint::roots(build, dir, spec.sources()))? {
         return Ok(Check::NoSource);
     }
-    let inputs = fingerprint::inputs(dir, spec, action, files)?;
+    let inputs = fingerprint::inputs(build, dir, spec, action, files)?;
     Ok(match previous {
         Some(record)
             if spec.outputs().next().is_some()
@@ -148,7 +154,9 @@ fn check(run: &TaskRun, previous: Option<&Record>, files: &Mutex<Files>) -> Resu
 }
 
 fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Result<Execution, ActionError> {
-    let TaskRun { task, dir, spec, .. } = *run;
+    let TaskRun {
+        task, dir, spec, build, ..
+    } = *run;
     let cache = shared
         .cache
         .filter(|_| spec.cacheable() && spec.outputs().next().is_some());
@@ -162,9 +170,9 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
     let did_work = match run.action {
         Action::Exec(command) => succeeded(command, spawn(dir, command, spec.timeout(), run.node, shared)?)?,
         Action::Delete(paths) => operations::delete(dir, paths)?,
-        Action::Clean(target) => operations::delete(dir, run.tasks.spec(*target).outputs())?,
-        Action::Copy { from, into } => operations::copy(dir, from, into)?,
-        Action::Zip { from, archive } => operations::zip(dir, from, archive)?,
+        Action::Clean(target) => operations::delete(dir, build.tasks().spec(*target).outputs())?,
+        Action::Copy { from, into } => operations::copy(dir, fingerprint::roots(build, dir, from), into)?,
+        Action::Zip { from, archive } => operations::zip(dir, fingerprint::roots(build, dir, from), archive)?,
     };
     let outcome = if did_work { Outcome::Executed } else { Outcome::UpToDate };
     let execution = record(run, inputs, outcome, shared.files)?;

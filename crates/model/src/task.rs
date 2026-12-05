@@ -7,7 +7,7 @@ use typed_index_collections::TiVec;
 
 use super::{
     Path, ProjectId, TaskId,
-    action::{Action, FilePattern, MissingValue, TaskType},
+    action::{Action, FilePattern, FileSource, MissingValue, TaskType},
     builtin::Builtin,
     config::HELP_GROUP,
     option::{self, Argument, OptionError, TaskOption},
@@ -48,8 +48,8 @@ pub struct TaskSpec {
     pub(crate) description: Option<Cow<'static, str>>,
     pub(crate) group: Option<Cow<'static, str>>,
     pub(crate) implementation: Option<Implementation>,
-    pub(crate) inputs: Vec<FilePattern>,
-    pub(crate) sources: Vec<FilePattern>,
+    pub(crate) inputs: Vec<FileSource>,
+    pub(crate) sources: Vec<FileSource>,
     pub(crate) outputs: Vec<FilePattern>,
     pub(crate) destroys: Vec<FilePattern>,
     pub(crate) enabled: bool,
@@ -166,8 +166,18 @@ impl TaskSpec {
         }
     }
 
-    pub fn sources(&self) -> impl Iterator<Item = &FilePattern> + Clone {
+    pub fn sources(&self) -> impl Iterator<Item = &FileSource> + Clone {
         self.sources.iter().chain(self.action().map_or_default(Action::sources))
+    }
+
+    pub(crate) fn wired(&self) -> impl Iterator<Item = TaskId> {
+        self.inputs
+            .iter()
+            .chain(self.sources())
+            .filter_map(|source| match source {
+                FileSource::Outputs(task) => Some(*task),
+                FileSource::Pattern(_) => None,
+            })
     }
 
     #[must_use]
@@ -181,7 +191,7 @@ impl TaskSpec {
     }
 
     #[must_use]
-    pub fn inputs(&self) -> &[FilePattern] {
+    pub fn inputs(&self) -> &[FileSource] {
         &self.inputs
     }
 

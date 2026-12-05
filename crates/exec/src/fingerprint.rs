@@ -2,13 +2,15 @@ use std::{
     fs::{self, File},
     hash::{self, Hash as _},
     io::{self, ErrorKind},
+    iter,
     path::{Component, Path, PathBuf},
 };
 
 use blake3::{Hash, Hasher};
 use glob::Pattern;
+use itertools::Either;
 use parking_lot::Mutex;
-use raddle_model::{Action, FilePattern, TaskSpec};
+use raddle_model::{Action, Build, FilePattern, FileSource, Projects, TaskSpec};
 use walkdir::WalkDir;
 
 use super::{
@@ -17,18 +19,42 @@ use super::{
     history::{FileHash, Files, Record},
 };
 
-pub fn inputs(dir: &Path, spec: &TaskSpec, action: &Action, cache: &Mutex<Files>) -> Result<Hash, ActionError> {
+pub type Root<'a> = (&'a Path, &'a FilePattern);
+
+pub fn roots<'a>(
+    build: &'a Build,
+    dir: &'a Path,
+    sources: impl IntoIterator<Item = &'a FileSource>,
+) -> impl Iterator<Item = Root<'a>> {
+    sources.into_iter().flat_map(move |source| match source {
+        FileSource::Pattern(pattern) => Either::Left(iter::once((dir, pattern))),
+        FileSource::Outputs(task) => {
+            let tasks = build.tasks();
+            let dir = build.projects().dir(tasks.project(*task));
+            Either::Right(tasks.spec(*task).outputs().map(move |pattern| (dir, pattern)))
+        }
+    })
+}
+
+pub fn inputs(
+    build: &Build,
+    dir: &Path,
+    spec: &TaskSpec,
+    action: &Action,
+    cache: &Mutex<Files>,
+) -> Result<Hash, ActionError> {
     let mut hasher = Hasher::new();
     action.hash(&mut Feed(&mut hasher));
     hasher.update(&u64::try_from(spec.outputs().count()).unwrap_or(u64::MAX).to_le_bytes());
     spec.outputs().for_each(|pattern| word(&mut hasher, pattern.as_ref()));
-    hash_files(&mut hasher, dir, spec.inputs(), cache)?;
-    hash_files(&mut hasher, dir, spec.sources(), cache)?;
+    let base = build.projects().dir(Projects::ROOT);
+    hash_files(&mut hasher, base, roots(build, dir, spec.inputs()), cache)?;
+    hash_files(&mut hasher, base, roots(build, dir, spec.sources()), cache)?;
     Ok(hasher.finalize())
 }
 
-pub fn is_empty<'a>(dir: &Path, patterns: impl IntoIterator<Item = &'a FilePattern>) -> Result<bool, ActionError> {
-    Ok(files(dir, patterns)?.is_empty())
+pub fn is_empty<'a>(roots: impl IntoIterator<Item = Root<'a>>) -> Result<bool, ActionError> {
+    Ok(files(roots)?.is_empty())
 }
 
 pub fn clean(dir: &Path, previous: Option<&Record>) -> Result<bool, ActionError> {
@@ -62,7 +88,7 @@ pub struct Outputs {
 
 pub fn outputs(dir: &Path, spec: &TaskSpec, cache: &Mutex<Files>) -> Result<Outputs, ActionError> {
     let mut hasher = Hasher::new();
-    let files = hash_files(&mut hasher, dir, spec.outputs(), cache)?;
+    let files = hash_files(&mut hasher, dir, spec.outputs().map(|pattern| (dir, pattern)), cache)?;
     Ok(Outputs {
         hash: hasher.finalize(),
         files,
@@ -71,15 +97,15 @@ pub fn outputs(dir: &Path, spec: &TaskSpec, cache: &Mutex<Files>) -> Result<Outp
 
 fn hash_files<'a>(
     hasher: &mut Hasher,
-    dir: &Path,
-    patterns: impl IntoIterator<Item = &'a FilePattern>,
+    base: &Path,
+    roots: impl IntoIterator<Item = Root<'a>>,
     cache: &Mutex<Files>,
 ) -> Result<Vec<PathBuf>, ActionError> {
-    files(dir, patterns)?
+    files(roots)?
         .into_iter()
         .map(|file| match snapshot(&file, cache) {
             Ok(hash) => {
-                word(hasher, &file.strip_prefix(dir).unwrap_or(&file).to_string_lossy());
+                word(hasher, &file.strip_prefix(base).unwrap_or(&file).to_string_lossy());
                 hasher.update(&hash);
                 Ok(file)
             }
@@ -102,9 +128,13 @@ fn snapshot(file: &Path, cache: &Mutex<Files>) -> io::Result<[u8; 32]> {
     Ok(hash)
 }
 
-pub fn files<'a>(dir: &Path, patterns: impl IntoIterator<Item = &'a FilePattern>) -> Result<Vec<PathBuf>, ActionError> {
-    let base = Pattern::escape(&dir.to_string_lossy());
-    let mut files = patterns.into_iter().try_fold(Vec::new(), |mut files, pattern| {
+pub fn files<'a>(roots: impl IntoIterator<Item = Root<'a>>) -> Result<Vec<PathBuf>, ActionError> {
+    let mut base: Option<(&Path, String)> = None;
+    let mut files = roots.into_iter().try_fold(Vec::new(), |mut files, (dir, pattern)| {
+        if base.as_ref().is_none_or(|(last, _)| *last != dir) {
+            base = Some((dir, Pattern::escape(&dir.to_string_lossy())));
+        }
+        let base = base.as_ref().map_or_default(|(_, escaped)| escaped.as_str());
         let escaped = Pattern::escape(pattern.as_ref());
         let literal = pattern.is_path();
         let text = if pattern.is_literal() {

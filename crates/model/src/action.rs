@@ -92,22 +92,28 @@ impl TryFrom<String> for FilePattern {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileSource {
+    Pattern(FilePattern),
+    Outputs(TaskId),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Exec(Command),
     Clean(TaskId),
     Delete(Vec<FilePattern>),
     Copy {
-        from: Vec<FilePattern>,
+        from: Vec<FileSource>,
         into: FilePattern,
     },
     Zip {
-        from: Vec<FilePattern>,
+        from: Vec<FileSource>,
         archive: FilePattern,
     },
 }
 
 impl Action {
-    pub(crate) fn sources(&self) -> &[FilePattern] {
+    pub(crate) fn sources(&self) -> &[FileSource] {
         match self {
             Self::Copy { from, .. } | Self::Zip { from, .. } => from,
             Self::Exec(_) | Self::Clean(_) | Self::Delete(_) => &[],
@@ -146,7 +152,7 @@ impl Hash for Action {
             Self::Clean(_) => {}
             Self::Delete(paths) => words(state, paths),
             Self::Copy { from, into: output } | Self::Zip { from, archive: output } => {
-                words(state, from);
+                sources(state, from);
                 words(state, [output]);
             }
         }
@@ -234,6 +240,17 @@ impl MissingValue {
     }
 }
 
+fn sources(state: &mut impl Hasher, sources: &[FileSource]) {
+    state.write(&u64::try_from(sources.len()).unwrap_or(u64::MAX).to_le_bytes());
+    sources.iter().for_each(|source| match source {
+        FileSource::Pattern(pattern) => {
+            state.write_u8(0);
+            words(state, [pattern]);
+        }
+        FileSource::Outputs(_) => state.write_u8(1),
+    });
+}
+
 fn words<W: AsRef<str>>(state: &mut impl Hasher, words: impl IntoIterator<Item = W, IntoIter: ExactSizeIterator>) {
     let words = words.into_iter();
     state.write(&u64::try_from(words.len()).unwrap_or(u64::MAX).to_le_bytes());
@@ -248,7 +265,7 @@ fn words<W: AsRef<str>>(state: &mut impl Hasher, words: impl IntoIterator<Item =
 mod tests {
     use std::hash::{Hash, Hasher};
 
-    use super::{Action, FilePattern};
+    use super::{Action, FilePattern, FileSource};
 
     #[derive(Default)]
     struct Recorder(Vec<u8>);
@@ -271,7 +288,10 @@ mod tests {
 
     fn copy(from: &[&str], into: &str) -> Action {
         Action::Copy {
-            from: from.iter().map(|path| FilePattern::path((*path).to_owned())).collect(),
+            from: from
+                .iter()
+                .map(|path| FileSource::Pattern(FilePattern::path((*path).to_owned())))
+                .collect(),
             into: FilePattern::path(into.to_owned()),
         }
     }

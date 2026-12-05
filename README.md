@@ -62,9 +62,10 @@ raddle build -x test --parallel --continue
 - [x] local build cache: `cacheable` tasks, `--build-cache`, `--no-build-cache`, `org.gradle.caching`, `FROM-CACHE`
 - [x] task types `Exec`, `Delete`, `Copy`, `Zip` with gradle property checks, reproducible archives
 - [x] built-in plugins applied with `plugins = [...]`, configured by task tables; the `base` plugin with `clean`, `assemble`, `check`, `build` and the `clean<TaskName>` rule
+- [x] task outputs wired into `inputs`, `sources` and `from` with `{ outputs = "task" }`, implying `depends-on`
 - [x] gradle command line parsing: unknown options before the first task, `--`, short option clusters
 - [ ] plugin resolution and plugin development
-- [ ] lazy properties and providers: `Property`, `Provider`, output to input wiring
+- [ ] lazy properties and providers: `Property`, `Provider`, `map`, `flatMap`
 - [ ] init scripts
 - [ ] dependency management: configurations, repositories, resolution, pom, ivy and module metadata, version catalogs
 - [ ] publishing: `maven-publish`, `ivy-publish`

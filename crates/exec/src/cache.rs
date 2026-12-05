@@ -45,10 +45,11 @@ pub fn load<'a>(
         Err(error) => return Err(failed(error)),
     };
     let staged = stage(archive, state).map_err(failed)?;
-    let existing = fingerprint::files(dir, outputs).map_err(|error| match error {
-        ActionError::Fingerprint { source, .. } => failed(source),
-        error => error,
-    })?;
+    let existing =
+        fingerprint::files(outputs.into_iter().map(|pattern| (dir, pattern))).map_err(|error| match error {
+            ActionError::Fingerprint { source, .. } => failed(source),
+            error => error,
+        })?;
     restore(staged.path(), dir, &existing).map_err(failed)?;
     File::options()
         .write(true)

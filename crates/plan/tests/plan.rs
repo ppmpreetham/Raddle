@@ -383,3 +383,22 @@ fn clean_rules_order_by_project_and_destroy_before_producers() {
         .join("\n");
     assert_fixture_snapshot!(RULES, out);
 }
+
+const WIRED: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["core"]
+    --- core/build.toml
+    [tasks.gen]
+    outputs = ["build/gen"]
+    --- build.toml
+    [tasks.pack]
+    type = "Copy"
+    from = [{ outputs = ":core:gen" }]
+    into = "build/pack"
+"#};
+
+#[test]
+fn wired_outputs_schedule_their_producer_first_like_gradle() {
+    assert_fixture_snapshot!(WIRED, render(WIRED, "", &["pack"], &[]));
+}

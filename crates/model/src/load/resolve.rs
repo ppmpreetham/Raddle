@@ -6,47 +6,40 @@ use std::{
 
 use enum_map::EnumMap;
 use itertools::Itertools;
-use miette::SourceSpan;
 use rustc_hash::FxHashMap;
 use strum::IntoEnumIterator;
 use typed_index_collections::TiVec;
 
 use super::{
-    Builtin, LoadError, LoadErrorKind, Path, ProjectId, Projects, Relation, TaskId, TaskSpec, Tasks,
+    Builtin, LoadError, LoadErrorKind, Path, ProjectId, Projects, ReferenceError, TaskId, TaskSpec, Tasks,
     apply::{self, TaskFiles},
-    error::{ReferenceError, Source},
-    file::{self, Reference, UnknownProperty},
+    error::Source,
+    file::{self, Invalid, Reference, Relations, TaskFile, UnknownProperty, Unresolved},
 };
 
 type Column<T> = TiVec<TaskId, T>;
-
-type Split = (TaskSpec, EnumMap<Relation, Vec<Reference>>);
-
-type Declared = (ProjectId, Path, TaskSpec, EnumMap<Relation, Vec<Reference>>);
 
 pub struct Document {
     pub source: Source,
     pub tasks: TaskFiles,
 }
 
-struct Unresolved {
-    reason: ReferenceError,
-    span: SourceSpan,
+enum Draft {
+    File(TaskFile),
+    Ready(TaskSpec),
 }
 
 pub fn tasks(projects: &Projects, documents: TiVec<ProjectId, Option<Document>>) -> Result<Tasks, LoadError> {
-    let mut sources = Vec::with_capacity(documents.len());
+    let mut sources: TiVec<ProjectId, Option<Source>> = TiVec::with_capacity(documents.len());
     let mut first = 0;
-    let (project, path, spec, references): (Column<_>, Column<_>, Column<_>, Column<_>) = documents
+    let (project, path, drafts): (Column<_>, Column<_>, Column<_>) = documents
         .into_iter_enumerated()
         .map(|(id, document)| {
-            let tasks = document.map_or_default(|Document { source, tasks }| {
-                sources.push((id, source));
-                tasks
-            });
+            let (source, tasks) = document.map_or_default(|Document { source, tasks }| (Some(source), tasks));
+            sources.push(source);
             let declared = declare(projects, id, tasks, first)?;
             first += declared.len();
-            Ok::<_, LoadError>(declared)
+            Ok::<_, LoadError>(declared.into_iter().map(move |(path, draft)| (id, path, draft)))
         })
         .flatten_ok()
         .process_results(|declared| declared.multiunzip())?;
@@ -59,23 +52,23 @@ pub fn tasks(projects: &Projects, documents: TiVec<ProjectId, Option<Document>>)
             .zip(project.keys())
             .collect(),
     };
-    let mut resolved: Column<EnumMap<Relation, Vec<TaskId>>> = project.iter().map(|_| EnumMap::default()).collect();
-    sources.into_iter().try_for_each(|(id, src)| {
-        let (start, end) = (
-            project.partition_point(|&owner| owner < id),
-            project.partition_point(|&owner| owner <= id),
-        );
-        resolved[start..end]
-            .iter_mut()
-            .zip(&references[start..end])
-            .try_for_each(|(resolved, references)| {
-                *resolved = EnumMap::try_from_fn(|relation| resolver.resolve_all(id, &references[relation]))?;
-                Ok(())
-            })
-            .map_err(|Unresolved { reason, span }| LoadError::from(LoadErrorKind::Reference { reason, src, span }))
-    })?;
+    let (spec, mut relations): (Column<_>, Column<Relations>) = drafts
+        .into_iter_enumerated()
+        .map(|(task, draft)| {
+            let owner = project[task];
+            match draft {
+                Draft::Ready(spec) => Ok((spec, EnumMap::default())),
+                Draft::File(file) => {
+                    file::split(file, |reference| resolver.resolve(owner, reference)).map_err(|invalid| {
+                        let source = sources[owner].take().expect("task files come from a build file");
+                        located(invalid, &path[task], source)
+                    })
+                }
+            }
+        })
+        .process_results(|specs| specs.unzip())?;
     let relations = EnumMap::from_fn(|relation| {
-        resolved
+        relations
             .iter_mut()
             .map(|related| mem::take(&mut related[relation]))
             .collect()
@@ -88,18 +81,12 @@ fn declare(
     project: ProjectId,
     tasks: TaskFiles,
     first: usize,
-) -> Result<Vec<Declared>, LoadError> {
-    let tasks = apply::apply(projects.plugins(project), tasks)
-        .map_err(|name| LoadError::from(LoadErrorKind::DuplicateTask(Cow::Owned(name.into_string()))))?;
-    let mut declared = tasks
+) -> Result<Vec<(Path, Draft)>, LoadError> {
+    let mut declared = apply::apply(projects.plugins(project), tasks)
+        .map_err(|name| LoadError::from(LoadErrorKind::DuplicateTask(Cow::Owned(name.into_string()))))?
         .into_iter()
-        .map(|(name, task)| {
-            let name = name.into_string();
-            let split =
-                file::split(task).map_err(|problem| misconfigured(projects.path(project).child(&name), problem))?;
-            Ok((Cow::Owned(name), split))
-        })
-        .collect::<Result<BTreeMap<_, _>, LoadError>>()?;
+        .map(|(name, task)| (Cow::Owned(name.into_string()), Draft::File(task)))
+        .collect::<BTreeMap<_, _>>();
     let display = projects.display(project).to_string();
     let has_children = !projects.children(project).is_empty();
     Builtin::iter().try_for_each(|builtin| match declared.entry(Cow::Borrowed(builtin.name())) {
@@ -107,10 +94,7 @@ fn declare(
             builtin.name(),
         )))),
         Entry::Vacant(slot) => {
-            slot.insert((
-                TaskSpec::builtin_spec(builtin, &display, has_children),
-                EnumMap::default(),
-            ));
+            slot.insert(Draft::Ready(TaskSpec::builtin_spec(builtin, &display, has_children)));
             Ok(())
         }
     })?;
@@ -123,11 +107,11 @@ fn declare(
     Ok(declared
         .into_iter()
         .merge_by(rules, |(task, _), (rule, _)| task < rule)
-        .map(|(name, (spec, references))| (project, projects.path(project).child(&name), spec, references))
+        .map(|(name, draft)| (projects.path(project).child(&name), draft))
         .collect())
 }
 
-fn rules(declared: &[(Cow<'static, str>, Split)], first: usize) -> Vec<(Cow<'static, str>, Split)> {
+fn rules(declared: &[(Cow<'static, str>, Draft)], first: usize) -> Vec<(Cow<'static, str>, Draft)> {
     let mut rules = declared
         .iter()
         .enumerate()
@@ -150,18 +134,20 @@ fn rules(declared: &[(Cow<'static, str>, Split)], first: usize) -> Vec<(Cow<'sta
         .map(|(rule, target)| {
             (
                 Cow::Owned(rule),
-                (TaskSpec::clean_rule(TaskId::from(target)), EnumMap::default()),
+                Draft::Ready(TaskSpec::clean_rule(TaskId::from(target))),
             )
         })
         .collect()
 }
 
-fn misconfigured(task: Path, problem: UnknownProperty) -> LoadError {
-    let UnknownProperty { property, task_type } = problem;
-    LoadErrorKind::UnknownProperty {
-        task,
-        property,
-        task_type,
+fn located(invalid: Invalid, task: &Path, src: Source) -> LoadError {
+    match invalid {
+        Invalid::Property(UnknownProperty { property, task_type }) => LoadErrorKind::UnknownProperty {
+            task: task.to_owned(),
+            property,
+            task_type,
+        },
+        Invalid::Reference(Unresolved { reason, span }) => LoadErrorKind::Reference { reason, src, span },
     }
     .into()
 }
@@ -172,22 +158,14 @@ struct Resolver<'a> {
 }
 
 impl Resolver<'_> {
-    fn resolve_all(&self, project: ProjectId, references: &[Reference]) -> Result<Vec<TaskId>, Unresolved> {
-        let mut ids = references
-            .iter()
-            .map(|reference| {
-                self.resolve(project, reference.get_ref()).map_err(|reason| Unresolved {
-                    reason,
-                    span: reference.span().into(),
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        ids.sort_unstable();
-        ids.dedup();
-        Ok(ids)
+    fn resolve(&self, project: ProjectId, reference: &Reference) -> Result<TaskId, Unresolved> {
+        self.task(project, reference.get_ref()).map_err(|reason| Unresolved {
+            reason,
+            span: reference.span().into(),
+        })
     }
 
-    fn resolve(&self, project: ProjectId, text: &str) -> Result<TaskId, ReferenceError> {
+    fn task(&self, project: ProjectId, text: &str) -> Result<TaskId, ReferenceError> {
         let path = Path::parse(text).ok_or(ReferenceError::Empty)?;
         let name = path.name().ok_or(ReferenceError::Root)?;
         let owner = match path.parent() {

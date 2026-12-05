@@ -25,6 +25,8 @@
 - the `base` plugin leaves out `buildDependents`, `buildNeeded`, archive conventions and the `base` extension
 - `clean<TaskName>` rule tasks exist for every task of a project with the `base` plugin, hidden from reports and abbreviations; gradle creates them on demand
 - the `build<ConfigurationName>` rule is listed in the tasks report but creates no tasks, as there are no configurations
+- a wired input takes every output of the task; gradle can wire one output property or a mapped provider
+- input file paths are hashed relative to the build root; gradle normalizes each input property by its own path sensitivity
 
 # P1
 

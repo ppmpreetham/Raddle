@@ -685,3 +685,61 @@ fn clean_rule_deletes_glob_outputs_like_gradle() {
     ];
     assert_fixture_snapshot!(GLOB_CLEAN, out.join("\n"));
 }
+
+const WIRED: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["core"]
+    --- core/src/lib.txt
+    lib
+    --- core/build.toml
+    [tasks.jar]
+    type = "Copy"
+    from = ["src"]
+    into = "build/libs"
+    --- build.toml
+    [tasks.dist]
+    type = "Copy"
+    from = [{ outputs = ":core:jar" }]
+    into = "build/dist"
+"#};
+
+#[test]
+fn task_outputs_feed_inputs_across_projects_like_gradle() {
+    let dir = unpack(WIRED).expect("fixture unpacks");
+    let run = || summary(dir.path(), &["dist"], OPTIONS);
+    let copied = |dir: &Path| fs::read_to_string(dir.join("build/dist/lib.txt")).unwrap_or_default();
+    let first = run();
+    let delivered = copied(dir.path());
+    let second = run();
+    fs::write(dir.path().join("core/src/lib.txt"), "changed\n").expect("source is writable");
+    let third = run();
+    let out = [first, delivered, second, third, copied(dir.path())];
+    assert_fixture_snapshot!(WIRED, out.join("\n"));
+}
+
+const WIRED_GLOB: &str = indoc! {r#"
+    --- gen/a.txt
+    a
+    --- gen/skip.log
+    skip
+    --- build.toml
+    [tasks.gen]
+    outputs = ["gen/*.txt"]
+    [tasks.dist]
+    type = "Copy"
+    from = [{ outputs = "gen" }]
+    into = "dist"
+"#};
+
+#[test]
+fn wired_glob_outputs_are_copied_like_gradle() {
+    let dir = unpack(WIRED_GLOB).expect("fixture unpacks");
+    let ran = summary(dir.path(), &["dist"], OPTIONS);
+    let out = [
+        ran,
+        format!("copied {}", dir.path().join("dist/a.txt").exists()),
+        format!("skipped {}", !dir.path().join("dist/skip.log").exists()),
+    ];
+    assert_fixture_snapshot!(WIRED_GLOB, out.join("\n"));
+}
