@@ -1,5 +1,5 @@
 ---
-source: crates/help/tests/properties.rs
+source: crates/help/tests/reports.rs
 description: "--- settings.toml\nname = 'demo'\ninclude = ['a', 'zz']\n--- gradle.properties\nversion=2.0\nextra=value\n--- a/build.toml\n--- zz/build.toml\n"
 ---
 

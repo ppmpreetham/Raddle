@@ -1,4 +1,4 @@
-use std::{io, path::PathBuf};
+use std::{borrow::Cow, io, path::PathBuf};
 
 use miette::{Diagnostic, NamedSource, SourceSpan};
 use thiserror::Error;
@@ -64,9 +64,18 @@ pub enum LoadErrorKind {
         property: TaskProperty,
         task_type: TaskType,
     },
+    #[error("Plugin with id '{id}' not found.")]
+    #[diagnostic(code(raddle::unknown_plugin))]
+    UnknownPlugin {
+        id: String,
+        #[source_code]
+        src: Source,
+        #[label("applied here")]
+        span: SourceSpan,
+    },
     #[error("Cannot add task '{0}' as a task with that name already exists.")]
     #[diagnostic(code(raddle::duplicate_task))]
-    DuplicateTask(&'static str),
+    DuplicateTask(Cow<'static, str>),
     #[error("'buildSrc' cannot be used as a project name as it is a reserved name")]
     #[diagnostic(code(raddle::reserved_name))]
     ReservedName,

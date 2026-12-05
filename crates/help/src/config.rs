@@ -4,7 +4,3 @@ pub(crate) const INDENT: &str = "     ";
 pub(crate) const TYPE_SEPARATOR: &str = "----------------------";
 pub(crate) const OTHER_GROUP: &str = "other";
 pub(crate) const UNGROUPED: &str = "";
-pub(crate) const NULL: &str = "null";
-pub(crate) const ELIDED: &str = "{...}";
-pub(crate) const INITIAL_CAPACITY: u32 = 16;
-pub(crate) const HASH_MULTIPLIER: u32 = 31;

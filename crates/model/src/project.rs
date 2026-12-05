@@ -1,20 +1,19 @@
 use std::{
     collections::BTreeSet,
     fmt, iter,
-    path::{MAIN_SEPARATOR, Path as FsPath, PathBuf},
+    path::{Path as FsPath, PathBuf},
 };
 
-use derive_more::{From, Into};
 use raddle_rows::Rows;
 use typed_index_collections::{TiSlice, TiVec};
 
-use super::{
-    Path,
-    config::{BUILD_FILE, GROUP_SEPARATOR},
-};
+mod project_property;
+mod properties;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
-pub struct ProjectId(usize);
+pub use project_property::{project_properties, project_property};
+pub use properties::{Properties, Property, StartParameter};
+
+use super::{Build, LoadError, LoadErrorKind, Path, Plugin, ProjectId, config};
 
 #[derive(Debug)]
 pub struct Projects {
@@ -24,6 +23,7 @@ pub struct Projects {
     parent: TiVec<ProjectId, Option<ProjectId>>,
     children: Rows<ProjectId, ProjectId>,
     default_tasks: Rows<ProjectId, String>,
+    plugins: Rows<ProjectId, Plugin>,
 }
 
 impl Projects {
@@ -34,6 +34,7 @@ impl Projects {
         path: TiVec<ProjectId, Path>,
         dir: TiVec<ProjectId, PathBuf>,
         default_tasks: TiVec<ProjectId, Vec<String>>,
+        plugins: TiVec<ProjectId, Vec<Plugin>>,
     ) -> Self {
         debug_assert!(path.len() == dir.len() && path.len() == default_tasks.len());
         debug_assert_eq!(path.first(), Some(&Path::ROOT));
@@ -54,6 +55,7 @@ impl Projects {
             parent,
             children,
             default_tasks: default_tasks.into_iter().collect(),
+            plugins: plugins.into_iter().collect(),
         }
     }
 
@@ -87,7 +89,11 @@ impl Projects {
     }
 
     #[must_use]
-    pub fn parent(&self, id: ProjectId) -> Option<ProjectId> {
+    pub fn plugins(&self, id: ProjectId) -> &[Plugin] {
+        self.plugins.get(id)
+    }
+
+    pub(crate) fn parent(&self, id: ProjectId) -> Option<ProjectId> {
         self.parent[id]
     }
 
@@ -99,28 +105,6 @@ impl Projects {
     #[must_use]
     pub fn is_within(&self, id: ProjectId, ancestor: ProjectId) -> bool {
         iter::successors(Some(id), |&project| self.parent[project]).any(|project| project == ancestor)
-    }
-
-    pub fn within(&self, id: ProjectId) -> impl Iterator<Item = ProjectId> {
-        self.ids().filter(move |&project| self.is_within(project, id))
-    }
-
-    #[must_use]
-    pub fn build_file(&self, id: ProjectId) -> impl fmt::Display {
-        fmt::from_fn(move |f| write!(f, "{}{MAIN_SEPARATOR}{BUILD_FILE}", self.dir[id].display()))
-    }
-
-    #[must_use]
-    pub fn default_group(&self, id: ProjectId) -> impl fmt::Display {
-        fmt::from_fn(move |f| {
-            let Some(parent) = self.parent[id] else {
-                return Ok(());
-            };
-            f.write_str(&self.root_name)?;
-            self.path[parent]
-                .segments()
-                .try_for_each(|segment| write!(f, "{GROUP_SEPARATOR}{segment}"))
-        })
     }
 
     #[must_use]

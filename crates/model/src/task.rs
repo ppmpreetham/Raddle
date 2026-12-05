@@ -1,21 +1,17 @@
 use std::{borrow::Cow, iter::Peekable, time::Duration};
 
-use derive_more::{From, Into};
 use enum_map::{Enum, EnumMap};
 use raddle_rows::Rows;
 use strum::{EnumCount, EnumIter};
 use typed_index_collections::TiVec;
 
 use super::{
-    Path, ProjectId,
+    Path, ProjectId, TaskId,
     action::{Action, FilePattern, MissingValue, TaskType},
     builtin::Builtin,
     config::HELP_GROUP,
     option::{self, Argument, OptionError, TaskOption},
 };
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
-pub struct TaskId(usize);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Enum, EnumIter)]
 pub enum Relation {
@@ -73,7 +69,15 @@ impl TaskSpec {
     }
 
     #[must_use]
+    pub const fn is_rule(&self) -> bool {
+        matches!(self.action(), Some(Action::Clean(_)))
+    }
+
+    #[must_use]
     pub fn role(&self) -> Option<Role> {
+        if self.is_rule() {
+            return Some(Role::Destroyer);
+        }
         match (self.destroys().next(), self.outputs().next()) {
             (Some(_), _) => Some(Role::Destroyer),
             (None, Some(_)) => Some(Role::Producer),
@@ -129,6 +133,21 @@ impl TaskSpec {
             Some(Implementation::Action(action)) => task_type(action.task_type()),
             Some(Implementation::Invalid(missing)) => task_type(missing.task_type()),
             None => task_type(TaskType::DefaultTask),
+        }
+    }
+
+    pub(crate) const fn clean_rule(target: TaskId) -> Self {
+        Self {
+            description: None,
+            group: None,
+            implementation: Some(Implementation::Action(Action::Clean(target))),
+            inputs: Vec::new(),
+            sources: Vec::new(),
+            outputs: Vec::new(),
+            destroys: Vec::new(),
+            enabled: true,
+            cacheable: false,
+            timeout: None,
         }
     }
 

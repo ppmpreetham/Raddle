@@ -625,3 +625,63 @@ fn missing_task_values_fail_only_when_the_task_runs() {
         .join("\n---\n");
     assert_fixture_snapshot!(INCOMPLETE, out);
 }
+
+const BASE: &str = indoc! {r#"
+    --- src/app.txt
+    app
+    --- build.toml
+    plugins = ["base"]
+    [tasks.jar]
+    type = "Copy"
+    from = ["src"]
+    into = "build/libs"
+    [tasks.assemble]
+    depends-on = ["jar"]
+"#};
+
+#[test]
+fn base_plugin_lifecycle_and_clean_rule_like_gradle() {
+    let dir = unpack(BASE).expect("fixture unpacks");
+    let run = |tasks: &[&str]| summary(dir.path(), tasks, OPTIONS);
+    let libs = dir.path().join("build/libs");
+    let built = run(&["build"]);
+    let cleaned_jar = run(&["cleanJar"]);
+    let jar_gone = !libs.exists();
+    let rebuilt = run(&["build"]);
+    let cleaned = run(&["clean"]);
+    let build_gone = !dir.path().join("build").exists();
+    let again = run(&["clean"]);
+    let out = [
+        built,
+        cleaned_jar,
+        format!("jar outputs removed {jar_gone}"),
+        rebuilt,
+        cleaned,
+        format!("build dir removed {build_gone}"),
+        again,
+    ];
+    assert_fixture_snapshot!(BASE, out.join("\n"));
+}
+
+const GLOB_CLEAN: &str = indoc! {r#"
+    --- out/a.o
+    a
+    --- out/keep.txt
+    keep
+    --- build.toml
+    plugins = ["base"]
+    [tasks.objects]
+    outputs = ["out/*.o"]
+"#};
+
+#[test]
+fn clean_rule_deletes_glob_outputs_like_gradle() {
+    let dir = unpack(GLOB_CLEAN).expect("fixture unpacks");
+    let cleaned = summary(dir.path(), &["cleanObjects"], OPTIONS);
+    let out = [
+        cleaned,
+        format!("object removed {}", !dir.path().join("out/a.o").exists()),
+        format!("other kept {}", dir.path().join("out/keep.txt").exists()),
+    ];
+    assert_fixture_snapshot!(GLOB_CLEAN, out.join("\n"));
+}

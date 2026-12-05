@@ -61,15 +61,16 @@ raddle build -x test --parallel --continue
 - [x] properties: `gradle.properties` in the build, each project and the user home, `ORG_GRADLE_PROJECT_*`, `-Dorg.gradle.project.*`, `-P`, `-g`, the `properties` report with `--property`, `org.gradle.parallel` and `org.gradle.workers.max`
 - [x] local build cache: `cacheable` tasks, `--build-cache`, `--no-build-cache`, `org.gradle.caching`, `FROM-CACHE`
 - [x] task types `Exec`, `Delete`, `Copy`, `Zip` with gradle property checks, reproducible archives
+- [x] built-in plugins applied with `plugins = [...]`, configured by task tables; the `base` plugin with `clean`, `assemble`, `check`, `build` and the `clean<TaskName>` rule
 - [x] gradle command line parsing: unknown options before the first task, `--`, short option clusters
-- [ ] plugin and task-type mechanism: `apply plugin`, plugin resolution, plugin development
+- [ ] plugin resolution and plugin development
 - [ ] lazy properties and providers: `Property`, `Provider`, output to input wiring
 - [ ] init scripts
 - [ ] dependency management: configurations, repositories, resolution, pom, ivy and module metadata, version catalogs
 - [ ] publishing: `maven-publish`, `ivy-publish`
 - [ ] `java` plugin and java compilation, including incremental compile
 - [ ] `test`: test execution, junit and testng, reports
-- [ ] `application` and `base` plugins
+- [ ] `application` plugin
 - [ ] java toolchains
 - [ ] configuration cache
 - [ ] composite builds

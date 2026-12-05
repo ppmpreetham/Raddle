@@ -13,6 +13,7 @@ use zip::{CompressionMethod, DateTime, ZipWriter, write::SimpleFileOptions};
 use super::{
     ActionError,
     config::{ARCHIVE_DATE, ARCHIVE_DIRECTORY_MODE, ARCHIVE_FILE_MODE},
+    fingerprint,
 };
 
 struct Entry {
@@ -21,30 +22,36 @@ struct Entry {
     directory: bool,
 }
 
-pub fn delete(dir: &Path, paths: &[FilePattern]) -> Result<bool, ActionError> {
-    paths.iter().try_fold(false, |deleted, path| {
-        let path = dir.join(path.as_ref());
-        let directory = match fs::symlink_metadata(&path) {
-            Ok(metadata) => metadata.is_dir(),
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(deleted),
-            Err(source) => {
-                return Err(ActionError::Remove {
-                    path,
-                    directory: false,
-                    source,
-                });
-            }
-        };
-        let removed = if directory {
-            fs::remove_dir_all(&path)
-        } else {
-            fs::remove_file(&path)
-        };
-        removed.map(|()| true).map_err(|source| ActionError::Remove {
-            path,
-            directory,
-            source,
-        })
+pub fn delete<'a>(dir: &Path, patterns: impl IntoIterator<Item = &'a FilePattern>) -> Result<bool, ActionError> {
+    patterns.into_iter().try_fold(false, |deleted, pattern| {
+        if !pattern.is_path() {
+            return fingerprint::files(dir, [pattern])?
+                .into_iter()
+                .try_fold(deleted, |_, path| remove(path, false));
+        }
+        let path = dir.join(pattern.as_ref());
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) => remove(path, metadata.is_dir()),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(deleted),
+            Err(source) => Err(ActionError::Remove {
+                path,
+                directory: false,
+                source,
+            }),
+        }
+    })
+}
+
+fn remove(path: PathBuf, directory: bool) -> Result<bool, ActionError> {
+    let removed = if directory {
+        fs::remove_dir_all(&path)
+    } else {
+        fs::remove_file(&path)
+    };
+    removed.map(|()| true).map_err(|source| ActionError::Remove {
+        path,
+        directory,
+        source,
     })
 }
 

@@ -340,3 +340,46 @@ fn hard_cycles_left_by_should_run_after_restores_are_reported() {
     "#};
     assert_fixture_snapshot!(fixture, render(fixture, "", &["t0", "t3", "t1"], &[]));
 }
+
+const BASE: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- build.toml
+    plugins = ["base"]
+    [tasks.jar]
+    type = "Copy"
+    from = ["src"]
+    into = "build/libs"
+    [tasks.assemble]
+    depends-on = ["jar"]
+"#};
+
+#[test]
+fn base_plugin_tasks_and_clean_rules_select_like_gradle() {
+    let out = [&["build"][..], &["cleanJar"], &["cleanJ"], &["clean", "assemble"]]
+        .map(|requested| render(BASE, "", requested, &[]))
+        .join("\n");
+    assert_fixture_snapshot!(BASE, out);
+}
+
+const RULES: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["a", "b"]
+    --- a/build.toml
+    plugins = ["base"]
+    [tasks.jar]
+    type = "Copy"
+    from = ["src"]
+    into = "build/libs"
+    --- b/build.toml
+    [tasks.cleanJar]
+"#};
+
+#[test]
+fn clean_rules_order_by_project_and_destroy_before_producers() {
+    let out = [&["cleanJar"][..], &["jar", "cleanJar"]]
+        .map(|requested| render(RULES, "", requested, &[]))
+        .join("\n");
+    assert_fixture_snapshot!(RULES, out);
+}

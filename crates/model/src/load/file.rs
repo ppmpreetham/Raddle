@@ -32,6 +32,8 @@ pub struct SettingsFile {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct BuildFile {
     #[serde(default)]
+    pub plugins: Vec<Spanned<String>>,
+    #[serde(default)]
     pub default_tasks: Vec<String>,
     #[serde(default)]
     pub tasks: BTreeMap<Name<Task>, TaskFile>,
@@ -70,6 +72,65 @@ pub struct TaskFile {
     should_run_after: Vec<Reference>,
     #[serde(default)]
     finalized_by: Vec<Reference>,
+}
+
+impl TaskFile {
+    pub(crate) const fn declares_type(&self) -> bool {
+        self.task_type.is_some()
+    }
+
+    pub(crate) fn configure(mut self, configuration: Self) -> Self {
+        let Self {
+            description,
+            group,
+            task_type: _,
+            command,
+            delete,
+            from,
+            into,
+            archive,
+            inputs,
+            sources,
+            outputs,
+            destroys,
+            enabled,
+            cacheable,
+            timeout,
+            depends_on,
+            must_run_after,
+            should_run_after,
+            finalized_by,
+        } = configuration;
+        self.description = description.or(self.description);
+        self.group = group.or(self.group);
+        self.command = command.or(self.command);
+        self.delete = extended(self.delete, delete);
+        self.from = extended(self.from, from);
+        self.into = into.or(self.into);
+        self.archive = archive.or(self.archive);
+        self.inputs.extend(inputs);
+        self.sources.extend(sources);
+        self.outputs.extend(outputs);
+        self.destroys.extend(destroys);
+        self.enabled = enabled.or(self.enabled);
+        self.cacheable |= cacheable;
+        self.timeout = timeout.or(self.timeout);
+        self.depends_on.extend(depends_on);
+        self.must_run_after.extend(must_run_after);
+        self.should_run_after.extend(should_run_after);
+        self.finalized_by.extend(finalized_by);
+        self
+    }
+}
+
+fn extended<T>(base: Option<Vec<T>>, more: Option<Vec<T>>) -> Option<Vec<T>> {
+    match (base, more) {
+        (Some(mut base), Some(more)) => {
+            base.extend(more);
+            Some(base)
+        }
+        (base, more) => base.or(more),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

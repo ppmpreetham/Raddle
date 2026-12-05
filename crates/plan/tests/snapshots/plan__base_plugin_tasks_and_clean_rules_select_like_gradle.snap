@@ -1,0 +1,21 @@
+---
+source: crates/plan/tests/plan.rs
+description: "--- settings.toml\nname = \"demo\"\n--- build.toml\nplugins = [\"base\"]\n[tasks.jar]\ntype = \"Copy\"\nfrom = [\"src\"]\ninto = \"build/libs\"\n[tasks.assemble]\ndepends-on = [\"jar\"]\n"
+---
+requested: ["build"] excluded: []
+0: :jar []
+1: :assemble [dep 0]
+2: :check []
+3: :build [dep 1, dep 2]
+
+requested: ["cleanJar"] excluded: []
+0: :cleanJar []
+
+requested: ["cleanJ"] excluded: []
+error: Task 'cleanJ' not found in root project 'demo'. Some candidates are: 'clean'.
+requested: ["clean", "assemble"] excluded: []
+0: :clean []
+1: :jar [after 3]
+2: :assemble [dep 1]
+3: <barrier> [after 0]
+4: <barrier> []

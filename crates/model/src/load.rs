@@ -9,14 +9,20 @@ use miette::NamedSource;
 use serde::de::DeserializeOwned;
 use typed_index_collections::TiVec;
 
+mod apply;
+mod file;
+mod resolve;
+
+use file::{BuildFile, SettingsFile};
+use resolve::Document;
+
 use super::{
-    Build, LoadError, LoadErrorKind, Path, ProjectId, Projects, Properties, StartParameter,
-    config::{BUILD_FILE, BUILD_SRC, SETTINGS_FILE},
-    error::Source,
-    file::{BuildFile, SettingsFile},
+    Build, Builtin, LoadError, LoadErrorKind, Path, Plugin, ProjectId, Projects, Properties, Relation, StartParameter,
+    TaskId, TaskSpec, Tasks, action,
+    config::{self, BUILD_FILE, BUILD_SRC, SETTINGS_FILE},
+    error::{self, Source},
     name::{self, Name, Project},
-    project,
-    resolve::{self, Document},
+    project, task,
 };
 
 struct Layout {
@@ -35,8 +41,12 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         }
         .into());
     };
-    let (default_tasks, documents) = documents(&dirs)?;
-    let projects = Projects::new(name, paths, dirs, default_tasks);
+    let Declarations {
+        default_tasks,
+        plugins,
+        documents,
+    } = documents(&dirs)?;
+    let projects = Projects::new(name, paths, dirs, default_tasks, plugins);
     let tasks = resolve::tasks(&projects, documents)?;
     let properties = Properties::load(&projects, parameter)?;
     Ok((
@@ -81,20 +91,51 @@ fn layout(start: &FsPath) -> Result<Layout, LoadError> {
     Ok(layout)
 }
 
-type Documents = (TiVec<ProjectId, Vec<String>>, TiVec<ProjectId, Option<Document>>);
+#[derive(Default)]
+struct Declarations {
+    default_tasks: TiVec<ProjectId, Vec<String>>,
+    plugins: TiVec<ProjectId, Vec<Plugin>>,
+    documents: TiVec<ProjectId, Option<Document>>,
+}
 
-fn documents(dirs: &TiVec<ProjectId, PathBuf>) -> Result<Documents, LoadError> {
+fn documents(dirs: &TiVec<ProjectId, PathBuf>) -> Result<Declarations, LoadError> {
     dirs.iter()
-        .map(|dir| read::<BuildFile>(&dir.join(BUILD_FILE)))
-        .process_results(|files| {
-            files
-                .map(|file| {
-                    file.map_or_default(|(source, BuildFile { default_tasks, tasks })| {
-                        (default_tasks, Some(Document { source, tasks }))
-                    })
-                })
-                .unzip()
+        .map(|dir| read::<BuildFile>(&dir.join(BUILD_FILE)).and_then(|file| file.map(declaration).transpose()))
+        .process_results(|declarations| {
+            declarations.fold(Declarations::default(), |mut all, declaration| {
+                let (default_tasks, plugins, document) = declaration.unwrap_or_default();
+                all.default_tasks.push(default_tasks);
+                all.plugins.push(plugins);
+                all.documents.push(document);
+                all
+            })
         })
+}
+
+type Declaration = (Vec<String>, Vec<Plugin>, Option<Document>);
+
+fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadError> {
+    let BuildFile {
+        plugins,
+        default_tasks,
+        tasks,
+    } = file;
+    let plugins = plugins
+        .into_iter()
+        .map(|id| id.get_ref().parse::<Plugin>().map_err(|_| id))
+        .collect::<Result<Vec<_>, _>>();
+    match plugins {
+        Ok(plugins) => Ok((default_tasks, plugins, Some(Document { source, tasks }))),
+        Err(id) => {
+            let span = id.span().into();
+            Err(LoadErrorKind::UnknownPlugin {
+                id: id.into_inner(),
+                src: source,
+                span,
+            }
+            .into())
+        }
+    }
 }
 
 fn root_name(root: &FsPath) -> Result<String, LoadError> {

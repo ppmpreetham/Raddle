@@ -1,0 +1,14 @@
+---
+source: crates/plan/tests/plan.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"a\", \"b\"]\n--- a/build.toml\nplugins = [\"base\"]\n[tasks.jar]\ntype = \"Copy\"\nfrom = [\"src\"]\ninto = \"build/libs\"\n--- b/build.toml\n[tasks.cleanJar]\n"
+---
+requested: ["cleanJar"] excluded: []
+0: :a:cleanJar []
+1: :b:cleanJar []
+
+requested: ["jar", "cleanJar"] excluded: []
+0: :a:jar []
+1: :a:cleanJar [after 4]
+2: :b:cleanJar []
+3: <barrier> []
+4: <barrier> [after 0]

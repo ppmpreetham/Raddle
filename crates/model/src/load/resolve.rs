@@ -13,18 +13,20 @@ use typed_index_collections::TiVec;
 
 use super::{
     Builtin, LoadError, LoadErrorKind, Path, ProjectId, Projects, Relation, TaskId, TaskSpec, Tasks,
+    apply::{self, TaskFiles},
     error::{ReferenceError, Source},
-    file::{self, Reference, TaskFile, UnknownProperty},
-    name::{Name, Task},
+    file::{self, Reference, UnknownProperty},
 };
 
 type Column<T> = TiVec<TaskId, T>;
+
+type Split = (TaskSpec, EnumMap<Relation, Vec<Reference>>);
 
 type Declared = (ProjectId, Path, TaskSpec, EnumMap<Relation, Vec<Reference>>);
 
 pub struct Document {
     pub source: Source,
-    pub tasks: BTreeMap<Name<Task>, TaskFile>,
+    pub tasks: TaskFiles,
 }
 
 struct Unresolved {
@@ -34,6 +36,7 @@ struct Unresolved {
 
 pub fn tasks(projects: &Projects, documents: TiVec<ProjectId, Option<Document>>) -> Result<Tasks, LoadError> {
     let mut sources = Vec::with_capacity(documents.len());
+    let mut first = 0;
     let (project, path, spec, references): (Column<_>, Column<_>, Column<_>, Column<_>) = documents
         .into_iter_enumerated()
         .map(|(id, document)| {
@@ -41,7 +44,9 @@ pub fn tasks(projects: &Projects, documents: TiVec<ProjectId, Option<Document>>)
                 sources.push((id, source));
                 tasks
             });
-            declare(projects, id, tasks)
+            let declared = declare(projects, id, tasks, first)?;
+            first += declared.len();
+            Ok::<_, LoadError>(declared)
         })
         .flatten_ok()
         .process_results(|declared| declared.multiunzip())?;
@@ -81,8 +86,11 @@ pub fn tasks(projects: &Projects, documents: TiVec<ProjectId, Option<Document>>)
 fn declare(
     projects: &Projects,
     project: ProjectId,
-    tasks: BTreeMap<Name<Task>, TaskFile>,
+    tasks: TaskFiles,
+    first: usize,
 ) -> Result<Vec<Declared>, LoadError> {
+    let tasks = apply::apply(projects.plugins(project), tasks)
+        .map_err(|name| LoadError::from(LoadErrorKind::DuplicateTask(Cow::Owned(name.into_string()))))?;
     let mut declared = tasks
         .into_iter()
         .map(|(name, task)| {
@@ -95,7 +103,9 @@ fn declare(
     let display = projects.display(project).to_string();
     let has_children = !projects.children(project).is_empty();
     Builtin::iter().try_for_each(|builtin| match declared.entry(Cow::Borrowed(builtin.name())) {
-        Entry::Occupied(_) => Err(LoadError::from(LoadErrorKind::DuplicateTask(builtin.name()))),
+        Entry::Occupied(_) => Err(LoadError::from(LoadErrorKind::DuplicateTask(Cow::Borrowed(
+            builtin.name(),
+        )))),
         Entry::Vacant(slot) => {
             slot.insert((
                 TaskSpec::builtin_spec(builtin, &display, has_children),
@@ -104,10 +114,46 @@ fn declare(
             Ok(())
         }
     })?;
+    let declared = declared.into_iter().collect::<Vec<_>>();
+    let rules = if projects.plugins(project).iter().any(|plugin| plugin.has_clean_rule()) {
+        rules(&declared, first)
+    } else {
+        Vec::new()
+    };
     Ok(declared
         .into_iter()
+        .merge_by(rules, |(task, _), (rule, _)| task < rule)
         .map(|(name, (spec, references))| (project, projects.path(project).child(&name), spec, references))
         .collect())
+}
+
+fn rules(declared: &[(Cow<'static, str>, Split)], first: usize) -> Vec<(Cow<'static, str>, Split)> {
+    let mut rules = declared
+        .iter()
+        .enumerate()
+        .filter_map(|(target, (name, _))| {
+            let rule = apply::clean_rule(name)?;
+            declared
+                .binary_search_by(|(name, _)| name.as_ref().cmp(&rule))
+                .is_err()
+                .then_some((rule, target))
+        })
+        .collect::<Vec<_>>();
+    rules.sort_unstable();
+    (0..rules.len()).for_each(|index| {
+        let target = rules[index].1;
+        let shift = rules.partition_point(|(rule, _)| rule.as_str() < declared[target].0.as_ref());
+        rules[index].1 = first + target + shift;
+    });
+    rules
+        .into_iter()
+        .map(|(rule, target)| {
+            (
+                Cow::Owned(rule),
+                (TaskSpec::clean_rule(TaskId::from(target)), EnumMap::default()),
+            )
+        })
+        .collect()
 }
 
 fn misconfigured(task: Path, problem: UnknownProperty) -> LoadError {

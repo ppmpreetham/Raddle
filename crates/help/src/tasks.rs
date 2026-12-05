@@ -101,6 +101,15 @@ pub fn report(out: &mut impl Write, build: &Build, project: ProjectId, all: bool
     if groups.is_empty() {
         out.write_str("No tasks\n")?;
     }
+    let mut rules = projects
+        .plugins(project)
+        .iter()
+        .flat_map(|plugin| plugin.rules())
+        .peekable();
+    if rules.peek().is_some() {
+        write!(out, "\n{}", subheading("Rules"))?;
+    }
+    rules.try_for_each(|rule| writeln!(out, "{rule}"))?;
     if all {
         return Ok(());
     }
@@ -117,7 +126,7 @@ fn groups(build: &Build, project: ProjectId, all: bool) -> Groups<'_> {
     let mut groups = Groups::new();
     tasks
         .ids()
-        .filter(|&task| projects.is_within(tasks.project(task), project))
+        .filter(|&task| projects.is_within(tasks.project(task), project) && !tasks.spec(task).is_rule())
         .map(|task| (task, tasks.spec(task).group().unwrap_or(UNGROUPED)))
         .filter(|&(_, group)| all || group != UNGROUPED)
         .for_each(|(task, group)| {

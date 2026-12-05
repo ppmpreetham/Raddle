@@ -1,0 +1,10 @@
+---
+source: crates/help/tests/reports.rs
+description: "--- settings.toml\nname = \"demo\"\n--- build.toml\nplugins = [\"base\"]\n[tasks.jar]\ntype = \"Copy\"\nfrom = [\"src\"]\ninto = \"build/libs\"\ngroup = \"build\"\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+status: integration

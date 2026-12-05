@@ -239,3 +239,22 @@ fn task_types_imply_their_roles() {
         .join("\n");
     assert_fixture_snapshot!(fixture, out);
 }
+
+#[test]
+fn plugins_reject_unknown_ids_and_redeclared_types() {
+    let fixtures = [
+        indoc! {r#"
+            --- build.toml
+            plugins = ["base", "java"]
+        "#},
+        indoc! {r#"
+            --- build.toml
+            plugins = ["base"]
+            [tasks.clean]
+            type = "Delete"
+            delete = ["out"]
+        "#},
+    ];
+    let out = fixtures.map(|fixture| render(fixture, "")).join("\n");
+    assert_fixture_snapshot!(fixtures.join("\n"), out);
+}

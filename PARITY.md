@@ -21,6 +21,10 @@
 - an unknown task property is reported for the first property in a fixed order; gradle reports whichever assignment its script runs first
 - the duplicate entry and missing value failures leave out gradle's links to its documentation
 - only `Exec`, `Delete`, `Copy` and `Zip` exist among gradle's task types
+- plugins are built in and applied by id; gradle resolves plugins from the plugin portal, included builds and the classpath
+- the `base` plugin leaves out `buildDependents`, `buildNeeded`, archive conventions and the `base` extension
+- `clean<TaskName>` rule tasks exist for every task of a project with the `base` plugin, hidden from reports and abbreviations; gradle creates them on demand
+- the `build<ConfigurationName>` rule is listed in the tasks report but creates no tasks, as there are no configurations
 
 # P1
 

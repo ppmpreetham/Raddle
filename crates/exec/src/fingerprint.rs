@@ -106,7 +106,7 @@ pub fn files<'a>(dir: &Path, patterns: impl IntoIterator<Item = &'a FilePattern>
     let base = Pattern::escape(&dir.to_string_lossy());
     let mut files = patterns.into_iter().try_fold(Vec::new(), |mut files, pattern| {
         let escaped = Pattern::escape(pattern.as_ref());
-        let literal = pattern.is_literal() || escaped == pattern.as_ref();
+        let literal = pattern.is_path();
         let text = if pattern.is_literal() {
             &escaped
         } else {

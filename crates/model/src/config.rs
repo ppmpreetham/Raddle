@@ -13,5 +13,14 @@ pub(crate) const PROPERTIES_FILE: &str = "gradle.properties";
 pub(crate) const ENVIRONMENT_PREFIX: &str = "ORG_GRADLE_PROJECT_";
 pub(crate) const SYSTEM_PREFIX: &str = "org.gradle.project.";
 pub(crate) const DEFAULT_VERSION: &str = "unspecified";
+pub(crate) const NULL: &str = "null";
+pub(crate) const ELIDED: &str = "{...}";
+pub(crate) const INITIAL_CAPACITY: u32 = 16;
+pub(crate) const HASH_MULTIPLIER: u32 = 31;
 pub(crate) const DEFAULT_STATUS: &str = "release";
+pub(crate) const INTEGRATION_STATUS: &str = "integration";
 pub(crate) const GROUP_SEPARATOR: char = '.';
+pub(crate) const CLEAN_RULE_PREFIX: &str = "clean";
+pub(crate) const CLEAN_RULE_DESCRIPTION: &str = "Pattern: clean<TaskName>: Cleans the output files of a task.";
+pub(crate) const BUILD_RULE_DESCRIPTION: &str =
+    "Pattern: build<ConfigurationName>: Assembles the artifacts of a configuration.";

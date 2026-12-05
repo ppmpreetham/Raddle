@@ -8,6 +8,8 @@ use glob::{Pattern, PatternError};
 use serde::Deserialize;
 use strum::{Display, IntoStaticStr};
 
+use super::TaskId;
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "Vec<String>")]
 pub struct Command {
@@ -68,6 +70,11 @@ impl FilePattern {
     pub const fn is_literal(&self) -> bool {
         self.literal
     }
+
+    #[must_use]
+    pub fn is_path(&self) -> bool {
+        self.literal || Pattern::escape(&self.text) == self.text
+    }
 }
 
 impl AsRef<str> for FilePattern {
@@ -87,6 +94,7 @@ impl TryFrom<String> for FilePattern {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Exec(Command),
+    Clean(TaskId),
     Delete(Vec<FilePattern>),
     Copy {
         from: Vec<FilePattern>,
@@ -102,28 +110,28 @@ impl Action {
     pub(crate) fn sources(&self) -> &[FilePattern] {
         match self {
             Self::Copy { from, .. } | Self::Zip { from, .. } => from,
-            Self::Exec(_) | Self::Delete(_) => &[],
+            Self::Exec(_) | Self::Clean(_) | Self::Delete(_) => &[],
         }
     }
 
     pub(crate) const fn outputs(&self) -> Option<&FilePattern> {
         match self {
             Self::Copy { into: output, .. } | Self::Zip { archive: output, .. } => Some(output),
-            Self::Exec(_) | Self::Delete(_) => None,
+            Self::Exec(_) | Self::Clean(_) | Self::Delete(_) => None,
         }
     }
 
     pub(crate) fn destroys(&self) -> &[FilePattern] {
         match self {
             Self::Delete(paths) => paths,
-            Self::Exec(_) | Self::Copy { .. } | Self::Zip { .. } => &[],
+            Self::Exec(_) | Self::Clean(_) | Self::Copy { .. } | Self::Zip { .. } => &[],
         }
     }
 
     pub(crate) const fn task_type(&self) -> TaskType {
         match self {
             Self::Exec(_) => TaskType::Exec,
-            Self::Delete(_) => TaskType::Delete,
+            Self::Clean(_) | Self::Delete(_) => TaskType::Delete,
             Self::Copy { .. } => TaskType::Copy,
             Self::Zip { .. } => TaskType::Zip,
         }
@@ -135,6 +143,7 @@ impl Hash for Action {
         words(state, [<&str>::from(self.task_type())]);
         match self {
             Self::Exec(command) => command.hash(state),
+            Self::Clean(_) => {}
             Self::Delete(paths) => words(state, paths),
             Self::Copy { from, into: output } | Self::Zip { from, archive: output } => {
                 words(state, from);

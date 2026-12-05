@@ -1,0 +1,11 @@
+---
+source: crates/exec/tests/execute.rs
+description: "--- src/app.txt\napp\n--- build.toml\nplugins = [\"base\"]\n[tasks.jar]\ntype = \"Copy\"\nfrom = [\"src\"]\ninto = \"build/libs\"\n[tasks.assemble]\ndepends-on = [\"jar\"]\n"
+---
+1 actionable task: 1 executed
+1 actionable task: 1 executed
+jar outputs removed true
+1 actionable task: 1 executed
+1 actionable task: 1 executed
+build dir removed true
+1 actionable task: 1 up-to-date

@@ -98,6 +98,7 @@ impl<'a> Selector<'a> {
         matcher(name)?
             .find(
                 in_scope()
+                    .filter(|&task| !tasks.spec(task).is_rule())
                     .filter_map(|task| tasks.path(task).name())
                     .map(|task| (task, task)),
             )

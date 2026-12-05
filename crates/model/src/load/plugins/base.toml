@@ -1,0 +1,18 @@
+[tasks.clean]
+type = "Delete"
+description = "Deletes the build directory."
+group = "build"
+delete = ["build"]
+
+[tasks.assemble]
+description = "Assembles the outputs of this project."
+group = "build"
+
+[tasks.check]
+description = "Runs all checks."
+group = "verification"
+
+[tasks.build]
+description = "Assembles and tests this project."
+group = "build"
+depends-on = ["assemble", "check"]
