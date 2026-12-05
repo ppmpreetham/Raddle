@@ -1,9 +1,10 @@
 # Raddle
 
 Groovy + Cradle => Gradle
+
 Rust + Cradle => Raddle
 
-A port of [Gradle](https://github.com/gradle/gradle). Build scripts are declarative TOML instead of the Groovy/Kotlin DSL.
+A port of [Gradle](https://github.com/gradle/gradle). Build scripts are declarative TOML instead of the Groovy/Kotlin DSL. (groovy/kotlin dsl will come later as opt-in)
 
 ```toml
 # settings.toml
@@ -15,6 +16,10 @@ include = ["core", "app"]
 command = ["javac", "-d", "out", "src/Main.java"]
 inputs = ["src/**/*.java"]
 outputs = ["out"]
+
+[tasks.clean]
+command = ["rm", "-rf", "out"]
+destroys = ["out"]
 
 [tasks.build]
 depends-on = ["compile"]
@@ -46,11 +51,10 @@ raddle build -x test --parallel --continue
 - [x] execution: plan-ordered workers, per-project locks, `--parallel`, `--max-workers`, `--continue`, lifecycle outcomes, finalizers after failure
 - [x] incremental build: input and output fingerprints, task history, `--rerun-tasks`
 - [x] cli: `-x`, `-m`, `-p`, `-q`, grouped task output, gradle failure report, build result and task statistics
-- [x] finalizer groups
+- [x] finalizer groups, including members that wait for a finalized task to start
+- [x] ordinal groups: `destroys` tasks ordered against producers across command line groups
 - [x] built-in tasks `help`, `tasks`, `projects` with task options `--all`, `--task`, `--rerun`
 - [x] live task output, grouped when tasks overlap
-- [ ] ordinal groups (destroyer and producer ordering)
-- [ ] finalizer group members that wait for a finalized task to start
 - [ ] built-in tasks `properties`, `dependencies`
 - [ ] `NO-SOURCE`, `onlyIf`, timeouts
 - [ ] file hash cache keyed by length and modified time

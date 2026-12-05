@@ -15,7 +15,7 @@ pub use load::load;
 pub use option::{Argument, OptionError, TaskOption, is_option};
 pub use path::{Path, SEPARATOR, compare_names, compare_paths};
 pub use project::{ProjectId, Projects};
-pub use task::{Command, FilePattern, Relation, TaskId, TaskSpec, Tasks, Work};
+pub use task::{Command, FilePattern, Relation, Role, TaskId, TaskSpec, Tasks, Work};
 
 #[derive(Debug)]
 pub struct Build {

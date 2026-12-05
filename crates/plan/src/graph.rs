@@ -1,6 +1,6 @@
 use fixedbitset::FixedBitSet;
 use indexmap::IndexSet;
-use raddle_model::{Build, Builtin, Path, Relation, TaskId, TaskSpec, Work};
+use raddle_model::{Build, Builtin, Path, Relation, Role, TaskId, TaskSpec, Work};
 use typed_index_collections::TiVec;
 
 pub struct Graph<'a> {
@@ -10,10 +10,10 @@ pub struct Graph<'a> {
 }
 
 impl<'a> Graph<'a> {
-    pub fn discover(build: &'a Build, entries: &IndexSet<TaskId>, excluded: &IndexSet<TaskId>) -> Self {
+    pub fn discover(build: &'a Build, entries: impl Iterator<Item = TaskId>, excluded: &IndexSet<TaskId>) -> Self {
         let tasks = build.tasks();
         let mut included = FixedBitSet::with_capacity(tasks.ids().count());
-        let mut pending = entries.iter().copied().collect::<Vec<_>>();
+        let mut pending = entries.collect::<Vec<_>>();
         while let Some(task) = pending.pop() {
             if excluded.contains(&task) || included.put(task.into()) {
                 continue;
@@ -46,6 +46,10 @@ impl<'a> Graph<'a> {
 
     pub fn includes(&self, task: TaskId) -> bool {
         self.included.contains(task.into())
+    }
+
+    pub fn role(&self, task: TaskId) -> Option<Role> {
+        self.build.tasks().spec(task).role()
     }
 
     pub fn builtin(&self, task: TaskId) -> Option<Builtin> {

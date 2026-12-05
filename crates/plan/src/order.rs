@@ -13,7 +13,7 @@ type Edge = (TaskId, TaskId);
 
 pub fn order<'a>(graph: &Graph<'a>, requested: Requested<'a>) -> Result<ExecutionPlan<'a>, PlanError> {
     Walk::new(graph)
-        .run(graph, &requested.0)
+        .run(graph, requested.0.keys().copied())
         .map(|tasks| ExecutionPlan::new(graph, tasks, requested))
 }
 
@@ -41,8 +41,8 @@ impl Walk {
         }
     }
 
-    fn run(mut self, graph: &Graph, entries: &IndexSet<TaskId>) -> Result<IndexSet<TaskId>, PlanError> {
-        entries.iter().filter(|&&task| graph.includes(task)).for_each(|&task| {
+    fn run(mut self, graph: &Graph, entries: impl Iterator<Item = TaskId>) -> Result<IndexSet<TaskId>, PlanError> {
+        entries.filter(|&task| graph.includes(task)).for_each(|task| {
             let segment = self.next_segment();
             self.queue.push_back((task, segment));
         });

@@ -3,7 +3,7 @@ use std::{
     iter,
 };
 
-use indexmap::IndexSet;
+use indexmap::IndexMap;
 use itertools::Itertools;
 use raddle_model::{Argument, Builtin, OptionError, TaskId, TaskOption, Tasks, is_option};
 
@@ -77,7 +77,11 @@ pub fn invocation<'t>(
     }
 }
 
-pub type Requested<'t> = (IndexSet<TaskId>, HashMap<TaskId, Invocation<'t>>, HashSet<TaskId>);
+pub type Requested<'t> = (
+    IndexMap<TaskId, usize>,
+    HashMap<TaskId, Invocation<'t>>,
+    HashSet<TaskId>,
+);
 
 pub fn select_requested<'t>(
     selector: &Selector,
@@ -86,6 +90,7 @@ pub fn select_requested<'t>(
 ) -> Result<Requested<'t>, PlanError> {
     let mut tokens = tokens.peekable();
     let mut requested = Requested::default();
+    let mut ordinal = 0;
     while let Some(token) = tokens.next() {
         if is_option(token) {
             return Err(OptionError::Unknown(token.trim_start_matches('-').to_owned()).into());
@@ -115,7 +120,10 @@ pub fn select_requested<'t>(
                 .1
                 .extend(selected.iter().copied().zip(iter::repeat_n(invocation, selected.len())));
         }
-        requested.0.extend(selected);
+        selected.iter().for_each(|&task| {
+            requested.0.entry(task).or_insert(ordinal);
+        });
+        ordinal += 1;
     }
     Ok(requested)
 }

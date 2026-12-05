@@ -14,21 +14,24 @@ fn render(fixture: &str, start: &str, requested: &[&str], excluded: &[&str]) -> 
             let causes = iter::successors(error.source(), |&cause| cause.source()).map(|cause| format!(" > {cause}"));
             format!("{header}error: {error}{}", causes.collect::<String>())
         }
-        Ok(plan) => plan.tasks().iter_enumerated().fold(header, |out, (node, &task)| {
+        Ok(plan) => plan.nodes().fold(header, |out, node| {
             let waits = plan.waits(node).iter().map(|wait| match *wait {
                 Wait::Dependency(other) => format!("dep {}", usize::from(other)),
                 Wait::Finalizes(other) => format!("finalizes {}", usize::from(other)),
                 Wait::Order(other) => format!("after {}", usize::from(other)),
                 Wait::Group(other) => format!("group {}", usize::from(other)),
+                Wait::Active(other) => format!("active {}", usize::from(other)),
             });
             let invocation = plan
                 .invocation(node)
                 .map_or_else(String::new, |invocation| format!(" {invocation:?}"));
             let rerun = if plan.reruns(node) { " rerun" } else { "" };
+            let label = plan
+                .task(node)
+                .map_or_else(|| "<barrier>".to_owned(), |task| build.tasks().path(task).to_string());
             format!(
-                "{out}{}: {} [{}]{invocation}{rerun}\n",
+                "{out}{}: {label} [{}]{invocation}{rerun}\n",
                 usize::from(node),
-                build.tasks().path(task),
                 waits.format(", ")
             )
         }),
@@ -265,3 +268,57 @@ const JAVA_LIKE_LIB: &str = indoc! {r#"
     description = "Compiles the library."
     group = "build"
 "#};
+
+const CLEAN_BUILD: &str = indoc! {r#"
+    --- build.toml
+    [tasks.clean]
+    destroys = ["out"]
+    [tasks.compile]
+    outputs = ["out/classes"]
+    [tasks.jar]
+    outputs = ["out/app.jar"]
+    depends-on = ["compile"]
+    [tasks.build]
+    depends-on = ["jar"]
+"#};
+
+#[test]
+fn ordinal_groups_order_destroyers_and_producers() {
+    let cases: [&[&str]; 4] = [
+        &["clean", "build"],
+        &["build", "clean"],
+        &["clean", "compile", "clean"],
+        &["build"],
+    ];
+    let out = cases
+        .iter()
+        .map(|requested| render(CLEAN_BUILD, "", requested, &[]))
+        .join("\n");
+    assert_fixture_snapshot!(CLEAN_BUILD, out);
+}
+
+const ORDINAL_CYCLE: &str = indoc! {r#"
+    --- build.toml
+    [tasks.a]
+    depends-on = ["q", "r"]
+    [tasks.q]
+    [tasks.r]
+    outputs = ["out/r"]
+    [tasks.x]
+    depends-on = ["d"]
+    finalized-by = ["f"]
+    [tasks.d]
+    destroys = ["out"]
+    [tasks.f]
+    depends-on = ["p"]
+    [tasks.p]
+    depends-on = ["q"]
+    outputs = ["out/p"]
+    [tasks.clean2]
+    destroys = ["out"]
+"#};
+
+#[test]
+fn ordinal_cycles_fall_back_to_member_waits() {
+    assert_fixture_snapshot!(ORDINAL_CYCLE, render(ORDINAL_CYCLE, "", &["a", "x", "clean2"], &[]));
+}

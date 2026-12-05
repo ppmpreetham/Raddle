@@ -215,3 +215,31 @@ fn shared_member_runs_for_the_requested_group() {
         .join("\n");
     assert_fixture_snapshot!(SHARED_MEMBER, out);
 }
+
+const ORDINAL_FINALIZER: &str = indoc! {r#"
+    --- build.toml
+    [tasks.a]
+    command = ["rustc", "--version"]
+    depends-on = ["q"]
+    [tasks.q]
+    command = ["rustc", "--version"]
+    [tasks.x]
+    command = ["rustc", "--version"]
+    depends-on = ["d"]
+    finalized-by = ["f"]
+    [tasks.d]
+    command = ["rustc", "--version"]
+    destroys = ["out"]
+    [tasks.f]
+    command = ["rustc", "--version"]
+    depends-on = ["p"]
+    [tasks.p]
+    command = ["rustc", "--version"]
+    depends-on = ["q"]
+    outputs = ["out"]
+"#};
+
+#[test]
+fn ordinal_waits_never_close_a_cycle() {
+    assert_fixture_snapshot!(ORDINAL_FINALIZER, summaries(ORDINAL_FINALIZER, &["a", "x"], &[OPTIONS]));
+}

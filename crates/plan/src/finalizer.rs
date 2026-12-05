@@ -1,13 +1,19 @@
 use std::collections::{BTreeSet, HashMap};
 
 use fixedbitset::FixedBitSet;
-use indexmap::IndexSet;
+use indexmap::{IndexMap, IndexSet};
 use raddle_model::{Relation, TaskId};
 use smallvec::SmallVec;
 
 use super::graph::Graph;
 
 type Groups = SmallVec<[TaskId; 2]>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MemberWait {
+    Complete(TaskId),
+    Active(TaskId),
+}
 
 struct Members {
     list: Vec<TaskId>,
@@ -20,7 +26,11 @@ impl Members {
     }
 }
 
-pub fn waits(graph: &Graph, tasks: &IndexSet<TaskId>, entries: &IndexSet<TaskId>) -> HashMap<TaskId, BTreeSet<TaskId>> {
+pub fn waits(
+    graph: &Graph,
+    tasks: &IndexSet<TaskId>,
+    entries: &IndexMap<TaskId, usize>,
+) -> HashMap<TaskId, BTreeSet<MemberWait>> {
     let required = required(graph, entries);
     let members = tasks
         .iter()
@@ -40,7 +50,7 @@ pub fn waits(graph: &Graph, tasks: &IndexSet<TaskId>, entries: &IndexSet<TaskId>
         .keys()
         .map(|&finalizer| (finalizer, reachable(graph, &required, &groups, finalizer)))
         .collect::<HashMap<_, _>>();
-    let mut waits = HashMap::<TaskId, BTreeSet<TaskId>>::new();
+    let mut waits = HashMap::<TaskId, BTreeSet<MemberWait>>::new();
     members.iter().for_each(|(&finalizer, members)| {
         let has_cycle = |finalized: &TaskId| {
             let groups = groups.get(finalized).into_iter().flatten();
@@ -59,18 +69,31 @@ pub fn waits(graph: &Graph, tasks: &IndexSet<TaskId>, entries: &IndexSet<TaskId>
         let dependencies = dependencies_that_are_members(graph, members, &blocked);
         members.list.iter().for_each(|&member| {
             let member_waits = waits.entry(member).or_default();
-            member_waits.extend(&block_on);
+            if blocked.contains(&member) && block_on.is_empty() {
+                let finalized = groups
+                    .get(&member)
+                    .into_iter()
+                    .flatten()
+                    .flat_map(|&group| graph.finalizes(group));
+                member_waits.extend(
+                    finalized
+                        .filter(|&&finalized| finalized != member)
+                        .map(|&finalized| MemberWait::Active(finalized)),
+                );
+                return;
+            }
+            member_waits.extend(block_on.iter().map(|&finalized| MemberWait::Complete(finalized)));
             if !blocked.is_empty() && !blocked.contains(&member) && !dependencies.contains(member.into()) {
-                member_waits.extend(&blocked);
+                member_waits.extend(blocked.iter().map(|&finalized| MemberWait::Complete(finalized)));
             }
         });
     });
     waits
 }
 
-fn required(graph: &Graph, entries: &IndexSet<TaskId>) -> FixedBitSet {
+fn required(graph: &Graph, entries: &IndexMap<TaskId, usize>) -> FixedBitSet {
     let mut required = FixedBitSet::with_capacity(graph.task_count());
-    let mut pending = entries.iter().copied().collect::<Vec<_>>();
+    let mut pending = entries.keys().copied().collect::<Vec<_>>();
     while let Some(task) = pending.pop() {
         if !required.put(task.into()) {
             pending.extend(graph.related(task, Relation::DependsOn));

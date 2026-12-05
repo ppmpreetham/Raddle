@@ -47,7 +47,7 @@ fn options(out: &mut impl Write, spec: &TaskSpec) -> fmt::Result {
     }
     options.iter().enumerate().try_for_each(|(index, option)| {
         let gap = if index > 0 { "\n" } else { "" };
-        writeln!(out, "{gap}{INDENT}--{}{INDENT}{}", option.name(), option.description())
+        writeln!(out, "{gap}{INDENT}--{option}{INDENT}{}", option.description())
     })
 }
 

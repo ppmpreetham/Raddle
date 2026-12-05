@@ -35,6 +35,10 @@ impl State {
         matches!(self, Self::Finished(_))
     }
 
+    const fn started(self) -> bool {
+        matches!(self, Self::Running | Self::Finished(_))
+    }
+
     const fn failed(self) -> bool {
         matches!(self, Self::Finished(Outcome::Failed) | Self::Blocked)
     }
@@ -92,7 +96,8 @@ struct Scheduler<'a, 'p> {
     history: History,
     states: TiVec<NodeId, State>,
     pending: TiVec<NodeId, usize>,
-    waiters: TiVec<NodeId, Vec<NodeId>>,
+    active: TiVec<NodeId, usize>,
+    waiters: TiVec<NodeId, Vec<(NodeId, bool)>>,
     ready: BinaryHeap<Reverse<NodeId>>,
     busy: FixedBitSet,
     running: usize,
@@ -110,10 +115,20 @@ impl<'a, 'p> Scheduler<'a, 'p> {
         history: History,
         recycle: Sender<Vec<u8>>,
     ) -> Self {
-        let nodes = || plan.tasks().keys();
-        let pending: TiVec<NodeId, usize> = nodes().map(|node| plan.waits(node).len()).collect();
+        let nodes = || plan.nodes();
+        let is_active = |wait: &&Wait| matches!(wait, Wait::Active(_));
+        let active: TiVec<NodeId, usize> = nodes()
+            .map(|node| plan.waits(node).iter().filter(is_active).count())
+            .collect();
+        let pending: TiVec<NodeId, usize> = nodes()
+            .map(|node| plan.waits(node).len() - active[node] + usize::from(active[node] > 0))
+            .collect();
         let mut waiters = TiVec::from(vec![Vec::new(); pending.len()]);
-        nodes().for_each(|node| plan.waits(node).iter().for_each(|wait| waiters[wait.node()].push(node)));
+        nodes().for_each(|node| {
+            plan.waits(node)
+                .iter()
+                .for_each(|wait| waiters[wait.node()].push((node, is_active(&wait))));
+        });
         Self {
             build,
             plan,
@@ -122,13 +137,14 @@ impl<'a, 'p> Scheduler<'a, 'p> {
             states: nodes().map(|_| State::Waiting).collect(),
             ready: nodes().filter(|&node| pending[node] == 0).map(Reverse).collect(),
             pending,
+            active,
             waiters,
             busy: FixedBitSet::new(),
             running: 0,
             aborted: false,
             summary: Summary::default(),
-            console: Console::new(options.quiet, plan.tasks().len(), recycle),
-            keys: plan.tasks().keys().map(|_| None).collect(),
+            console: Console::new(options.quiet, plan.nodes().count(), recycle),
+            keys: plan.nodes().map(|_| None).collect(),
         }
     }
 
@@ -137,8 +153,11 @@ impl<'a, 'p> Scheduler<'a, 'p> {
         while self.running < self.options.workers.get()
             && let Some(Reverse(node)) = self.ready.pop()
         {
-            let project = usize::from(self.build.tasks().project(self.plan.tasks()[node]));
-            if self.busy.contains(project) {
+            let Some(task) = self.plan.task(node) else {
+                self.settle(node, State::Finished(Outcome::Skipped));
+                continue;
+            };
+            if self.busy.contains(self.build.tasks().project(task).into()) {
                 deferred.push(node);
             } else if self.is_blocked(node) {
                 self.settle(node, State::Blocked);
@@ -156,17 +175,23 @@ impl<'a, 'p> Scheduler<'a, 'p> {
         let has = |kind: fn(&Wait) -> bool| waits.iter().any(kind);
         let finalizer = |wait: &Wait| matches!(wait, Wait::Finalizes(_));
         let member = |wait: &Wait| matches!(wait, Wait::Group(_));
+        let activator = |wait: &Wait| matches!(wait, Wait::Active(_));
+        let started = waits
+            .iter()
+            .any(|wait| activator(wait) && self.states[wait.node()].started());
         let dependency_failed = waits
             .iter()
             .any(|wait| matches!(wait, Wait::Dependency(_)) && self.states[wait.node()].failed());
-        let finalizing = ran(finalizer) || ran(member);
+        let finalizing = ran(finalizer) || ran(member) || started;
         dependency_failed
             || (has(finalizer) && !ran(finalizer))
             || (has(member) && !ran(member))
+            || (has(activator) && !started)
             || (self.aborted && !finalizing)
     }
 
     fn start(&mut self, node: NodeId, jobs: &Sender<Job<'a>>) {
+        self.activate(node);
         let task = self.plan.tasks()[node];
         let spec = self.build.tasks().spec(task);
         match spec.work() {
@@ -274,13 +299,52 @@ impl<'a, 'p> Scheduler<'a, 'p> {
         (self.summary, self.history)
     }
 
+    fn activate(&mut self, node: NodeId) {
+        let Self {
+            waiters,
+            active,
+            pending,
+            ready,
+            ..
+        } = self;
+        waiters[node]
+            .iter()
+            .filter(|(_, is_active)| *is_active)
+            .for_each(|&(waiter, _)| {
+                if active[waiter] > 0 {
+                    active[waiter] = 0;
+                    release(pending, ready, waiter);
+                }
+            });
+    }
+
     fn settle(&mut self, node: NodeId, state: State) {
         self.states[node] = state;
-        self.waiters[node].iter().for_each(|&waiter| {
-            self.pending[waiter] -= 1;
-            if self.pending[waiter] == 0 {
-                self.ready.push(Reverse(waiter));
-            }
-        });
+        let Self {
+            waiters,
+            active,
+            pending,
+            ready,
+            ..
+        } = self;
+        waiters[node]
+            .iter()
+            .for_each(|&(waiter, is_active)| match (is_active, active[waiter]) {
+                (false, _) => release(pending, ready, waiter),
+                (true, 0) => {}
+                (true, left) => {
+                    active[waiter] = left - 1;
+                    if left == 1 {
+                        release(pending, ready, waiter);
+                    }
+                }
+            });
+    }
+}
+
+fn release(pending: &mut TiVec<NodeId, usize>, ready: &mut BinaryHeap<Reverse<NodeId>>, node: NodeId) {
+    pending[node] -= 1;
+    if pending[node] == 0 {
+        ready.push(Reverse(node));
     }
 }

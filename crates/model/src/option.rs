@@ -1,4 +1,7 @@
-use std::iter::{self, Peekable};
+use std::{
+    fmt,
+    iter::{self, Peekable},
+};
 
 use miette::Diagnostic;
 use strum::{EnumIter, IntoEnumIterator};
@@ -14,9 +17,14 @@ pub enum TaskOption {
     Task,
 }
 
+impl fmt::Display for TaskOption {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
 impl TaskOption {
-    #[must_use]
-    pub const fn name(self) -> &'static str {
+    const fn name(self) -> &'static str {
         match self {
             Self::All => "all",
             Self::Rerun => "rerun",

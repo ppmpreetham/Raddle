@@ -49,6 +49,8 @@ pub struct TaskFile {
     inputs: Vec<FilePattern>,
     #[serde(default)]
     outputs: Vec<FilePattern>,
+    #[serde(default)]
+    destroys: Vec<FilePattern>,
     enabled: Option<bool>,
     #[serde(default)]
     depends_on: Vec<Reference>,
@@ -67,6 +69,7 @@ pub fn split(task: TaskFile) -> (TaskSpec, EnumMap<Relation, Vec<Reference>>) {
         command,
         inputs,
         outputs,
+        destroys,
         enabled,
         depends_on,
         must_run_after,
@@ -79,6 +82,7 @@ pub fn split(task: TaskFile) -> (TaskSpec, EnumMap<Relation, Vec<Reference>>) {
         action: command.map(Action::Command),
         inputs,
         outputs,
+        destroys,
         enabled: enabled.unwrap_or(true),
     };
     (

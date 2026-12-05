@@ -6,6 +6,7 @@ mod graph;
 mod invocation;
 mod matcher;
 mod order;
+mod ordinal;
 mod selection;
 
 use std::iter;
@@ -34,6 +35,6 @@ pub fn plan<'a>(
     };
     let excluded = select_all(&selector, excluded.iter().map(AsRef::as_ref), Purpose::Exclude)?;
     let requested = invocation::select_requested(&selector, build.tasks(), tokens)?;
-    let graph = Graph::discover(build, &requested.0, &excluded);
+    let graph = Graph::discover(build, requested.0.keys().copied(), &excluded);
     order::order(&graph, requested)
 }

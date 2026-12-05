@@ -855,6 +855,7 @@ dependencies = [
  "regex",
  "smallvec",
  "strsim",
+ "strum",
  "thiserror",
  "typed-index-collections",
 ]

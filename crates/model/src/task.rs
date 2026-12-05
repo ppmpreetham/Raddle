@@ -10,7 +10,7 @@ use derive_more::{From, Into};
 use enum_map::{Enum, EnumMap};
 use glob::{Pattern, PatternError};
 use serde::Deserialize;
-use strum::EnumIter;
+use strum::{EnumCount, EnumIter};
 use typed_index_collections::TiVec;
 
 use super::{
@@ -94,6 +94,12 @@ impl TryFrom<String> for FilePattern {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum, EnumCount)]
+pub enum Role {
+    Destroyer,
+    Producer,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Work<'a> {
     Disabled,
@@ -115,6 +121,7 @@ pub struct TaskSpec {
     pub(crate) action: Option<Action>,
     pub(crate) inputs: Vec<FilePattern>,
     pub(crate) outputs: Vec<FilePattern>,
+    pub(crate) destroys: Vec<FilePattern>,
     pub(crate) enabled: bool,
 }
 
@@ -127,6 +134,15 @@ impl TaskSpec {
     #[must_use]
     pub fn group(&self) -> Option<&str> {
         self.group.as_deref()
+    }
+
+    #[must_use]
+    pub const fn role(&self) -> Option<Role> {
+        match (self.destroys.is_empty(), self.outputs.is_empty()) {
+            (false, _) => Some(Role::Destroyer),
+            (true, false) => Some(Role::Producer),
+            (true, true) => None,
+        }
     }
 
     #[must_use]
@@ -177,6 +193,7 @@ impl TaskSpec {
             action: Some(Action::Builtin(builtin)),
             inputs: Vec::new(),
             outputs: Vec::new(),
+            destroys: Vec::new(),
             enabled: true,
         }
     }
