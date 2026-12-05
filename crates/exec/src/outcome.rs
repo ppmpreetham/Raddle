@@ -1,0 +1,91 @@
+use std::fmt;
+
+use derive_more::Display;
+
+use super::BuildFailure;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Display)]
+pub enum Outcome {
+    #[display("")]
+    Executed,
+    #[display("UP-TO-DATE")]
+    UpToDate,
+    #[display("SKIPPED")]
+    Skipped,
+    #[display("FAILED")]
+    Failed,
+}
+
+impl Outcome {
+    #[must_use]
+    pub const fn did_work(self) -> bool {
+        matches!(self, Self::Executed)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Summary<'a> {
+    executed: usize,
+    up_to_date: usize,
+    failures: Vec<BuildFailure<'a>>,
+    history_reset: bool,
+}
+
+impl<'a> Summary<'a> {
+    pub(crate) const fn count(&mut self, outcome: Outcome) {
+        match outcome {
+            Outcome::Executed => self.executed += 1,
+            Outcome::UpToDate => self.up_to_date += 1,
+            Outcome::Skipped | Outcome::Failed => {}
+        }
+    }
+
+    pub(crate) fn fail(&mut self, failure: impl Into<BuildFailure<'a>>) {
+        self.failures.push(failure.into());
+    }
+
+    #[must_use]
+    pub fn with_history_reset(self, history_reset: bool) -> Self {
+        Self { history_reset, ..self }
+    }
+
+    #[must_use]
+    pub const fn is_history_reset(&self) -> bool {
+        self.history_reset
+    }
+
+    #[must_use]
+    pub const fn is_success(&self) -> bool {
+        self.failures.is_empty()
+    }
+
+    #[must_use]
+    pub fn into_failures(self) -> Vec<BuildFailure<'a>> {
+        self.failures
+    }
+}
+
+impl fmt::Display for Summary<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let failed = self
+            .failures
+            .iter()
+            .filter(|failure| matches!(failure, BuildFailure::Task(_)))
+            .count();
+        let total = self.executed + self.up_to_date + failed;
+        if total == 0 {
+            return Ok(());
+        }
+        let noun = if total > 1 { "tasks" } else { "task" };
+        write!(f, "{total} actionable {noun}:")?;
+        let details = [(self.executed + failed, "executed"), (self.up_to_date, "up-to-date")];
+        details
+            .iter()
+            .filter(|(count, _)| *count > 0)
+            .enumerate()
+            .try_for_each(|(index, (count, title))| {
+                let separator = if index > 0 { "," } else { "" };
+                write!(f, "{separator} {count} {title}")
+            })
+    }
+}

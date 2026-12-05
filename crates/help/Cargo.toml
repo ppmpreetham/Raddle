@@ -1,0 +1,21 @@
+[package]
+name = "raddle-help"
+description = "help, tasks and projects reports of a raddle build"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+raddle-model.workspace = true
+raddle-plan.workspace = true
+raddle-text.workspace = true
+itertools.workspace = true
+smallvec.workspace = true
+
+[dev-dependencies]
+raddle-testing.workspace = true
+insta.workspace = true
+
+[lints]
+workspace = true

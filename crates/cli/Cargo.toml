@@ -1,0 +1,19 @@
+[package]
+name = "raddle"
+description = "a rust port of the gradle build tool"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+raddle-exec.workspace = true
+raddle-help.workspace = true
+raddle-model.workspace = true
+raddle-plan.workspace = true
+raddle-text.workspace = true
+clap.workspace = true
+miette.workspace = true
+
+[lints]
+workspace = true

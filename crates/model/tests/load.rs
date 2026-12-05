@@ -1,0 +1,182 @@
+use raddle_model::{Build, ProjectId, Relation, load};
+use raddle_testing::{assert_fixture_snapshot, indoc, unpack};
+use strum::IntoEnumIterator;
+
+fn render(fixture: &str, start: &str) -> String {
+    let dir = unpack(fixture).expect("fixture unpacks");
+    let root = dunce::canonicalize(dir.path()).expect("fixture dir exists");
+    let out = match load(&dir.path().join(start)) {
+        Ok((build, current)) => describe(&build, current),
+        Err(error) => format!("error: {error}"),
+    };
+    out.replace(&*root.to_string_lossy(), "<dir>")
+}
+
+fn describe(build: &Build, current: ProjectId) -> String {
+    let projects = build.projects();
+    let header = format!("current: {}\n", projects.path(current));
+    let projects = projects
+        .ids()
+        .map(|id| format!("{} ({})\n", projects.path(id), projects.display(id)));
+    let tasks = build.tasks().ids().map(|task| {
+        let related = Relation::iter().flat_map(|relation| {
+            build
+                .tasks()
+                .related(task, relation)
+                .iter()
+                .map(move |&other| format!(" {relation:?}={}", build.tasks().path(other)))
+        });
+        format!("{}{}\n", build.tasks().path(task), related.collect::<String>())
+    });
+    header + &projects.chain(tasks).collect::<String>()
+}
+
+#[test]
+fn projects_and_tasks_follow_gradle_order() {
+    let fixture = indoc! {r#"
+        --- settings.toml
+        name = "demo"
+        include = ["B", "a", "a-b:c", ":a:c", "", ":"]
+        --- B/build.toml
+        --- build.toml
+        [tasks.zeta]
+        [tasks.Alpha]
+        --- a/build.toml
+        [tasks.x]
+        --- a-b/c/build.toml
+        [tasks.x]
+        depends-on = [":a:x", "x", ":a:c:x"]
+        --- a/c/build.toml
+        [tasks.x]
+        finalized-by = [":zeta"]
+        must-run-after = ["::a::x"]
+    "#};
+    assert_fixture_snapshot!(fixture, render(fixture, ""));
+}
+
+#[test]
+fn relative_paths_resolve_against_the_declaring_project() {
+    let fixture = indoc! {r#"
+        --- settings.toml
+        name = "app"
+        include = ["lib", "lib:util"]
+        --- lib/build.toml
+        [tasks.compile]
+        depends-on = ["util:compile", "check", ":lib:util:check"]
+        [tasks.check]
+        --- lib/util/build.toml
+        [tasks.compile]
+        [tasks.check]
+    "#};
+    assert_fixture_snapshot!(fixture, render(fixture, "lib"));
+}
+
+#[test]
+fn unknown_task_names_the_target_project() {
+    let fixture = indoc! {r#"
+        --- settings.toml
+        include = ["lib"]
+        --- build.toml
+        [tasks.build]
+        depends-on = ["lib:missing"]
+        --- lib/build.toml
+        [tasks.compile]
+    "#};
+    assert_fixture_snapshot!(fixture, render(fixture, ""));
+}
+
+#[test]
+fn unknown_project_is_reported() {
+    let fixture = indoc! {r#"
+        --- settings.toml
+        --- build.toml
+        [tasks.build]
+        depends-on = [":nope:build"]
+    "#};
+    assert_fixture_snapshot!(fixture, render(fixture, ""));
+}
+
+#[test]
+fn root_path_is_not_a_task_path() {
+    let fixture = indoc! {r#"
+        --- build.toml
+        [tasks.build]
+        depends-on = [":"]
+    "#};
+    assert_fixture_snapshot!(fixture, render(fixture, ""));
+}
+
+#[test]
+fn task_names_are_validated() {
+    let fixture = indoc! {r#"
+        --- build.toml
+        [tasks."lib:x"]
+    "#};
+    assert_fixture_snapshot!(fixture, render(fixture, ""));
+}
+
+#[test]
+fn project_names_are_validated() {
+    let fixture = indoc! {r#"
+        --- settings.toml
+        include = ["a::b"]
+    "#};
+    assert_fixture_snapshot!(fixture, render(fixture, ""));
+}
+
+#[test]
+fn empty_command_is_rejected() {
+    let fixture = indoc! {r#"
+        --- build.toml
+        [tasks.run]
+        command = [""]
+    "#};
+    assert_fixture_snapshot!(fixture, render(fixture, ""));
+}
+
+#[test]
+fn file_patterns_are_validated() {
+    let fixture = indoc! {r#"
+        --- build.toml
+        [tasks.run]
+        inputs = ["src/[a"]
+    "#};
+    assert_fixture_snapshot!(fixture, render(fixture, ""));
+}
+
+#[test]
+fn directory_outside_the_build_is_rejected() {
+    let fixture = indoc! {r#"
+        --- settings.toml
+        name = "demo"
+        --- other/readme.txt
+    "#};
+    assert_fixture_snapshot!(fixture, render(fixture, "other"));
+}
+
+#[test]
+fn directory_without_build_is_rejected() {
+    let fixture = indoc! {"
+        --- readme.txt
+    "};
+    assert_fixture_snapshot!(fixture, render(fixture, ""));
+}
+
+#[test]
+fn project_directories_must_exist() {
+    let fixture = indoc! {r#"
+        --- settings.toml
+        include = ["missing"]
+    "#};
+    assert_fixture_snapshot!(fixture, render(fixture, ""));
+}
+
+#[test]
+fn build_src_is_reserved() {
+    let fixture = indoc! {r#"
+        --- settings.toml
+        include = ["buildSrc"]
+        --- buildSrc/build.toml
+    "#};
+    assert_fixture_snapshot!(fixture, render(fixture, ""));
+}

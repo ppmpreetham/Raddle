@@ -1,0 +1,31 @@
+[package]
+name = "raddle-exec"
+description = "task execution of a raddle build"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+raddle-model.workspace = true
+raddle-plan.workspace = true
+raddle-help.workspace = true
+blake3.workspace = true
+crossbeam-channel.workspace = true
+derive_more.workspace = true
+fixedbitset.workspace = true
+glob.workspace = true
+miette.workspace = true
+postcard.workspace = true
+serde.workspace = true
+smallvec.workspace = true
+thiserror.workspace = true
+typed-index-collections.workspace = true
+walkdir.workspace = true
+
+[dev-dependencies]
+raddle-testing.workspace = true
+insta.workspace = true
+
+[lints]
+workspace = true

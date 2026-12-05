@@ -1,0 +1,16 @@
+[package]
+name = "raddle-testing"
+description = "test fixtures shared by the raddle crates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+indoc.workspace = true
+insta.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

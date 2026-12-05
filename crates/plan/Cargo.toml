@@ -1,0 +1,31 @@
+[package]
+name = "raddle-plan"
+description = "task selection and execution ordering of a raddle build"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+raddle-model.workspace = true
+raddle-text.workspace = true
+derive_more.workspace = true
+enum-map.workspace = true
+fixedbitset.workspace = true
+indexmap.workspace = true
+miette.workspace = true
+petgraph.workspace = true
+regex.workspace = true
+smallvec.workspace = true
+itertools.workspace = true
+typed-index-collections.workspace = true
+strsim.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+raddle-testing.workspace = true
+insta.workspace = true
+itertools.workspace = true
+
+[lints]
+workspace = true

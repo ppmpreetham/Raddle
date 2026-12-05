@@ -1,0 +1,83 @@
+use std::{error::Error, fmt, io, path::PathBuf};
+
+use derive_more::From;
+use miette::Diagnostic;
+use raddle_model::Path;
+use thiserror::Error;
+
+#[derive(Debug, Error, Diagnostic)]
+#[error("Execution failed for task '{task}'.")]
+#[diagnostic(code(raddle::task_failed))]
+pub struct TaskFailure<'a> {
+    pub task: &'a Path,
+    #[source]
+    pub cause: ActionError,
+}
+
+#[derive(Debug, Error)]
+pub enum ActionError {
+    #[error("A problem occurred starting process 'command '{program}''")]
+    Start {
+        program: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error("Process 'command '{program}'' finished with non-zero exit value {code}")]
+    Exit { program: String, code: i32 },
+    #[error("Could not read the output of process 'command '{program}''")]
+    Output {
+        program: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error("The task action panicked.")]
+    Panic,
+    #[error("Could not read '{}'.", .path.display())]
+    Fingerprint {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+}
+
+#[derive(Debug, Error, Diagnostic)]
+#[diagnostic(code(raddle::history))]
+pub enum HistoryError {
+    #[error("could not access the task history at {}", .path.display())]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("could not encode the task history")]
+    Encode(#[from] postcard::Error),
+}
+
+#[derive(Debug, Error, Diagnostic)]
+#[error("Unable to make progress running work. There are items queued for execution but none of them can be started")]
+#[diagnostic(code(raddle::stalled))]
+pub struct Stalled;
+
+#[derive(Debug, From)]
+pub enum BuildFailure<'a> {
+    Task(TaskFailure<'a>),
+    Stalled(Stalled),
+}
+
+impl fmt::Display for BuildFailure<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Task(failure) => failure.fmt(f),
+            Self::Stalled(stalled) => stalled.fmt(f),
+        }
+    }
+}
+
+impl Error for BuildFailure<'_> {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Task(failure) => failure.source(),
+            Self::Stalled(_) => None,
+        }
+    }
+}
