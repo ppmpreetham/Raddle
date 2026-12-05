@@ -60,14 +60,22 @@ raddle build -x test --parallel --continue
 - [x] `sources` with `NO-SOURCE` and cleanup of previous outputs, task `timeout`
 - [x] properties: `gradle.properties` in the build, each project and the user home, `ORG_GRADLE_PROJECT_*`, `-Dorg.gradle.project.*`, `-P`, `-g`, the `properties` report with `--property`, `org.gradle.parallel` and `org.gradle.workers.max`
 - [x] gradle command line parsing: unknown options before the first task, `--`, short option clusters
-- [ ] built-in task `dependencies`
-- [ ] `onlyIf`
+- [ ] plugin and task-type mechanism: `apply plugin`, plugin resolution, plugin development
+- [ ] lazy properties and providers: `Property`, `Provider`, output to input wiring
+- [ ] init scripts
+- [ ] dependency management: configurations, repositories, resolution, pom, ivy and module metadata, version catalogs
+- [ ] publishing: `maven-publish`, `ivy-publish`
+- [ ] `java` plugin and java compilation, including incremental compile
+- [ ] `test`: test execution, junit and testng, reports
+- [ ] `application` and `base` plugins
+- [ ] java toolchains
 - [ ] build cache and `FROM-CACHE`
 - [ ] configuration cache
-- [ ] init scripts
-- [ ] dependency management: repositories, resolution, pom and module metadata, version catalogs
-- [ ] plugins: `base`, `java`, `application`, `test`
 - [ ] composite builds
 - [ ] daemon, file watching, continuous build
 - [ ] rich console, log levels `-i`, `-d`, `-w`
 - [ ] wrapper and tooling api
+- [ ] built-in task `dependencies`
+- [ ] `onlyIf`
+- [ ] kotlin dsl (opt-in)
+- [ ] groovy dsl (opt-in)
