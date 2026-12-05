@@ -15,77 +15,79 @@ use super::{
     file::{BUILD_FILE, BuildFile, SETTINGS_FILE, SettingsFile},
     name::{self, Name, Project},
     project,
-    resolve::{self, Unresolved},
+    resolve::{self, Document},
 };
 
 const BUILD_SRC: &str = "buildSrc";
 
+struct Layout {
+    name: String,
+    paths: TiVec<ProjectId, Path>,
+    dirs: TiVec<ProjectId, PathBuf>,
+}
+
 pub fn load(start: &FsPath) -> Result<(Build, ProjectId), LoadError> {
     let start = canonical(start)?;
-    let root = start
-        .ancestors()
-        .find(|dir| dir.join(SETTINGS_FILE).is_file())
-        .unwrap_or(&start);
-    let settings = read::<SettingsFile>(&root.join(SETTINGS_FILE))?;
-    if settings.is_none() && !root.join(BUILD_FILE).is_file() {
-        return Err(LoadErrorKind::NoBuild { dir: start }.into());
-    }
-    let SettingsFile { name, include } = settings.map_or_default(|(_, settings)| settings);
-    let root_name = name.map_or_else(|| root_name(root), |name| Ok(Name::<Project>::into_string(name)))?;
-    let mut paths = project::ordered(include.into_iter().map(Into::into));
-    let mut dirs: TiVec<ProjectId, PathBuf> = paths.iter().map(|path| project::dir(root, path)).collect();
-    match problem(&paths, &dirs) {
-        Some(Problem::ReservedName) => return Err(LoadErrorKind::ReservedName.into()),
-        Some(Problem::MissingDir(id)) => {
-            let (path, dir) = (paths.swap_remove(id), dirs.swap_remove(id));
-            return Err(LoadErrorKind::MissingProjectDir { path, dir }.into());
-        }
-        None => {}
-    }
+    let Layout { name, paths, dirs } = layout(&start)?;
     let Some(current) = dirs.position(|dir| canonical(dir).is_ok_and(|dir| dir == start)) else {
-        return Err(LoadErrorKind::OutsideBuild { dir: start, root_name }.into());
-    };
-    let (mut sources, files): (TiVec<ProjectId, Option<Source>>, TiVec<ProjectId, _>) = dirs
-        .iter()
-        .map(|dir| read::<BuildFile>(&dir.join(BUILD_FILE)))
-        .process_results(|files| files.map(Option::unzip).unzip())?;
-    let (default_tasks, tasks): (TiVec<ProjectId, _>, Vec<_>) = files
-        .into_iter()
-        .map(|file| file.map_or_default(|file| (file.default_tasks, file.tasks)))
-        .unzip();
-    let projects = Projects::new(root_name, paths, dirs, default_tasks);
-    let tasks = resolve::tasks(
-        &projects,
-        tasks.into_iter().enumerate().map(|(id, tasks)| (id.into(), tasks)),
-    )
-    .map_err(|unresolved| match unresolved {
-        Unresolved::Duplicate(name) => LoadError::from(LoadErrorKind::DuplicateTask(name)),
-        Unresolved::Reference { project, reason, span } => {
-            let src = sources[project]
-                .take()
-                .unwrap_or_else(|| NamedSource::new("", String::new()));
-            LoadErrorKind::Reference { reason, src, span }.into()
+        return Err(LoadErrorKind::OutsideBuild {
+            dir: start,
+            root_name: name,
         }
-    })?;
+        .into());
+    };
+    let (default_tasks, documents) = documents(&dirs)?;
+    let projects = Projects::new(name, paths, dirs, default_tasks);
+    let tasks = resolve::tasks(&projects, documents)?;
     Ok((Build { projects, tasks }, current))
 }
 
-enum Problem {
-    ReservedName,
-    MissingDir(ProjectId),
-}
-
-fn problem(paths: &TiVec<ProjectId, Path>, dirs: &TiVec<ProjectId, PathBuf>) -> Option<Problem> {
-    if paths
+fn layout(start: &FsPath) -> Result<Layout, LoadError> {
+    let root = start
+        .ancestors()
+        .find(|dir| dir.join(SETTINGS_FILE).is_file())
+        .unwrap_or(start);
+    let settings = read::<SettingsFile>(&root.join(SETTINGS_FILE))?;
+    if settings.is_none() && !root.join(BUILD_FILE).is_file() {
+        return Err(LoadErrorKind::NoBuild {
+            dir: start.to_path_buf(),
+        }
+        .into());
+    }
+    let SettingsFile { name, include } = settings.map_or_default(|(_, settings)| settings);
+    let name = name.map_or_else(|| root_name(root), |name| Ok(Name::<Project>::into_string(name)))?;
+    let paths = project::ordered(include.into_iter().map(Into::into));
+    let dirs: TiVec<ProjectId, PathBuf> = paths.iter().map(|path| project::dir(root, path)).collect();
+    let mut layout = Layout { name, paths, dirs };
+    if layout
+        .paths
         .iter()
         .any(|path| path.depth() == 1 && path.name() == Some(BUILD_SRC))
     {
-        return Some(Problem::ReservedName);
+        return Err(LoadErrorKind::ReservedName.into());
     }
-    dirs.iter_enumerated()
-        .skip(1)
-        .find(|(_, dir)| !dir.is_dir())
-        .map(|(id, _)| Problem::MissingDir(id))
+    if let Some(missing) = layout.dirs.iter().skip(1).position(|dir| !dir.is_dir()) {
+        let missing = ProjectId::from(missing + 1);
+        let (path, dir) = (layout.paths.swap_remove(missing), layout.dirs.swap_remove(missing));
+        return Err(LoadErrorKind::MissingProjectDir { path, dir }.into());
+    }
+    Ok(layout)
+}
+
+type Documents = (TiVec<ProjectId, Vec<String>>, TiVec<ProjectId, Option<Document>>);
+
+fn documents(dirs: &TiVec<ProjectId, PathBuf>) -> Result<Documents, LoadError> {
+    dirs.iter()
+        .map(|dir| read::<BuildFile>(&dir.join(BUILD_FILE)))
+        .process_results(|files| {
+            files
+                .map(|file| {
+                    file.map_or_default(|(source, BuildFile { default_tasks, tasks })| {
+                        (default_tasks, Some(Document { source, tasks }))
+                    })
+                })
+                .unzip()
+        })
 }
 
 fn root_name(root: &FsPath) -> Result<String, LoadError> {

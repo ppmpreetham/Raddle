@@ -4,11 +4,13 @@ use std::{
     hash::{Hash, Hasher},
     iter::{self, Peekable},
     process,
+    time::Duration,
 };
 
 use derive_more::{From, Into};
 use enum_map::{Enum, EnumMap};
 use glob::{Pattern, PatternError};
+use raddle_rows::Rows;
 use serde::Deserialize;
 use strum::{EnumCount, EnumIter};
 use typed_index_collections::TiVec;
@@ -120,9 +122,11 @@ pub struct TaskSpec {
     pub(crate) group: Option<Cow<'static, str>>,
     pub(crate) action: Option<Action>,
     pub(crate) inputs: Vec<FilePattern>,
+    pub(crate) sources: Vec<FilePattern>,
     pub(crate) outputs: Vec<FilePattern>,
     pub(crate) destroys: Vec<FilePattern>,
     pub(crate) enabled: bool,
+    pub(crate) timeout: Option<Duration>,
 }
 
 impl TaskSpec {
@@ -192,10 +196,22 @@ impl TaskSpec {
             group: Some(Cow::Borrowed(HELP_GROUP)),
             action: Some(Action::Builtin(builtin)),
             inputs: Vec::new(),
+            sources: Vec::new(),
             outputs: Vec::new(),
             destroys: Vec::new(),
             enabled: true,
+            timeout: None,
         }
+    }
+
+    #[must_use]
+    pub fn sources(&self) -> &[FilePattern] {
+        &self.sources
+    }
+
+    #[must_use]
+    pub const fn timeout(&self) -> Option<Duration> {
+        self.timeout
     }
 
     #[must_use]
@@ -214,7 +230,7 @@ pub struct Tasks {
     path: TiVec<TaskId, Path>,
     project: TiVec<TaskId, ProjectId>,
     spec: TiVec<TaskId, TaskSpec>,
-    relations: EnumMap<Relation, TiVec<TaskId, Vec<TaskId>>>,
+    relations: EnumMap<Relation, Rows<TaskId, TaskId>>,
 }
 
 impl Tasks {
@@ -222,7 +238,7 @@ impl Tasks {
         path: TiVec<TaskId, Path>,
         project: TiVec<TaskId, ProjectId>,
         spec: TiVec<TaskId, TaskSpec>,
-        relations: EnumMap<Relation, TiVec<TaskId, Vec<TaskId>>>,
+        relations: EnumMap<Relation, Rows<TaskId, TaskId>>,
     ) -> Self {
         debug_assert!(path.len() == project.len() && path.len() == spec.len());
         debug_assert!(relations.values().all(|column| column.len() == path.len()));
@@ -234,18 +250,8 @@ impl Tasks {
         }
     }
 
-    pub fn ids(&self) -> impl Iterator<Item = TaskId> {
+    pub fn ids(&self) -> impl ExactSizeIterator<Item = TaskId> {
         self.path.keys()
-    }
-
-    #[must_use]
-    pub const fn count(&self) -> usize {
-        self.path.len()
-    }
-
-    #[must_use]
-    pub fn name(&self, id: TaskId) -> &str {
-        self.path[id].name().unwrap_or_default()
     }
 
     #[must_use]
@@ -265,6 +271,6 @@ impl Tasks {
 
     #[must_use]
     pub fn related(&self, id: TaskId, relation: Relation) -> &[TaskId] {
-        &self.relations[relation][id]
+        self.relations[relation].get(id)
     }
 }

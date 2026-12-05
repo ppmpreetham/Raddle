@@ -5,6 +5,7 @@ use std::{
 };
 
 use derive_more::{From, Into};
+use raddle_rows::Rows;
 use typed_index_collections::{TiSlice, TiVec};
 
 use super::Path;
@@ -18,8 +19,8 @@ pub struct Projects {
     path: TiVec<ProjectId, Path>,
     dir: TiVec<ProjectId, PathBuf>,
     parent: TiVec<ProjectId, Option<ProjectId>>,
-    children: TiVec<ProjectId, Vec<ProjectId>>,
-    default_tasks: TiVec<ProjectId, Vec<String>>,
+    children: Rows<ProjectId, ProjectId>,
+    default_tasks: Rows<ProjectId, String>,
 }
 
 impl Projects {
@@ -37,23 +38,23 @@ impl Projects {
             .iter()
             .map(|child| child.parent().and_then(|parent| find(&path, &parent)))
             .collect();
-        let mut children = TiVec::from(vec![Vec::new(); path.len()]);
-        parent.iter_enumerated().for_each(|(child, parent)| {
-            if let Some(parent) = *parent {
-                children[parent].push(child);
-            }
-        });
+        let children = Rows::grouped(
+            path.len(),
+            parent
+                .iter_enumerated()
+                .filter_map(|(child, &parent)| Some((parent?, child))),
+        );
         Self {
             root_name,
             path,
             dir,
             parent,
             children,
-            default_tasks,
+            default_tasks: default_tasks.into_iter().collect(),
         }
     }
 
-    pub fn ids(&self) -> impl Iterator<Item = ProjectId> {
+    pub fn ids(&self) -> impl ExactSizeIterator<Item = ProjectId> {
         self.path.keys()
     }
 
@@ -74,7 +75,7 @@ impl Projects {
 
     #[must_use]
     pub fn default_tasks(&self, id: ProjectId) -> &[String] {
-        &self.default_tasks[id]
+        self.default_tasks.get(id)
     }
 
     #[must_use]
@@ -84,7 +85,7 @@ impl Projects {
 
     #[must_use]
     pub fn children(&self, id: ProjectId) -> &[ProjectId] {
-        &self.children[id]
+        self.children.get(id)
     }
 
     #[must_use]

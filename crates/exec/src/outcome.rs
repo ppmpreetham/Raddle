@@ -1,6 +1,7 @@
 use std::fmt;
 
 use derive_more::Display;
+use raddle_plan::Progress;
 
 use super::BuildFailure;
 
@@ -12,8 +13,20 @@ pub enum Outcome {
     UpToDate,
     #[display("SKIPPED")]
     Skipped,
+    #[display("NO-SOURCE")]
+    NoSource,
     #[display("FAILED")]
     Failed,
+}
+
+impl From<Outcome> for Progress {
+    fn from(outcome: Outcome) -> Self {
+        match outcome {
+            Outcome::Executed => Self::Executed,
+            Outcome::UpToDate | Outcome::Skipped | Outcome::NoSource => Self::Skipped,
+            Outcome::Failed => Self::Failed,
+        }
+    }
 }
 
 impl Outcome {
@@ -36,7 +49,7 @@ impl<'a> Summary<'a> {
         match outcome {
             Outcome::Executed => self.executed += 1,
             Outcome::UpToDate => self.up_to_date += 1,
-            Outcome::Skipped | Outcome::Failed => {}
+            Outcome::Skipped | Outcome::NoSource | Outcome::Failed => {}
         }
     }
 

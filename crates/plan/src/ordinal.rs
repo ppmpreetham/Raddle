@@ -1,65 +1,85 @@
-use std::collections::HashMap;
+use std::iter;
 
 use enum_map::Enum;
-use indexmap::{IndexMap, IndexSet};
-use raddle_model::{Relation, Role, TaskId};
-use smallvec::SmallVec;
+use indexmap::IndexSet;
+use raddle_model::{Role, TaskId};
+use raddle_rows::Rows;
 use strum::EnumCount;
+use typed_index_collections::TiVec;
 
-use super::graph::Graph;
+use super::graph::{Graph, Ordinal};
 
-type Ordinal = usize;
-
-pub type Barrier = (Vec<TaskId>, Option<usize>);
-
-pub type Barriers = (Vec<Barrier>, Vec<(TaskId, usize)>);
-
-pub fn barriers(graph: &Graph, tasks: &IndexSet<TaskId>, entries: &IndexMap<TaskId, Ordinal>) -> Barriers {
-    let ordinals = ordinals(graph, tasks, entries);
-    let classified = tasks
-        .iter()
-        .filter_map(|&task| Some((task, graph.role(task)?, *ordinals.get(&task)?)))
-        .collect::<Vec<_>>();
-    let groups = classified
-        .iter()
-        .map(|&(_, _, ordinal)| ordinal)
-        .max()
-        .unwrap_or_default();
-    let index = |role: Role, ordinal: Ordinal| ordinal * Role::COUNT + role.into_usize();
-    let mut barriers = (0..groups * Role::COUNT)
-        .map(|barrier| (Vec::new(), barrier.checked_sub(Role::COUNT)))
-        .collect::<Vec<Barrier>>();
-    let mut waiters = Vec::new();
-    classified.into_iter().for_each(|(task, role, ordinal)| {
-        if ordinal < groups {
-            barriers[index(role, ordinal)].0.push(task);
-        }
-        if let Some(previous) = ordinal.checked_sub(1) {
-            waiters.push((task, index(opposite(role), previous)));
-        }
-    });
-    (barriers, waiters)
+#[derive(Debug, Clone, Copy)]
+pub struct Waiter {
+    pub task: TaskId,
+    pub barrier: usize,
 }
 
-fn ordinals(graph: &Graph, tasks: &IndexSet<TaskId>, entries: &IndexMap<TaskId, Ordinal>) -> HashMap<TaskId, Ordinal> {
-    let mut ordinals = HashMap::<TaskId, Ordinal>::new();
-    entries.iter().for_each(|(&entry, &ordinal)| {
-        let mut pending = SmallVec::<[TaskId; 16]>::from_elem(entry, 1);
-        while let Some(task) = pending.pop() {
-            if ordinals.get(&task).is_some_and(|&current| current <= ordinal) {
-                continue;
-            }
-            ordinals.insert(task, ordinal);
-            pending.extend(graph.related(task, Relation::DependsOn));
-        }
-    });
+#[derive(Debug)]
+pub struct Ordinals {
+    members: Rows<usize, TaskId>,
+    waiters: Vec<Waiter>,
+}
+
+impl Ordinals {
+    pub const fn count(&self) -> usize {
+        self.members.len()
+    }
+
+    pub fn members(&self, barrier: usize) -> &[TaskId] {
+        self.members.get(barrier)
+    }
+
+    pub const fn previous(barrier: usize) -> Option<usize> {
+        barrier.checked_sub(Role::COUNT)
+    }
+
+    pub fn waiters(&self) -> &[Waiter] {
+        &self.waiters
+    }
+
+    pub fn chain(&self, barrier: usize) -> impl Iterator<Item = &TaskId> {
+        iter::successors(Some(barrier), |&barrier| Self::previous(barrier)).flat_map(|barrier| self.members(barrier))
+    }
+}
+
+pub fn barriers(graph: &Graph, tasks: &IndexSet<TaskId>) -> Ordinals {
+    let ordinals = ordinals(graph, tasks);
+    let classified = || {
+        tasks
+            .iter()
+            .filter_map(|&task| Some((task, graph.role(task)?, ordinals[task]?)))
+    };
+    let groups = classified().map(|(_, _, ordinal)| ordinal).max().unwrap_or_default();
+    let index = |role: Role, ordinal: Ordinal| ordinal * Role::COUNT + role.into_usize();
+    let members = Rows::grouped(
+        groups * Role::COUNT,
+        classified()
+            .filter(|&(_, _, ordinal)| ordinal < groups)
+            .map(|(task, role, ordinal)| (index(role, ordinal), task)),
+    );
+    let waiters = classified()
+        .filter_map(|(task, role, ordinal)| {
+            Some(Waiter {
+                task,
+                barrier: index(opposite(role), ordinal.checked_sub(1)?),
+            })
+        })
+        .collect();
+    Ordinals { members, waiters }
+}
+
+fn ordinals(graph: &Graph, tasks: &IndexSet<TaskId>) -> TiVec<TaskId, Option<Ordinal>> {
+    let mut ordinals = (0..graph.task_count())
+        .map(|task| graph.ordinal(task.into()))
+        .collect::<TiVec<TaskId, _>>();
     tasks.iter().for_each(|&task| {
         let highest = graph
             .hard_successors(task)
-            .filter_map(|successor| ordinals.get(&successor).copied())
+            .filter_map(|successor| ordinals[successor])
             .max();
-        if let Some(highest) = highest.filter(|&highest| ordinals.get(&task).is_none_or(|&current| current < highest)) {
-            ordinals.insert(task, highest);
+        if highest > ordinals[task] {
+            ordinals[task] = highest;
         }
     });
     ordinals

@@ -10,6 +10,7 @@ license.workspace = true
 raddle-model.workspace = true
 raddle-plan.workspace = true
 raddle-help.workspace = true
+raddle-text.workspace = true
 blake3.workspace = true
 crossbeam-channel.workspace = true
 derive_more.workspace = true
@@ -17,13 +18,18 @@ fixedbitset.workspace = true
 glob.workspace = true
 miette.workspace = true
 postcard.workspace = true
+rustc-hash.workspace = true
 serde.workspace = true
 smallvec.workspace = true
 thiserror.workspace = true
 typed-index-collections.workspace = true
 walkdir.workspace = true
+wait-timeout.workspace = true
+parking_lot.workspace = true
+command-group.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 raddle-testing.workspace = true
 insta.workspace = true
 

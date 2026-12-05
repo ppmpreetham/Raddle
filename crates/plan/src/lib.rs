@@ -7,7 +7,9 @@ mod invocation;
 mod matcher;
 mod order;
 mod ordinal;
+mod request;
 mod selection;
+mod waits;
 
 use std::iter;
 
@@ -15,10 +17,12 @@ use itertools::Either;
 use raddle_model::{Build, Builtin, ProjectId};
 
 pub use error::{PlanError, Purpose};
-pub use execution::{ExecutionPlan, NodeId, Wait};
+pub use execution::{ExecutionPlan, Progress};
 use graph::Graph;
 pub use invocation::{Invocation, TaskHelp};
+use request::{Requested, Selection};
 use selection::{Selector, select_all};
+pub use waits::{NodeId, Wait};
 
 pub fn plan<'a>(
     build: &'a Build,
@@ -34,7 +38,7 @@ pub fn plan<'a>(
         (true, true) => Either::Right(Either::Right(iter::once(Builtin::Help.name()))),
     };
     let excluded = select_all(&selector, excluded.iter().map(AsRef::as_ref), Purpose::Exclude)?;
-    let requested = invocation::select_requested(&selector, build.tasks(), tokens)?;
-    let graph = Graph::discover(build, requested.0.keys().copied(), &excluded);
+    let Selection { entries, requested } = Requested::select(&selector, build.tasks(), tokens)?;
+    let graph = Graph::discover(build, entries, &excluded);
     order::order(&graph, requested)
 }

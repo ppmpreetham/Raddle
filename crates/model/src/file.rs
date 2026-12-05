@@ -1,4 +1,4 @@
-use std::{borrow::Cow, collections::BTreeMap};
+use std::{borrow::Cow, collections::BTreeMap, time::Duration};
 
 use enum_map::EnumMap;
 use serde::Deserialize;
@@ -48,10 +48,14 @@ pub struct TaskFile {
     #[serde(default)]
     inputs: Vec<FilePattern>,
     #[serde(default)]
+    sources: Vec<FilePattern>,
+    #[serde(default)]
     outputs: Vec<FilePattern>,
     #[serde(default)]
     destroys: Vec<FilePattern>,
     enabled: Option<bool>,
+    #[serde(default, with = "humantime_serde")]
+    timeout: Option<Duration>,
     #[serde(default)]
     depends_on: Vec<Reference>,
     #[serde(default)]
@@ -68,9 +72,11 @@ pub fn split(task: TaskFile) -> (TaskSpec, EnumMap<Relation, Vec<Reference>>) {
         group,
         command,
         inputs,
+        sources,
         outputs,
         destroys,
         enabled,
+        timeout,
         depends_on,
         must_run_after,
         should_run_after,
@@ -81,9 +87,11 @@ pub fn split(task: TaskFile) -> (TaskSpec, EnumMap<Relation, Vec<Reference>>) {
         group: group.map(Cow::Owned),
         action: command.map(Action::Command),
         inputs,
+        sources,
         outputs,
         destroys,
         enabled: enabled.unwrap_or(true),
+        timeout,
     };
     (
         spec,

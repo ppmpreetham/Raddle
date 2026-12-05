@@ -1,6 +1,6 @@
 use std::{borrow::Cow, env, num::NonZeroUsize, path::PathBuf, process::ExitCode, thread, time::Instant};
 
-use clap::{Args as Group, CommandFactory, Parser};
+use clap::{Args as Group, CommandFactory, Parser, error::ErrorKind};
 use miette::{IntoDiagnostic, Result};
 use raddle_exec::{Options, Summary};
 use raddle_model::{Build, Builtin, LoadErrorKind, ProjectId};
@@ -64,7 +64,8 @@ impl Args {
         let (globals, tasks) = split(
             &command,
             env::args_os().map(|argument| argument.to_string_lossy().into_owned()),
-        );
+        )
+        .unwrap_or_else(|error| command.error(ErrorKind::UnknownArgument, error).exit());
         Self::parse_from(globals.into_iter().chain([TASKS_MARKER.to_owned()]).chain(tasks))
     }
 

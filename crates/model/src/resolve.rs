@@ -1,18 +1,19 @@
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, HashMap, btree_map::Entry},
+    collections::{BTreeMap, btree_map::Entry},
     mem,
 };
 
 use enum_map::EnumMap;
 use itertools::Itertools;
 use miette::SourceSpan;
+use rustc_hash::FxHashMap;
 use strum::IntoEnumIterator;
 use typed_index_collections::TiVec;
 
 use super::{
-    Builtin, Path, ProjectId, Projects, Relation, TaskId, TaskSpec, Tasks,
-    error::ReferenceError,
+    Builtin, LoadError, LoadErrorKind, Path, ProjectId, Projects, Relation, TaskId, TaskSpec, Tasks,
+    error::{ReferenceError, Source},
     file::{self, Reference, TaskFile},
     name::{Name, Task},
 };
@@ -21,22 +22,27 @@ type Column<T> = TiVec<TaskId, T>;
 
 type Declared = (ProjectId, Path, TaskSpec, EnumMap<Relation, Vec<Reference>>);
 
-#[derive(Debug)]
-pub enum Unresolved {
-    Duplicate(&'static str),
-    Reference {
-        project: ProjectId,
-        reason: ReferenceError,
-        span: SourceSpan,
-    },
+pub struct Document {
+    pub source: Source,
+    pub tasks: BTreeMap<Name<Task>, TaskFile>,
 }
 
-pub fn tasks(
-    projects: &Projects,
-    files: impl Iterator<Item = (ProjectId, BTreeMap<Name<Task>, TaskFile>)>,
-) -> Result<Tasks, Unresolved> {
-    let (project, path, spec, references): (Column<_>, Column<_>, Column<_>, Column<_>) = files
-        .map(|(project, tasks)| declare(projects, project, tasks))
+struct Unresolved {
+    reason: ReferenceError,
+    span: SourceSpan,
+}
+
+pub fn tasks(projects: &Projects, documents: TiVec<ProjectId, Option<Document>>) -> Result<Tasks, LoadError> {
+    let mut sources = Vec::with_capacity(documents.len());
+    let (project, path, spec, references): (Column<_>, Column<_>, Column<_>, Column<_>) = documents
+        .into_iter_enumerated()
+        .map(|(id, document)| {
+            let tasks = document.map_or_default(|Document { source, tasks }| {
+                sources.push((id, source));
+                tasks
+            });
+            declare(projects, id, tasks)
+        })
         .flatten_ok()
         .process_results(|declared| declared.multiunzip())?;
     let resolver = Resolver {
@@ -48,17 +54,25 @@ pub fn tasks(
             .zip(project.keys())
             .collect(),
     };
-    let mut resolved = references
-        .iter()
-        .zip(&project)
-        .map(|(references, &project)| {
-            EnumMap::try_from_fn(|relation| resolver.resolve_all(project, &references[relation]))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut resolved: Column<EnumMap<Relation, Vec<TaskId>>> = project.iter().map(|_| EnumMap::default()).collect();
+    sources.into_iter().try_for_each(|(id, src)| {
+        let (start, end) = (
+            project.partition_point(|&owner| owner < id),
+            project.partition_point(|&owner| owner <= id),
+        );
+        resolved[start..end]
+            .iter_mut()
+            .zip(&references[start..end])
+            .try_for_each(|(resolved, references)| {
+                *resolved = EnumMap::try_from_fn(|relation| resolver.resolve_all(id, &references[relation]))?;
+                Ok(())
+            })
+            .map_err(|Unresolved { reason, span }| LoadError::from(LoadErrorKind::Reference { reason, src, span }))
+    })?;
     let relations = EnumMap::from_fn(|relation| {
         resolved
             .iter_mut()
-            .map(|related: &mut EnumMap<Relation, Vec<TaskId>>| mem::take(&mut related[relation]))
+            .map(|related| mem::take(&mut related[relation]))
             .collect()
     });
     Ok(Tasks::new(path, project, spec, relations))
@@ -68,7 +82,7 @@ fn declare(
     projects: &Projects,
     project: ProjectId,
     tasks: BTreeMap<Name<Task>, TaskFile>,
-) -> Result<Vec<Declared>, Unresolved> {
+) -> Result<Vec<Declared>, LoadError> {
     let mut declared = tasks
         .into_iter()
         .map(|(name, task)| (Cow::Owned(name.into_string()), file::split(task)))
@@ -76,7 +90,7 @@ fn declare(
     let display = projects.display(project).to_string();
     let has_children = !projects.children(project).is_empty();
     Builtin::iter().try_for_each(|builtin| match declared.entry(Cow::Borrowed(builtin.name())) {
-        Entry::Occupied(_) => Err(Unresolved::Duplicate(builtin.name())),
+        Entry::Occupied(_) => Err(LoadError::from(LoadErrorKind::DuplicateTask(builtin.name()))),
         Entry::Vacant(slot) => {
             slot.insert((
                 TaskSpec::builtin_spec(builtin, &display, has_children),
@@ -93,7 +107,7 @@ fn declare(
 
 struct Resolver<'a> {
     projects: &'a Projects,
-    index: HashMap<(ProjectId, &'a str), TaskId>,
+    index: FxHashMap<(ProjectId, &'a str), TaskId>,
 }
 
 impl Resolver<'_> {
@@ -101,12 +115,10 @@ impl Resolver<'_> {
         let mut ids = references
             .iter()
             .map(|reference| {
-                self.resolve(project, reference.get_ref())
-                    .map_err(|reason| Unresolved::Reference {
-                        project,
-                        reason,
-                        span: reference.span().into(),
-                    })
+                self.resolve(project, reference.get_ref()).map_err(|reason| Unresolved {
+                    reason,
+                    span: reference.span().into(),
+                })
             })
             .collect::<Result<Vec<_>, _>>()?;
         ids.sort_unstable();

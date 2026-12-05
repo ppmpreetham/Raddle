@@ -119,10 +119,12 @@ pub fn compare_paths(left: &str, right: &str) -> Ordering {
 
 #[must_use]
 pub fn compare_names(left: &str, right: &str) -> Ordering {
-    left.chars()
-        .map(fold_case)
-        .cmp(right.chars().map(fold_case))
-        .then_with(|| left.cmp(right))
+    compare_ignoring_case(left, right).then_with(|| left.cmp(right))
+}
+
+#[must_use]
+pub fn compare_ignoring_case(left: &str, right: &str) -> Ordering {
+    left.chars().map(fold_case).cmp(right.chars().map(fold_case))
 }
 
 fn segments(text: &str) -> impl DoubleEndedIterator<Item = &str> {

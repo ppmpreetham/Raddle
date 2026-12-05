@@ -2,15 +2,22 @@ use std::{
     io::{self, ErrorKind, Read},
     path::Path,
     process::{Command as Process, ExitStatus, Stdio},
-    thread,
+    thread::{self, ScopedJoinHandle},
+    time::Duration,
 };
 
 use blake3::Hash;
+use command_group::CommandGroup;
 use crossbeam_channel::{Receiver, Sender};
+use parking_lot::Mutex;
 use raddle_model::{Build, Command, TaskId, TaskSpec};
 use raddle_plan::NodeId;
+use wait_timeout::ChildExt;
 
-use super::{ActionError, Outcome, TaskFailure, fingerprint, history::Record};
+use super::{
+    ActionError, Outcome, TaskFailure, fingerprint,
+    history::{Entry, Files, Record},
+};
 
 const BUFFER: usize = 8192;
 
@@ -19,18 +26,20 @@ pub struct Job<'a> {
     pub(super) node: NodeId,
     pub(super) task: TaskId,
     pub(super) command: &'a Command,
-    pub(super) previous: Option<Record>,
+    pub(super) previous: Option<&'a Record>,
     pub(super) rerun: bool,
 }
 
 #[derive(Clone, Copy)]
-pub struct Pipes<'p, 'a> {
+pub struct Shared<'p, 'a> {
     pub(super) messages: &'p Sender<Message<'a>>,
     pub(super) recycled: &'p Receiver<Vec<u8>>,
+    pub(super) files: &'p Mutex<Files>,
 }
 
 pub enum Message<'a> {
     Output(Chunk),
+    Timeout(NodeId),
     Done(Done<'a>),
 }
 
@@ -53,15 +62,16 @@ pub struct Done<'a> {
 
 pub struct Execution {
     pub(super) outcome: Outcome,
-    pub(super) record: Record,
+    pub(super) entry: Entry,
 }
 
 enum Check {
-    UpToDate(Record),
+    NoSource,
+    UpToDate,
     Stale(Hash),
 }
 
-pub fn run<'a>(build: &'a Build, job: Job, pipes: Pipes<'_, 'a>) -> Done<'a> {
+pub fn run<'a>(build: &'a Build, job: Job, shared: Shared<'_, 'a>) -> Done<'a> {
     let Job {
         node,
         task,
@@ -71,15 +81,19 @@ pub fn run<'a>(build: &'a Build, job: Job, pipes: Pipes<'_, 'a>) -> Done<'a> {
     } = job;
     let spec = build.tasks().spec(task);
     let dir = build.projects().dir(build.tasks().project(task));
-    let result = check(dir, spec, command, previous.filter(|_| !rerun))
+    let files = shared.files;
+    let result = check(dir, spec, command, previous.filter(|_| !rerun), files)
         .and_then(|check| match check {
-            Check::UpToDate(record) => Ok(Execution {
-                outcome: Outcome::UpToDate,
-                record,
+            Check::NoSource => fingerprint::clean(dir, previous).map(|cleaned| Execution {
+                outcome: if cleaned { Outcome::Executed } else { Outcome::NoSource },
+                entry: Entry::Forgotten,
             }),
-            Check::Stale(inputs) => {
-                spawn(dir, command, node, pipes).and_then(|status| record(dir, spec, command, inputs, status))
-            }
+            Check::UpToDate => Ok(Execution {
+                outcome: Outcome::UpToDate,
+                entry: Entry::Kept,
+            }),
+            Check::Stale(inputs) => spawn(dir, command, spec.timeout(), node, shared)
+                .and_then(|status| record(dir, spec, command, inputs, status, files)),
         })
         .map_err(|cause| TaskFailure {
             task: build.tasks().path(task),
@@ -98,49 +112,83 @@ pub fn panicked<'a>(build: &'a Build, job: Job) -> Done<'a> {
     }
 }
 
-fn check(dir: &Path, spec: &TaskSpec, command: &Command, previous: Option<Record>) -> Result<Check, ActionError> {
-    let inputs = fingerprint::inputs(dir, spec, command)?;
+fn check(
+    dir: &Path,
+    spec: &TaskSpec,
+    command: &Command,
+    previous: Option<&Record>,
+    files: &Mutex<Files>,
+) -> Result<Check, ActionError> {
+    if !spec.sources().is_empty() && fingerprint::is_empty(dir, spec.sources())? {
+        return Ok(Check::NoSource);
+    }
+    let inputs = fingerprint::inputs(dir, spec, command, files)?;
     Ok(match previous {
         Some(record)
             if !spec.outputs().is_empty()
                 && record.inputs == *inputs.as_bytes()
-                && record.outputs == *fingerprint::outputs(dir, spec)?.as_bytes() =>
+                && record.outputs == *fingerprint::outputs(dir, spec, files)?.hash.as_bytes() =>
         {
-            Check::UpToDate(record)
+            Check::UpToDate
         }
         _ => Check::Stale(inputs),
     })
 }
 
-fn spawn(dir: &Path, command: &Command, node: NodeId, pipes: Pipes<'_, '_>) -> Result<ExitStatus, ActionError> {
+fn spawn(
+    dir: &Path,
+    command: &Command,
+    timeout: Option<Duration>,
+    node: NodeId,
+    shared: Shared<'_, '_>,
+) -> Result<ExitStatus, ActionError> {
     let program = || command.to_string();
     let mut child = Process::from(command)
         .current_dir(dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
+        .group_spawn()
         .map_err(|source| ActionError::Start {
             program: program(),
             source,
         })?;
-    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
-    thread::scope(|scope| {
-        let stdout = stdout.map(|reader| scope.spawn(move || pump(reader, Stream::Out, node, pipes)));
-        let stderr = stderr.map(|reader| scope.spawn(move || pump(reader, Stream::Err, node, pipes)));
-        [stdout, stderr]
-            .into_iter()
-            .flatten()
-            .try_for_each(|pump| pump.join().unwrap_or_else(|_| Err(ErrorKind::BrokenPipe.into())))
+    let (stdout, stderr) = (child.inner().stdout.take(), child.inner().stderr.take());
+    let status = thread::scope(|scope| {
+        let stderr = stderr.map(|reader| scope.spawn(move || pump(reader, Stream::Err, node, shared)));
+        let status = match timeout {
+            None => stdout
+                .map_or(Ok(()), |reader| pump(reader, Stream::Out, node, shared))
+                .and_then(|()| child.wait())
+                .map(Some),
+            Some(limit) => {
+                let stdout = stdout.map(|reader| scope.spawn(move || pump(reader, Stream::Out, node, shared)));
+                let status = match child.inner().wait_timeout(limit) {
+                    Ok(None) => {
+                        shared.messages.send(Message::Timeout(node)).unwrap_or_else(drop);
+                        child.kill().and_then(|()| child.wait()).map(|_| None)
+                    }
+                    status => status,
+                };
+                status.and_then(|status| join(stdout).map(|()| status))
+            }
+        };
+        status.and_then(|status| join(stderr).map(|()| status))
     })
-    .and_then(|()| child.wait())
     .map_err(|source| ActionError::Output {
         program: program(),
         source,
+    })?;
+    status.ok_or(ActionError::Timeout)
+}
+
+fn join(pump: Option<ScopedJoinHandle<'_, io::Result<()>>>) -> io::Result<()> {
+    pump.map_or(Ok(()), |pump| {
+        pump.join().unwrap_or_else(|_| Err(ErrorKind::BrokenPipe.into()))
     })
 }
 
-fn pump(mut reader: impl Read, stream: Stream, node: NodeId, pipes: Pipes<'_, '_>) -> io::Result<()> {
+fn pump(mut reader: impl Read, stream: Stream, node: NodeId, pipes: Shared<'_, '_>) -> io::Result<()> {
     loop {
         let mut bytes = pipes.recycled.try_recv().unwrap_or_else(|_| Vec::with_capacity(BUFFER));
         bytes.resize(BUFFER, 0);
@@ -174,6 +222,7 @@ fn record(
     command: &Command,
     inputs: Hash,
     status: ExitStatus,
+    files: &Mutex<Files>,
 ) -> Result<Execution, ActionError> {
     if !status.success() {
         return Err(ActionError::Exit {
@@ -181,11 +230,13 @@ fn record(
             code: status.code().unwrap_or(-1),
         });
     }
+    let outputs = fingerprint::outputs(dir, spec, files)?;
     Ok(Execution {
         outcome: Outcome::Executed,
-        record: Record {
+        entry: Entry::Stored(Record {
             inputs: *inputs.as_bytes(),
-            outputs: *fingerprint::outputs(dir, spec)?.as_bytes(),
-        },
+            outputs: *outputs.hash.as_bytes(),
+            produced: outputs.files,
+        }),
     })
 }

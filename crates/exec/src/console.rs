@@ -1,4 +1,5 @@
 use std::{
+    fmt,
     io::{self, Write},
     mem,
 };
@@ -55,6 +56,12 @@ impl Console {
         self.flush(node);
         if let Some(report) = report {
             self.attempt(|| io::stdout().lock().write_all(report.as_bytes()));
+        }
+    }
+
+    pub fn warn(&mut self, message: fmt::Arguments<'_>) {
+        if !self.quiet {
+            self.attempt(|| writeln!(io::stdout().lock(), "{message}"));
         }
     }
 

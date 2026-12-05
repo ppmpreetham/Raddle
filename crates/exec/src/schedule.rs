@@ -1,76 +1,54 @@
 use std::{
-    cmp::Reverse,
-    collections::BinaryHeap,
     panic::{self, AssertUnwindSafe},
     thread,
 };
 
 use crossbeam_channel::Sender;
 use fixedbitset::FixedBitSet;
-use raddle_model::{Build, Command, Relation, Work};
-use raddle_plan::{ExecutionPlan, NodeId, Wait};
+use parking_lot::Mutex;
+use raddle_model::{Build, Command, Work};
+use raddle_plan::{ExecutionPlan, NodeId, Progress};
+use raddle_text::terse;
 use smallvec::SmallVec;
 use typed_index_collections::TiVec;
 
 use super::{
     Options, Outcome, Summary,
-    action::{self, Chunk, Done, Job, Message, Pipes},
+    action::{self, Chunk, Done, Job, Message, Shared},
     console::Console,
     error::Stalled,
-    history::History,
+    history::{Entry, Files, Tasks},
+    readiness::Readiness,
 };
 
 const RECYCLED: usize = 64;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum State {
-    Waiting,
-    Running,
-    Finished(Outcome),
-    Blocked,
-}
+pub type Records = TiVec<NodeId, Entry>;
 
-impl State {
-    const fn ran(self) -> bool {
-        matches!(self, Self::Finished(_))
-    }
-
-    const fn started(self) -> bool {
-        matches!(self, Self::Running | Self::Finished(_))
-    }
-
-    const fn failed(self) -> bool {
-        matches!(self, Self::Finished(Outcome::Failed) | Self::Blocked)
-    }
-
-    const fn skipped(self) -> bool {
-        matches!(self, Self::Finished(Outcome::UpToDate | Outcome::Skipped))
-    }
-
-    const fn is_settled(self) -> bool {
-        matches!(self, Self::Finished(_) | Self::Blocked)
-    }
-}
-
-pub fn run<'a, 'p>(
+pub fn run<'a>(
     build: &'a Build,
-    plan: &'p ExecutionPlan<'p>,
+    plan: &ExecutionPlan,
     options: Options,
-    history: History,
-) -> (Summary<'a>, History) {
+    history: &Tasks,
+    files: &Mutex<Files>,
+) -> (Summary<'a>, Records) {
     let (jobs, queue) = crossbeam_channel::unbounded::<Job>();
     let (messages, inbox) = crossbeam_channel::unbounded::<Message<'a>>();
     let (recycle, recycled) = crossbeam_channel::bounded::<Vec<u8>>(RECYCLED);
     let mut scheduler = Scheduler::new(build, plan, options, history, recycle);
     thread::scope(|scope| {
-        let (queue, messages, recycled) = (&queue, &messages, &recycled);
+        let shared = Shared {
+            messages: &messages,
+            recycled: &recycled,
+            files,
+        };
+        let queue = &queue;
         (0..options.workers.get()).for_each(|_| {
             scope.spawn(move || {
                 queue.iter().try_for_each(|job| {
-                    let done = panic::catch_unwind(AssertUnwindSafe(|| {
-                        action::run(build, job, Pipes { messages, recycled })
-                    }));
-                    messages
+                    let done = panic::catch_unwind(AssertUnwindSafe(|| action::run(build, job, shared)));
+                    shared
+                        .messages
                         .send(Message::Done(done.unwrap_or_else(|_| action::panicked(build, job))))
                         .map_err(drop)
                 })
@@ -81,6 +59,7 @@ pub fn run<'a, 'p>(
         {
             match message {
                 Message::Output(chunk) => scheduler.output(chunk),
+                Message::Timeout(node) => scheduler.timeout(node),
                 Message::Done(done) => scheduler.finish(done),
             }
         }
@@ -93,173 +72,107 @@ struct Scheduler<'a, 'p> {
     build: &'a Build,
     plan: &'p ExecutionPlan<'p>,
     options: Options,
-    history: History,
-    states: TiVec<NodeId, State>,
-    pending: TiVec<NodeId, usize>,
-    active: TiVec<NodeId, usize>,
-    waiters: TiVec<NodeId, Vec<(NodeId, bool)>>,
-    ready: BinaryHeap<Reverse<NodeId>>,
+    history: &'p Tasks<'p>,
+    readiness: Readiness,
+    records: Records,
     busy: FixedBitSet,
     running: usize,
     aborted: bool,
     summary: Summary<'a>,
     console: Console,
-    keys: TiVec<NodeId, Option<String>>,
 }
 
-impl<'a, 'p> Scheduler<'a, 'p> {
+impl<'a: 'p, 'p> Scheduler<'a, 'p> {
     fn new(
         build: &'a Build,
         plan: &'p ExecutionPlan<'p>,
         options: Options,
-        history: History,
+        history: &'p Tasks<'p>,
         recycle: Sender<Vec<u8>>,
     ) -> Self {
-        let nodes = || plan.nodes();
-        let is_active = |wait: &&Wait| matches!(wait, Wait::Active(_));
-        let active: TiVec<NodeId, usize> = nodes()
-            .map(|node| plan.waits(node).iter().filter(is_active).count())
-            .collect();
-        let pending: TiVec<NodeId, usize> = nodes()
-            .map(|node| plan.waits(node).len() - active[node] + usize::from(active[node] > 0))
-            .collect();
-        let mut waiters = TiVec::from(vec![Vec::new(); pending.len()]);
-        nodes().for_each(|node| {
-            plan.waits(node)
-                .iter()
-                .for_each(|wait| waiters[wait.node()].push((node, is_active(&wait))));
-        });
+        let nodes = plan.nodes().count();
         Self {
             build,
             plan,
             options,
             history,
-            states: nodes().map(|_| State::Waiting).collect(),
-            ready: nodes().filter(|&node| pending[node] == 0).map(Reverse).collect(),
-            pending,
-            active,
-            waiters,
-            busy: FixedBitSet::new(),
+            readiness: Readiness::new(plan),
+            records: plan.nodes().map(|_| Entry::Kept).collect(),
+            busy: FixedBitSet::with_capacity(build.projects().ids().len()),
             running: 0,
             aborted: false,
             summary: Summary::default(),
-            console: Console::new(options.quiet, plan.nodes().count(), recycle),
-            keys: plan.nodes().map(|_| None).collect(),
+            console: Console::new(options.quiet, nodes, recycle),
         }
     }
 
-    fn dispatch(&mut self, jobs: &Sender<Job<'a>>) -> bool {
+    fn dispatch(&mut self, jobs: &Sender<Job<'p>>) -> bool {
         let mut deferred = SmallVec::<[NodeId; 8]>::new();
         while self.running < self.options.workers.get()
-            && let Some(Reverse(node)) = self.ready.pop()
+            && let Some(node) = self.readiness.pop()
         {
             let Some(task) = self.plan.task(node) else {
-                self.settle(node, State::Finished(Outcome::Skipped));
+                self.readiness.settle(self.plan, node, Progress::Skipped);
                 continue;
             };
             if self.busy.contains(self.build.tasks().project(task).into()) {
                 deferred.push(node);
-            } else if self.is_blocked(node) {
-                self.settle(node, State::Blocked);
+            } else if self
+                .plan
+                .is_blocked(node, |other| self.readiness.progress(other), self.aborted)
+            {
+                self.readiness.settle(self.plan, node, Progress::Blocked);
             } else {
                 self.start(node, jobs);
             }
         }
-        self.ready.extend(deferred.into_iter().map(Reverse));
+        self.readiness.defer(deferred);
         self.running > 0
     }
 
-    fn is_blocked(&self, node: NodeId) -> bool {
-        let waits = self.plan.waits(node);
-        let ran = |kind: fn(&Wait) -> bool| waits.iter().any(|wait| kind(wait) && self.states[wait.node()].ran());
-        let has = |kind: fn(&Wait) -> bool| waits.iter().any(kind);
-        let finalizer = |wait: &Wait| matches!(wait, Wait::Finalizes(_));
-        let member = |wait: &Wait| matches!(wait, Wait::Group(_));
-        let activator = |wait: &Wait| matches!(wait, Wait::Active(_));
-        let started = waits
-            .iter()
-            .any(|wait| activator(wait) && self.states[wait.node()].started());
-        let dependency_failed = waits
-            .iter()
-            .any(|wait| matches!(wait, Wait::Dependency(_)) && self.states[wait.node()].failed());
-        let finalizing = ran(finalizer) || ran(member) || started;
-        dependency_failed
-            || (has(finalizer) && !ran(finalizer))
-            || (has(member) && !ran(member))
-            || (has(activator) && !started)
-            || (self.aborted && !finalizing)
-    }
-
-    fn start(&mut self, node: NodeId, jobs: &Sender<Job<'a>>) {
-        self.activate(node);
+    fn start(&mut self, node: NodeId, jobs: &Sender<Job<'p>>) {
+        self.readiness.start(self.plan, node);
         let task = self.plan.tasks()[node];
-        let spec = self.build.tasks().spec(task);
-        match spec.work() {
-            Work::Disabled | Work::Lifecycle => {
-                let outcome = self.lifecycle_outcome(node);
-                self.console.finish(node, self.build.tasks().path(task), outcome, None);
-                self.settle(node, State::Finished(outcome));
-            }
-            Work::Builtin(_) => {
-                let project = self.build.tasks().project(task);
-                let report = self
+        let tasks = self.build.tasks();
+        let work = tasks.spec(task).work();
+        let outcome = match work {
+            Work::Command(command) => return self.submit(node, command, jobs),
+            Work::Disabled => Outcome::Skipped,
+            Work::Lifecycle
+                if self
                     .plan
-                    .invocation(node)
-                    .map(|invocation| raddle_help::render(self.build, project, invocation));
-                self.console.finish(
-                    node,
-                    self.build.tasks().path(task),
-                    Outcome::Executed,
-                    report.as_deref(),
-                );
-                self.summary.count(Outcome::Executed);
-                self.settle(node, State::Finished(Outcome::Executed));
+                    .dependencies_skipped(node, |other| self.readiness.progress(other)) =>
+            {
+                Outcome::UpToDate
             }
-            Work::Command(command) => self.submit(node, command, jobs),
+            Work::Lifecycle | Work::Builtin(_) => Outcome::Executed,
+        };
+        let report = self
+            .plan
+            .invocation(node)
+            .map(|invocation| raddle_help::render(self.build, tasks.project(task), invocation));
+        if matches!(work, Work::Builtin(_)) {
+            self.summary.count(outcome);
         }
+        self.console.finish(node, tasks.path(task), outcome, report.as_deref());
+        self.readiness.settle(self.plan, node, outcome.into());
     }
 
-    fn submit(&mut self, node: NodeId, command: &'a Command, jobs: &Sender<Job<'a>>) {
+    fn submit(&mut self, node: NodeId, command: &'p Command, jobs: &Sender<Job<'p>>) {
         let task = self.plan.tasks()[node];
-        let (key, previous) = self
-            .history
-            .remove_entry(self.build.tasks().path(task).as_ref())
-            .unzip();
-        self.keys[node] = key;
+        let tasks = self.build.tasks();
         let job = Job {
             node,
             task,
             command,
-            previous,
+            previous: self.history.get(tasks.path(task).as_ref()),
             rerun: self.options.rerun || self.plan.reruns(node),
         };
         if jobs.send(job).is_ok() {
-            self.states[node] = State::Running;
             self.running += 1;
-            let project = self.build.tasks().project(task).into();
-            self.busy.grow(project + 1);
-            self.busy.insert(project);
+            self.busy.insert(tasks.project(task).into());
         } else {
-            self.settle(node, State::Blocked);
-        }
-    }
-
-    fn lifecycle_outcome(&self, node: NodeId) -> Outcome {
-        let task = self.plan.tasks()[node];
-        let tasks = self.build.tasks();
-        let (count, skipped) = self
-            .plan
-            .waits(node)
-            .iter()
-            .filter(|wait| matches!(wait, Wait::Dependency(_)))
-            .fold((0, true), |(count, skipped), wait| {
-                (count + 1, skipped && self.states[wait.node()].skipped())
-            });
-        let all_skipped = skipped && count == tasks.related(task, Relation::DependsOn).len();
-        match (tasks.spec(task).work() == Work::Disabled, all_skipped) {
-            (true, _) => Outcome::Skipped,
-            (false, true) => Outcome::UpToDate,
-            (false, false) => Outcome::Executed,
+            self.readiness.settle(self.plan, node, Progress::Blocked);
         }
     }
 
@@ -268,17 +181,25 @@ impl<'a, 'p> Scheduler<'a, 'p> {
         self.console.output(chunk, task, self.running == 1);
     }
 
+    fn timeout(&mut self, node: NodeId) {
+        let tasks = self.build.tasks();
+        let task = self.plan.tasks()[node];
+        if let Some(timeout) = tasks.spec(task).timeout() {
+            self.console.warn(format_args!(
+                "Requesting stop of task '{}' as it has exceeded its configured timeout of {}.",
+                tasks.path(task),
+                terse(timeout)
+            ));
+        }
+    }
+
     fn finish(&mut self, done: Done<'a>) {
         let task = self.plan.tasks()[done.node];
-        let path = self.build.tasks().path(task);
         self.running -= 1;
-        self.busy.set(self.build.tasks().project(task).into(), false);
+        self.busy.remove(self.build.tasks().project(task).into());
         let outcome = match done.result {
             Ok(execution) => {
-                let key = self.keys[done.node]
-                    .take()
-                    .unwrap_or_else(|| AsRef::<str>::as_ref(path).to_owned());
-                self.history.insert(key, execution.record);
+                self.records[done.node] = execution.entry;
                 self.summary.count(execution.outcome);
                 execution.outcome
             }
@@ -288,63 +209,15 @@ impl<'a, 'p> Scheduler<'a, 'p> {
                 Outcome::Failed
             }
         };
-        self.console.finish(done.node, path, outcome, None);
-        self.settle(done.node, State::Finished(outcome));
+        self.console
+            .finish(done.node, self.build.tasks().path(task), outcome, None);
+        self.readiness.settle(self.plan, done.node, outcome.into());
     }
 
-    fn into_results(mut self) -> (Summary<'a>, History) {
-        if !self.states.iter().all(|state| state.is_settled()) {
+    fn into_results(mut self) -> (Summary<'a>, Records) {
+        if self.readiness.is_stalled() {
             self.summary.fail(Stalled);
         }
-        (self.summary, self.history)
-    }
-
-    fn activate(&mut self, node: NodeId) {
-        let Self {
-            waiters,
-            active,
-            pending,
-            ready,
-            ..
-        } = self;
-        waiters[node]
-            .iter()
-            .filter(|(_, is_active)| *is_active)
-            .for_each(|&(waiter, _)| {
-                if active[waiter] > 0 {
-                    active[waiter] = 0;
-                    release(pending, ready, waiter);
-                }
-            });
-    }
-
-    fn settle(&mut self, node: NodeId, state: State) {
-        self.states[node] = state;
-        let Self {
-            waiters,
-            active,
-            pending,
-            ready,
-            ..
-        } = self;
-        waiters[node]
-            .iter()
-            .for_each(|&(waiter, is_active)| match (is_active, active[waiter]) {
-                (false, _) => release(pending, ready, waiter),
-                (true, 0) => {}
-                (true, left) => {
-                    active[waiter] = left - 1;
-                    if left == 1 {
-                        release(pending, ready, waiter);
-                    }
-                }
-            });
-    }
-}
-
-fn release(pending: &mut TiVec<NodeId, usize>, ready: &mut BinaryHeap<Reverse<NodeId>>, node: NodeId) {
-    pending[node] -= 1;
-    if pending[node] == 0 {
-        ready.push(Reverse(node));
+        (self.summary, self.records)
     }
 }

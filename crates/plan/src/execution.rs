@@ -1,133 +1,63 @@
-use std::{
-    collections::{HashMap, HashSet},
-    iter,
-};
-
-use derive_more::{From, Into};
-use fixedbitset::FixedBitSet;
 use indexmap::IndexSet;
-use raddle_model::{Relation, TaskId};
+use raddle_model::TaskId;
 use typed_index_collections::{TiSlice, TiVec};
 
 use super::{
-    Invocation,
-    finalizer::{self, MemberWait},
+    Invocation, PlanError, cycle,
     graph::Graph,
-    invocation::Requested,
-    ordinal,
+    request::Requested,
+    waits::{NodeId, Wait, Waits},
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
-pub struct NodeId(usize);
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Wait {
-    Dependency(NodeId),
-    Finalizes(NodeId),
-    Order(NodeId),
-    Group(NodeId),
-    Active(NodeId),
+pub enum Progress {
+    Waiting,
+    Running,
+    Executed,
+    Skipped,
+    Failed,
+    Blocked,
 }
 
-impl Wait {
+impl Progress {
     #[must_use]
-    pub const fn node(self) -> NodeId {
-        match self {
-            Self::Dependency(node)
-            | Self::Finalizes(node)
-            | Self::Order(node)
-            | Self::Group(node)
-            | Self::Active(node) => node,
-        }
+    pub const fn is_settled(self) -> bool {
+        matches!(self, Self::Executed | Self::Skipped | Self::Failed | Self::Blocked)
+    }
+
+    #[must_use]
+    pub const fn ran(self) -> bool {
+        matches!(self, Self::Executed | Self::Skipped | Self::Failed)
+    }
+
+    const fn started(self) -> bool {
+        matches!(self, Self::Running) || self.ran()
+    }
+
+    const fn failed(self) -> bool {
+        matches!(self, Self::Failed | Self::Blocked)
     }
 }
 
 #[derive(Debug)]
 pub struct ExecutionPlan<'a> {
     tasks: TiVec<NodeId, TaskId>,
-    waits: Vec<Wait>,
-    ends: TiVec<NodeId, usize>,
-    invocations: HashMap<TaskId, Invocation<'a>>,
-    reruns: HashSet<TaskId>,
+    waits: Waits,
+    requested: Requested<'a>,
 }
 
 impl<'a> ExecutionPlan<'a> {
-    pub(crate) fn new(graph: &Graph, tasks: IndexSet<TaskId>, requested: Requested<'a>) -> Self {
-        let (entries, mut invocations, reruns) = requested;
-        let node = |task: TaskId| tasks.get_index_of(&task).map(NodeId);
-        let groups = finalizer::waits(graph, &tasks, &entries);
-        let (barriers, waiters) = ordinal::barriers(graph, &tasks, &entries);
-        let mut adjacency: TiVec<NodeId, Vec<Wait>> = tasks
-            .iter()
-            .map(|&task| {
-                let related = |relation| graph.related(task, relation).filter_map(node);
-                let finalizes = graph.finalizes(task).iter().filter_map(|&other| node(other));
-                let member = groups.get(&task).into_iter().flatten().filter_map(|&wait| match wait {
-                    MemberWait::Complete(other) => node(other).map(Wait::Group),
-                    MemberWait::Active(other) => node(other).map(Wait::Active),
-                });
-                related(Relation::DependsOn)
-                    .map(Wait::Dependency)
-                    .chain(finalizes.map(Wait::Finalizes))
-                    .chain(related(Relation::MustRunAfter).map(Wait::Order))
-                    .chain(member)
-                    .collect()
-            })
-            .collect();
-        let barrier = |index: usize| NodeId(tasks.len() + index);
-        let barriers = barriers
-            .into_iter()
-            .map(|(members, previous)| (members.into_iter().filter_map(node).collect::<Vec<_>>(), previous))
-            .collect::<Vec<_>>();
-        adjacency.extend(barriers.iter().map(|(members, previous)| {
-            members
-                .iter()
-                .copied()
-                .chain(previous.map(barrier))
-                .map(Wait::Order)
-                .collect()
-        }));
-        let chain = |index: usize| {
-            iter::successors(Some(index), |&index| barriers[index].1)
-                .flat_map(|index| barriers[index].0.iter().copied())
-        };
-        let mut visited = FixedBitSet::with_capacity(adjacency.len());
-        waiters
-            .into_iter()
-            .filter_map(|(task, index)| Some((node(task)?, index)))
-            .for_each(|(waiter, index)| {
-                if !reaches(&adjacency, &mut visited, barrier(index), waiter) {
-                    adjacency[waiter].push(Wait::Order(barrier(index)));
-                    return;
-                }
-                chain(index).for_each(|member| {
-                    if !reaches(&adjacency, &mut visited, member, waiter) {
-                        adjacency[waiter].push(Wait::Order(member));
-                    }
-                });
-            });
-        let mut ends = TiVec::with_capacity(adjacency.len());
-        let waits = adjacency
-            .into_iter()
-            .flat_map(|node_waits| {
-                ends.push(ends.last().copied().unwrap_or(0) + node_waits.len());
-                node_waits
-            })
-            .collect();
-        tasks.iter().for_each(|&task| {
-            if let Some(builtin) = graph.builtin(task) {
-                invocations
-                    .entry(task)
-                    .or_insert_with(|| Invocation::default_for(builtin));
-            }
-        });
-        Self {
+    pub(crate) fn new(graph: &Graph, tasks: IndexSet<TaskId>, mut requested: Requested<'a>) -> Result<Self, PlanError> {
+        let waits = Waits::build(graph, &tasks);
+        if let Some(node) = waits.hard_cycle(tasks.len()) {
+            return Err(cycle::error(graph, tasks[usize::from(node)]));
+        }
+        requested.complete(graph, tasks.iter().copied());
+        Ok(Self {
             tasks: tasks.into_iter().collect(),
             waits,
-            ends,
-            invocations,
-            reruns,
-        }
+            requested,
+        })
     }
 
     #[must_use]
@@ -136,7 +66,7 @@ impl<'a> ExecutionPlan<'a> {
     }
 
     pub fn nodes(&self) -> impl Iterator<Item = NodeId> {
-        self.ends.keys()
+        self.waits.nodes()
     }
 
     #[must_use]
@@ -146,31 +76,52 @@ impl<'a> ExecutionPlan<'a> {
 
     #[must_use]
     pub fn waits(&self, node: NodeId) -> &[Wait] {
-        let start = node.0.checked_sub(1).map_or(0, |previous| self.ends[NodeId(previous)]);
-        &self.waits[start..self.ends[node]]
+        self.waits.of(node)
+    }
+
+    #[must_use]
+    pub fn waiters(&self, node: NodeId) -> &[Wait] {
+        self.waits.waiters(node)
     }
 
     #[must_use]
     pub fn reruns(&self, node: NodeId) -> bool {
-        self.task(node).is_some_and(|task| self.reruns.contains(&task))
+        self.task(node).is_some_and(|task| self.requested.reruns(task))
     }
 
     #[must_use]
     pub fn invocation(&self, node: NodeId) -> Option<&Invocation<'a>> {
-        self.task(node).and_then(|task| self.invocations.get(&task))
+        self.task(node).and_then(|task| self.requested.invocation(task))
     }
-}
 
-fn reaches(adjacency: &TiSlice<NodeId, Vec<Wait>>, visited: &mut FixedBitSet, from: NodeId, to: NodeId) -> bool {
-    visited.clear();
-    let mut pending = vec![from];
-    while let Some(node) = pending.pop() {
-        if node == to {
-            return true;
-        }
-        if !visited.put(node.into()) {
-            pending.extend(adjacency[node].iter().map(|wait| wait.node()));
-        }
+    pub fn is_blocked(&self, node: NodeId, progress: impl Fn(NodeId) -> Progress, aborted: bool) -> bool {
+        let waits = self.waits(node);
+        let any = |kind: fn(&Wait) -> bool, check: fn(Progress) -> bool| {
+            waits.iter().any(|wait| kind(wait) && check(progress(wait.node())))
+        };
+        let has = |kind: fn(&Wait) -> bool| waits.iter().any(kind);
+        let finalizer = |wait: &Wait| matches!(wait, Wait::Finalizes(_));
+        let member = |wait: &Wait| matches!(wait, Wait::Group { .. });
+        let activator = |wait: &Wait| matches!(wait, Wait::Active(_));
+        let dependency = |wait: &Wait| matches!(wait, Wait::Dependency(_));
+        let (finalized, grouped, started) = (
+            any(finalizer, Progress::ran),
+            any(member, Progress::ran),
+            any(activator, Progress::started),
+        );
+        any(dependency, Progress::failed)
+            || (has(finalizer) && !finalized)
+            || (has(member) && !grouped)
+            || (has(activator) && !started)
+            || (aborted && !(finalized || grouped || started))
     }
-    false
+
+    pub fn dependencies_skipped(&self, node: NodeId, progress: impl Fn(NodeId) -> Progress) -> bool {
+        !self.waits.is_partial(node)
+            && self
+                .waits(node)
+                .iter()
+                .filter(|wait| matches!(wait, Wait::Dependency(_)))
+                .all(|wait| progress(wait.node()) == Progress::Skipped)
+    }
 }

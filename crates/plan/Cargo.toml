@@ -7,6 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+raddle-rows.workspace = true
 raddle-model.workspace = true
 raddle-text.workspace = true
 derive_more.workspace = true
@@ -16,6 +17,7 @@ indexmap.workspace = true
 miette.workspace = true
 petgraph.workspace = true
 regex.workspace = true
+rustc-hash.workspace = true
 smallvec.workspace = true
 itertools.workspace = true
 typed-index-collections.workspace = true

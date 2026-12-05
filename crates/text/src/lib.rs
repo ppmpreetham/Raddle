@@ -1,13 +1,17 @@
 use std::{
-    collections::HashSet,
     fmt::{self, Display, Write},
     hash::Hash,
+    time::Duration,
 };
 
+use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 
 pub const SEPARATOR: &str = "------------------------------------------------------------";
 
+const SECOND: u128 = 1000;
+const MINUTE: u128 = 60 * SECOND;
+const HOUR: u128 = 60 * MINUTE;
 const LAST_CHILD: &str = r"\--- ";
 const CHILD: &str = "+--- ";
 const LAST_CHILD_INDENT: &str = "     ";
@@ -41,7 +45,7 @@ where
     I: IntoIterator<Item = T>,
 {
     let mut out = String::new();
-    let mut seen = HashSet::new();
+    let mut seen = FxHashSet::default();
     let mut prefix = String::new();
     let mut pending: Vec<(T, usize, bool)> = vec![(root, 0, true)];
     while let Some((node, depth, last)) = pending.pop() {
@@ -124,4 +128,29 @@ impl Write for Prefix<'_, '_, '_> {
             self.out.write_str(part)
         })
     }
+}
+
+#[must_use]
+pub fn terse(duration: Duration) -> impl Display {
+    let millis = duration.as_millis();
+    fmt::from_fn(move |f| {
+        let seconds = if millis >= SECOND {
+            Some(((millis % MINUTE) / SECOND, "s")).filter(|&(seconds, _)| seconds > 0)
+        } else {
+            Some((millis, "ms"))
+        };
+        let parts = [
+            (millis >= HOUR).then_some((millis / HOUR, "h")),
+            Some(((millis % HOUR) / MINUTE, "m")).filter(|&(minutes, _)| millis >= MINUTE && minutes > 0),
+            seconds,
+        ];
+        parts
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .try_for_each(|(index, (value, unit))| {
+                let gap = if index > 0 { " " } else { "" };
+                write!(f, "{gap}{value}{unit}")
+            })
+    })
 }

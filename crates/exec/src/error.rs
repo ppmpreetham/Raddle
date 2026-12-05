@@ -32,6 +32,14 @@ pub enum ActionError {
     },
     #[error("The task action panicked.")]
     Panic,
+    #[error("Timeout has been exceeded")]
+    Timeout,
+    #[error("Couldn't delete {}", .path.display())]
+    Delete {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error("Could not read '{}'.", .path.display())]
     Fingerprint {
         path: PathBuf,

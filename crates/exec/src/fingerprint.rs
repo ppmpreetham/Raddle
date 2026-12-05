@@ -1,6 +1,5 @@
 use std::{
-    collections::BTreeSet,
-    fs::File,
+    fs::{self, File},
     hash::{self, Hash as _},
     io::{self, ErrorKind},
     path::{Component, Path, PathBuf},
@@ -8,47 +7,106 @@ use std::{
 
 use blake3::{Hash, Hasher};
 use glob::Pattern;
+use parking_lot::Mutex;
 use raddle_model::{Command, FilePattern, TaskSpec};
 use walkdir::WalkDir;
 
-use super::ActionError;
+use super::{
+    ActionError,
+    history::{FileHash, Files, Record},
+};
 
-const SEPARATOR: [u8; 1] = [0];
 const STATE_DIR: &str = ".raddle";
 
-pub fn inputs(dir: &Path, spec: &TaskSpec, command: &Command) -> Result<Hash, ActionError> {
+pub fn inputs(dir: &Path, spec: &TaskSpec, command: &Command, cache: &Mutex<Files>) -> Result<Hash, ActionError> {
     let mut hasher = Hasher::new();
     command.hash(&mut Feed(&mut hasher));
     spec.outputs()
         .iter()
         .for_each(|pattern| word(&mut hasher, pattern.as_ref()));
-    hash_files(&mut hasher, dir, spec.inputs())?;
+    hash_files(&mut hasher, dir, spec.inputs(), cache)?;
+    hash_files(&mut hasher, dir, spec.sources(), cache)?;
     Ok(hasher.finalize())
 }
 
-pub fn outputs(dir: &Path, spec: &TaskSpec) -> Result<Hash, ActionError> {
-    let mut hasher = Hasher::new();
-    hash_files(&mut hasher, dir, spec.outputs())?;
-    Ok(hasher.finalize())
+pub fn is_empty(dir: &Path, patterns: &[FilePattern]) -> Result<bool, ActionError> {
+    Ok(files(dir, patterns)?.is_empty())
 }
 
-fn hash_files(hasher: &mut Hasher, dir: &Path, patterns: &[FilePattern]) -> Result<(), ActionError> {
-    files(dir, patterns)?.into_iter().try_for_each(|file| {
-        let relative = file.strip_prefix(dir).unwrap_or(&file);
-        hasher.update(relative.to_string_lossy().as_bytes()).update(&SEPARATOR);
-        match File::open(&file).and_then(|content| hasher.update_reader(content)) {
-            Ok(_) => {
-                hasher.update(&SEPARATOR);
-                Ok(())
+pub fn clean(dir: &Path, previous: Option<&Record>) -> Result<bool, ActionError> {
+    let produced = previous.into_iter().flat_map(|record| &record.produced);
+    produced
+        .filter(|path| path.starts_with(dir))
+        .try_fold(false, |cleaned, path| match fs::remove_file(path) {
+            Ok(()) => {
+                prune(dir, path);
+                Ok(true)
             }
-            Err(source) => Err(unreadable(file, source)),
-        }
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(cleaned),
+            Err(source) => Err(ActionError::Delete {
+                path: path.clone(),
+                source,
+            }),
+        })
+}
+
+fn prune(dir: &Path, path: &Path) {
+    path.ancestors()
+        .skip(1)
+        .take_while(|parent| *parent != dir && parent.starts_with(dir))
+        .all(|parent| fs::remove_dir(parent).is_ok());
+}
+
+pub struct Outputs {
+    pub hash: Hash,
+    pub files: Vec<PathBuf>,
+}
+
+pub fn outputs(dir: &Path, spec: &TaskSpec, cache: &Mutex<Files>) -> Result<Outputs, ActionError> {
+    let mut hasher = Hasher::new();
+    let files = hash_files(&mut hasher, dir, spec.outputs(), cache)?;
+    Ok(Outputs {
+        hash: hasher.finalize(),
+        files,
     })
 }
 
-fn files(dir: &Path, patterns: &[FilePattern]) -> Result<BTreeSet<PathBuf>, ActionError> {
+fn hash_files(
+    hasher: &mut Hasher,
+    dir: &Path,
+    patterns: &[FilePattern],
+    cache: &Mutex<Files>,
+) -> Result<Vec<PathBuf>, ActionError> {
+    files(dir, patterns)?
+        .into_iter()
+        .map(|file| match snapshot(&file, cache) {
+            Ok(hash) => {
+                word(hasher, &file.strip_prefix(dir).unwrap_or(&file).to_string_lossy());
+                hasher.update(&hash);
+                Ok(file)
+            }
+            Err(source) => Err(unreadable(file, source)),
+        })
+        .collect()
+}
+
+fn snapshot(file: &Path, cache: &Mutex<Files>) -> io::Result<[u8; 32]> {
+    let metadata = fs::metadata(file)?;
+    let (len, modified) = (metadata.len(), metadata.modified()?);
+    let cached = cache.lock().get(file).copied();
+    if let Some(cached) = cached.filter(|cached| cached.len == len && cached.modified == modified) {
+        return Ok(cached.hash);
+    }
+    let hash = *Hasher::new().update_reader(File::open(file)?)?.finalize().as_bytes();
+    cache
+        .lock()
+        .insert(file.to_path_buf(), FileHash { len, modified, hash });
+    Ok(hash)
+}
+
+fn files(dir: &Path, patterns: &[FilePattern]) -> Result<Vec<PathBuf>, ActionError> {
     let base = Pattern::escape(&dir.to_string_lossy());
-    patterns.iter().try_fold(BTreeSet::new(), |mut files, pattern| {
+    let mut files = patterns.iter().try_fold(Vec::new(), |mut files, pattern| {
         let literal = Pattern::escape(pattern.as_ref()) == pattern.as_ref();
         glob::glob(&format!("{base}/{}", pattern.as_ref()))
             .map_err(|error| unreadable(dir.to_path_buf(), io::Error::new(ErrorKind::InvalidInput, error)))?
@@ -57,13 +115,16 @@ fn files(dir: &Path, patterns: &[FilePattern]) -> Result<BTreeSet<PathBuf>, Acti
                 collect(dir, found, literal, &mut files)
             })?;
         Ok(files)
-    })
+    })?;
+    files.sort_unstable();
+    files.dedup();
+    Ok(files)
 }
 
-fn collect(dir: &Path, found: PathBuf, literal: bool, files: &mut BTreeSet<PathBuf>) -> Result<(), ActionError> {
+fn collect(dir: &Path, found: PathBuf, literal: bool, files: &mut Vec<PathBuf>) -> Result<(), ActionError> {
     if !(literal && found.is_dir()) {
         if found.is_file() && is_tracked(dir, &found) {
-            files.insert(found);
+            files.push(found);
         }
         return Ok(());
     }
@@ -73,7 +134,7 @@ fn collect(dir: &Path, found: PathBuf, literal: bool, files: &mut BTreeSet<PathB
             unreadable(path, error.into())
         })?;
         if entry.file_type().is_file() && is_tracked(dir, entry.path()) {
-            files.insert(entry.into_path());
+            files.push(entry.into_path());
         }
         Ok(())
     })

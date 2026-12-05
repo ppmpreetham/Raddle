@@ -1,30 +1,31 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 
 use indexmap::IndexSet;
 use itertools::Itertools;
 use raddle_model::{Relation, TaskId};
+use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 use typed_index_collections::TiVec;
 
-use super::{ExecutionPlan, PlanError, cycle, graph::Graph, invocation::Requested};
+use super::{ExecutionPlan, PlanError, cycle, graph::Graph, request::Requested};
 
 type Segment = usize;
 type Edge = (TaskId, TaskId);
 
 pub fn order<'a>(graph: &Graph<'a>, requested: Requested<'a>) -> Result<ExecutionPlan<'a>, PlanError> {
     Walk::new(graph)
-        .run(graph, requested.0.keys().copied())
-        .map(|tasks| ExecutionPlan::new(graph, tasks, requested))
+        .run(graph, graph.requested())
+        .and_then(|tasks| ExecutionPlan::new(graph, tasks, requested))
 }
 
 #[derive(Default)]
 struct Walk {
     should: TiVec<TaskId, SmallVec<[TaskId; 4]>>,
     queue: VecDeque<(TaskId, Segment)>,
-    visiting: HashSet<(TaskId, Segment)>,
+    visiting: FxHashSet<(TaskId, Segment)>,
     path: Vec<TaskId>,
     walked: Vec<Edge>,
-    snapshots: HashMap<TaskId, usize>,
+    snapshots: TiVec<TaskId, Option<usize>>,
     plan: IndexSet<TaskId>,
     segments: Segment,
 }
@@ -37,6 +38,7 @@ impl Walk {
             .for_each(|task| should[task] = graph.related(task, Relation::ShouldRunAfter).collect());
         Self {
             should,
+            snapshots: TiVec::from(vec![None; graph.task_count()]),
             ..Self::default()
         }
     }
@@ -69,7 +71,7 @@ impl Walk {
         let visiting = &self.visiting;
         self.should[task].retain(|successor| !visiting.contains(&(*successor, segment)));
         if !self.should[task].is_empty() {
-            self.snapshots.insert(task, self.plan.len());
+            self.snapshots[task] = Some(self.plan.len());
         }
         graph.related(task, Relation::FinalizedBy).for_each(|finalizer| {
             let finalizer_segment = self.next_segment();
@@ -125,7 +127,7 @@ impl Walk {
             }
             self.queue.pop_front();
         }
-        if let Some(&count) = self.snapshots.get(&from) {
+        if let Some(count) = self.snapshots[from] {
             self.plan.truncate(count);
         }
     }

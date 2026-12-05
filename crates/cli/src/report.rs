@@ -1,6 +1,6 @@
 use std::{
     error::Error,
-    fmt::{self, Display},
+    fmt,
     io::{self, Write},
     iter,
     path::Path,
@@ -11,11 +11,8 @@ use std::{
 use miette::Result;
 use raddle_exec::{BuildFailure, Summary};
 use raddle_model::{Builtin, Path as TaskPath};
-use raddle_text::prefixed;
+use raddle_text::{prefixed, terse};
 
-const SECOND: u128 = 1000;
-const MINUTE: u128 = 60 * SECOND;
-const HOUR: u128 = 60 * MINUTE;
 const DIVIDER: &str = "==============================================================================";
 const CAUSE_INDENT: &str = "  ";
 
@@ -43,7 +40,7 @@ pub fn finish(outcome: Result<Option<Summary<'_>>>, quiet: bool, elapsed: Durati
         }
     };
     let status = if succeeded { "SUCCESSFUL" } else { "FAILED" };
-    let result = fmt::from_fn(|f| write!(f, "\nBUILD {status} in {}", terse(elapsed.as_millis())));
+    let result = fmt::from_fn(|f| write!(f, "\nBUILD {status} in {}", terse(elapsed)));
     let written = match (succeeded, quiet) {
         (false, _) => writeln!(stderr, "{result}"),
         (true, false) => writeln!(io::stdout().lock(), "{result}"),
@@ -97,27 +94,4 @@ fn details(out: &mut impl Write, failure: &dyn Error) -> io::Result<()> {
     writeln!(out, "\n* What went wrong:\n{failure}")?;
     iter::successors(failure.source(), |&cause| cause.source())
         .try_for_each(|cause| writeln!(out, "> {}", prefixed(cause, CAUSE_INDENT)))
-}
-
-fn terse(millis: u128) -> impl Display {
-    fmt::from_fn(move |f| {
-        let seconds = if millis >= SECOND {
-            Some(((millis % MINUTE) / SECOND, "s")).filter(|&(seconds, _)| seconds > 0)
-        } else {
-            Some((millis, "ms"))
-        };
-        let parts = [
-            (millis >= HOUR).then_some((millis / HOUR, "h")),
-            Some(((millis % HOUR) / MINUTE, "m")).filter(|&(minutes, _)| millis >= MINUTE && minutes > 0),
-            seconds,
-        ];
-        parts
-            .into_iter()
-            .flatten()
-            .enumerate()
-            .try_for_each(|(index, (value, unit))| {
-                let gap = if index > 0 { " " } else { "" };
-                write!(f, "{gap}{value}{unit}")
-            })
-    })
 }

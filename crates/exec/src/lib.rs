@@ -4,15 +4,18 @@ mod error;
 mod fingerprint;
 mod history;
 mod outcome;
+mod readiness;
 mod schedule;
 
-use std::num::NonZeroUsize;
+use std::{borrow::Cow, num::NonZeroUsize, path::Path};
 
+use parking_lot::Mutex;
 use raddle_model::{Build, Projects};
 use raddle_plan::ExecutionPlan;
 
 use console::Console;
 pub use error::{ActionError, BuildFailure, HistoryError, Stalled, TaskFailure};
+use history::{Entry, Files, History};
 pub use outcome::{Outcome, Summary};
 
 #[derive(Debug, Clone, Copy)]
@@ -25,13 +28,28 @@ pub struct Options {
 
 pub fn execute<'a>(build: &'a Build, plan: &ExecutionPlan<'_>, options: Options) -> Result<Summary<'a>, HistoryError> {
     let root = build.projects().dir(Projects::ROOT);
-    let (history, reset) = history::load(root)?;
-    let (summary, mut history) = schedule::run(build, plan, options, history);
-    let history = build
+    let (History { mut tasks, files }, reset) = history::load(root)?;
+    let files = Mutex::new(files);
+    let (summary, records) = schedule::run(build, plan, options, &tasks, &files);
+    let path = |task| AsRef::<str>::as_ref(build.tasks().path(task));
+    let mut saved = build
         .tasks()
         .ids()
-        .filter_map(|task| history.remove_entry(build.tasks().path(task).as_ref()))
-        .collect();
+        .filter_map(|task| tasks.remove_entry(path(task)))
+        .collect::<history::Tasks>();
+    plan.tasks().iter().zip(records).for_each(|(&task, entry)| match entry {
+        Entry::Kept => {}
+        Entry::Forgotten => {
+            saved.remove(path(task));
+        }
+        Entry::Stored(record) => {
+            saved.insert(Cow::Borrowed(path(task)), record);
+        }
+    });
+    let history = History {
+        tasks: saved,
+        files: retained(files.into_inner(), root),
+    };
     history::save(root, &history)?;
     Ok(summary.with_history_reset(reset))
 }
@@ -41,4 +59,9 @@ pub fn dry_run(build: &Build, plan: &ExecutionPlan<'_>, quiet: bool) {
     plan.tasks()
         .iter()
         .for_each(|&task| console.skipped(build.tasks().path(task)));
+}
+
+fn retained(mut files: Files, root: &Path) -> Files {
+    files.retain(|path, _| path.starts_with(root) && path.is_file());
+    files
 }

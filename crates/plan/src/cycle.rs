@@ -1,4 +1,6 @@
-use std::{collections::HashSet, fmt::Write};
+use std::fmt::Write;
+
+use fixedbitset::FixedBitSet;
 
 use petgraph::{algo::tarjan_scc, graphmap::DiGraphMap};
 use raddle_model::TaskId;
@@ -31,9 +33,9 @@ pub fn error(graph: &Graph, start: TaskId) -> PlanError {
 fn reachable(graph: &Graph, start: TaskId) -> DiGraphMap<TaskId, ()> {
     let mut reachable = DiGraphMap::new();
     let mut pending = vec![start];
-    let mut seen = HashSet::new();
+    let mut seen = FixedBitSet::with_capacity(graph.task_count());
     while let Some(task) = pending.pop() {
-        if !seen.insert(task) {
+        if seen.put(task.into()) {
             continue;
         }
         reachable.add_node(task);

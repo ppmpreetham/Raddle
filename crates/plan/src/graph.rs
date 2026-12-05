@@ -1,39 +1,80 @@
 use fixedbitset::FixedBitSet;
-use indexmap::IndexSet;
+use indexmap::IndexMap;
 use raddle_model::{Build, Builtin, Path, Relation, Role, TaskId, TaskSpec, Work};
+use raddle_rows::Rows;
+use smallvec::SmallVec;
 use typed_index_collections::TiVec;
+
+pub type Ordinal = usize;
+pub type Entries = IndexMap<TaskId, Ordinal>;
 
 pub struct Graph<'a> {
     build: &'a Build,
+    entries: Entries,
     included: FixedBitSet,
-    finalizes: TiVec<TaskId, Vec<TaskId>>,
+    finalizes: Rows<TaskId, TaskId>,
+    ordinals: TiVec<TaskId, Option<Ordinal>>,
 }
 
 impl<'a> Graph<'a> {
-    pub fn discover(build: &'a Build, entries: impl Iterator<Item = TaskId>, excluded: &IndexSet<TaskId>) -> Self {
+    pub fn discover(build: &'a Build, entries: Entries, excluded: &FixedBitSet) -> Self {
         let tasks = build.tasks();
-        let mut included = FixedBitSet::with_capacity(tasks.ids().count());
-        let mut pending = entries.collect::<Vec<_>>();
+        let mut included = FixedBitSet::with_capacity(tasks.ids().len());
+        let mut pending = entries.keys().copied().collect::<Vec<_>>();
         while let Some(task) = pending.pop() {
-            if excluded.contains(&task) || included.put(task.into()) {
+            if excluded.contains(task.into()) || included.put(task.into()) {
                 continue;
             }
             pending.extend(tasks.related(task, Relation::DependsOn));
             pending.extend(tasks.related(task, Relation::FinalizedBy));
         }
-        let mut finalizes = TiVec::from(vec![Vec::new(); tasks.ids().count()]);
-        included.ones().map(TaskId::from).for_each(|task| {
-            tasks
-                .related(task, Relation::FinalizedBy)
-                .iter()
-                .filter(|&&finalizer| included.contains(finalizer.into()))
-                .for_each(|&finalizer| finalizes[finalizer].push(task));
-        });
-        Self {
+        let finalizes = Rows::grouped(
+            tasks.ids().len(),
+            included.ones().map(TaskId::from).flat_map(|task| {
+                tasks
+                    .related(task, Relation::FinalizedBy)
+                    .iter()
+                    .filter(|&&finalizer| included.contains(finalizer.into()))
+                    .map(move |&finalizer| (finalizer, task))
+            }),
+        );
+        let mut graph = Self {
             build,
+            entries,
             included,
             finalizes,
+            ordinals: TiVec::from(vec![None; tasks.ids().len()]),
+        };
+        graph.inherit_ordinals();
+        graph
+    }
+
+    fn inherit_ordinals(&mut self) {
+        let mut pending = self
+            .entries
+            .iter()
+            .filter(|&(&task, _)| self.includes(task))
+            .map(|(&task, &ordinal)| (task, ordinal))
+            .collect::<SmallVec<[_; 16]>>();
+        while let Some((task, ordinal)) = pending.pop() {
+            if self.ordinals[task].is_some_and(|current| current <= ordinal) {
+                continue;
+            }
+            self.ordinals[task] = Some(ordinal);
+            pending.extend(self.hard_successors(task).map(|successor| (successor, ordinal)));
         }
+    }
+
+    pub fn requested(&self) -> impl Iterator<Item = TaskId> {
+        self.entries.keys().copied()
+    }
+
+    pub fn ordinal(&self, task: TaskId) -> Option<Ordinal> {
+        self.ordinals[task]
+    }
+
+    pub fn is_reachable(&self, task: TaskId) -> bool {
+        self.ordinals[task].is_some()
     }
 
     pub fn tasks(&self) -> impl Iterator<Item = TaskId> {
@@ -41,11 +82,15 @@ impl<'a> Graph<'a> {
     }
 
     pub fn task_count(&self) -> usize {
-        self.build.tasks().ids().count()
+        self.build.tasks().ids().len()
     }
 
     pub fn includes(&self, task: TaskId) -> bool {
         self.included.contains(task.into())
+    }
+
+    pub fn declared_dependencies(&self, task: TaskId) -> usize {
+        self.build.tasks().related(task, Relation::DependsOn).len()
     }
 
     pub fn role(&self, task: TaskId) -> Option<Role> {
@@ -70,11 +115,12 @@ impl<'a> Graph<'a> {
     }
 
     pub fn finalizes(&self, task: TaskId) -> &[TaskId] {
-        &self.finalizes[task]
+        self.finalizes.get(task)
     }
 
     pub fn hard_successors(&self, task: TaskId) -> impl Iterator<Item = TaskId> + use<'_, 'a> {
-        self.finalizes[task]
+        self.finalizes
+            .get(task)
             .iter()
             .copied()
             .chain(self.related(task, Relation::MustRunAfter))

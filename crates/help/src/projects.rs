@@ -5,6 +5,7 @@ use std::{
 
 use raddle_model::{Build, Builtin, Path, ProjectId, Projects, SEPARATOR};
 use raddle_text::{capitalized, heading, tree};
+use smallvec::SmallVec;
 
 use super::COMMAND;
 
@@ -26,7 +27,7 @@ pub fn report(out: &mut impl Write, build: &Build, project: ProjectId) -> fmt::R
         out.write_str("No sub-projects\n")?;
     }
     let mut located = Vec::new();
-    let mut pending = children.to_vec();
+    let mut pending = SmallVec::<[ProjectId; 16]>::from_slice(children);
     while let Some(id) = pending.pop() {
         located.push(id);
         pending.extend_from_slice(projects.children(id));

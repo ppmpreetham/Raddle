@@ -8,6 +8,7 @@ use strum::{EnumIter, IntoEnumIterator};
 use thiserror::Error;
 
 const PREFIX: &str = "--";
+const SHORT: char = '-';
 const VALUE: char = '=';
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, EnumIter)]
@@ -50,7 +51,7 @@ pub type Argument<'t> = (TaskOption, Option<&'t str>);
 
 #[derive(Debug, Error, Diagnostic)]
 pub enum OptionError {
-    #[error("Unknown command-line option '--{0}'.")]
+    #[error("Unknown command-line option '{0}'.")]
     #[diagnostic(code(raddle::unknown_option))]
     Unknown(String),
     #[error("No argument was provided for command-line option '--{name}' with description: '{description}'")]
@@ -70,9 +71,21 @@ pub enum OptionError {
     Multiple(&'static str),
 }
 
+impl OptionError {
+    #[must_use]
+    pub fn unknown(token: &str) -> Self {
+        let display = if token.starts_with(PREFIX) {
+            token.split_once(VALUE).map_or(token, |(name, _)| name)
+        } else {
+            token.char_indices().nth(2).map_or(token, |(end, _)| &token[..end])
+        };
+        Self::Unknown(display.to_owned())
+    }
+}
+
 #[must_use]
 pub fn is_option(token: &str) -> bool {
-    token.starts_with(PREFIX)
+    token.strip_prefix(SHORT).is_some_and(|rest| !rest.is_empty())
 }
 
 pub fn parse<'t>(
@@ -99,13 +112,15 @@ fn argument<'t>(
     tokens: &mut Peekable<impl Iterator<Item = &'t str>>,
     accepted: impl Fn(TaskOption) -> bool,
 ) -> Result<Argument<'t>, OptionError> {
-    let token = token.trim_start_matches(PREFIX);
-    let (name, inline) = token
-        .split_once(VALUE)
-        .map_or((token, None), |(name, value)| (name, Some(value)));
+    let (name, inline) = match token.strip_prefix(PREFIX) {
+        Some(long) => long
+            .split_once(VALUE)
+            .map_or((long, None), |(name, value)| (name, Some(value))),
+        None => (token.strip_prefix(SHORT).unwrap_or(token), None),
+    };
     let option = TaskOption::iter()
         .find(|option| option.name() == name && accepted(*option))
-        .ok_or_else(|| OptionError::Unknown(name.to_owned()))?;
+        .ok_or_else(|| OptionError::unknown(token))?;
     let value = match (option.takes_value(), inline) {
         (false, Some(_)) => return Err(OptionError::Unexpected(option.name())),
         (false, None) => return Ok((option, None)),

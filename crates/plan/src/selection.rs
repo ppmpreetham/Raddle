@@ -1,4 +1,4 @@
-use indexmap::IndexSet;
+use fixedbitset::FixedBitSet;
 use itertools::Itertools;
 use raddle_model::{Build, Path, ProjectId, Projects, SEPARATOR, TaskId};
 
@@ -80,10 +80,14 @@ impl<'a> Selector<'a> {
         let named = |name: &str| {
             let owner = scope.project();
             let implied = in_scope()
-                .find(|&task| tasks.name(task) == name && tasks.project(task) == owner)
+                .find(|&task| tasks.path(task).name() == Some(name) && tasks.project(task) == owner)
                 .filter(|&task| implies_subprojects(tasks.spec(task)));
             implied.map_or_else(
-                || in_scope().filter(|&task| tasks.name(task) == name).collect(),
+                || {
+                    in_scope()
+                        .filter(|&task| tasks.path(task).name() == Some(name))
+                        .collect()
+                },
                 |task| vec![task],
             )
         };
@@ -92,7 +96,11 @@ impl<'a> Selector<'a> {
             return Ok(exact);
         }
         matcher(name)?
-            .find(in_scope().map(|task| (tasks.name(task), tasks.name(task))))
+            .find(
+                in_scope()
+                    .filter_map(|task| tasks.path(task).name())
+                    .map(|task| (task, task)),
+            )
             .map(named)
             .map_err(|mismatch| self.task_mismatch(&mismatch, scope, name, request))
     }
@@ -175,9 +183,15 @@ pub fn select_all<'r>(
     selector: &Selector,
     requests: impl IntoIterator<Item = &'r str>,
     purpose: Purpose,
-) -> Result<IndexSet<TaskId>, PlanError> {
-    requests.into_iter().try_fold(IndexSet::new(), |mut selected, text| {
-        selected.extend(selector.select(Request::new(text, purpose))?);
+) -> Result<FixedBitSet, PlanError> {
+    requests.into_iter().try_fold(FixedBitSet::new(), |mut selected, text| {
+        selector
+            .select(Request::new(text, purpose))?
+            .into_iter()
+            .for_each(|task| {
+                selected.grow(usize::from(task) + 1);
+                selected.insert(task.into());
+            });
         Ok(selected)
     })
 }

@@ -4,7 +4,7 @@ use std::{
     fmt::{self, Write},
 };
 
-use raddle_model::{Build, ProjectId, SEPARATOR, compare_names, compare_paths};
+use raddle_model::{Build, ProjectId, SEPARATOR, compare_ignoring_case, compare_names, compare_paths};
 use raddle_text::{capitalized, heading, subheading};
 
 use super::COMMAND;
@@ -12,7 +12,7 @@ use super::COMMAND;
 const OTHER_GROUP: &str = "other";
 const UNGROUPED: &str = "";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 struct GroupKey<'a>(&'a str);
 
 impl GroupKey<'_> {
@@ -27,14 +27,19 @@ impl GroupKey<'_> {
 
 impl Ord for GroupKey<'_> {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.rank().cmp(&other.rank()).then_with(|| {
-            self.0
-                .chars()
-                .flat_map(char::to_lowercase)
-                .cmp(other.0.chars().flat_map(char::to_lowercase))
-        })
+        self.rank()
+            .cmp(&other.rank())
+            .then_with(|| compare_ignoring_case(self.0, other.0))
     }
 }
+
+impl PartialEq for GroupKey<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for GroupKey<'_> {}
 
 impl PartialOrd for GroupKey<'_> {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
@@ -124,7 +129,7 @@ fn groups(build: &Build, project: ProjectId, all: bool) -> Groups<'_> {
                 .flatten()
                 .map(|(parent, _)| parent);
             let listed = Listed {
-                name: tasks.name(task),
+                name: tasks.path(task).name().unwrap_or_default(),
                 parent,
             };
             groups
@@ -138,7 +143,7 @@ fn groups(build: &Build, project: ProjectId, all: bool) -> Groups<'_> {
         let target = groups
             .keys()
             .copied()
-            .find(|group| group.0.eq_ignore_ascii_case(OTHER_GROUP))
+            .find(|group| compare_ignoring_case(group.0, OTHER_GROUP).is_eq())
             .unwrap_or(GroupKey(fallback));
         let merged = groups.entry(target).or_default();
         ungrouped.into_iter().for_each(|(listed, description)| {
