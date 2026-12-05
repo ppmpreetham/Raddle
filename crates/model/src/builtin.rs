@@ -4,8 +4,6 @@ use strum::EnumIter;
 
 use super::option::TaskOption;
 
-pub const HELP_GROUP: &str = "help";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, EnumIter)]
 pub enum Builtin {
     Help,

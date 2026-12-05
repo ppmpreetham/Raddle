@@ -1,12 +1,9 @@
 use std::iter;
 
 use clap::{Arg, Command};
-use raddle_model::{OptionError, is_option};
+use raddle_model::{OptionError, Token};
 
-const END: &str = "--";
-const LONG: &str = "--";
-const SHORT: char = '-';
-const VALUE: char = '=';
+use super::config::END_OF_OPTIONS;
 
 pub type Split = (Vec<String>, Vec<String>);
 
@@ -15,39 +12,40 @@ pub fn split(command: &Command, arguments: impl IntoIterator<Item = String>) -> 
     let mut globals = arguments.next().into_iter().collect::<Vec<_>>();
     let mut tasks = Vec::new();
     while let Some(argument) = arguments.next() {
-        if argument == END {
+        if argument == END_OF_OPTIONS {
             tasks.extend(arguments);
             break;
         }
-        if !is_option(&argument) {
+        let Some(token) = Token::parse(&argument) else {
             tasks.push(argument);
             continue;
-        }
-        match takes_value(command, &argument) {
+        };
+        match takes_value(command, token) {
             Some(false) => globals.push(argument),
             Some(true) => globals.extend(iter::once(argument).chain(arguments.next())),
-            None if tasks.is_empty() => return Err(OptionError::unknown(&argument)),
+            None if tasks.is_empty() => return Err(OptionError::unknown(token)),
             None => tasks.push(argument),
         }
     }
     Ok((globals, tasks))
 }
 
-fn takes_value(command: &Command, argument: &str) -> Option<bool> {
+fn takes_value(command: &Command, token: Token) -> Option<bool> {
     let option = |known: &dyn Fn(&Arg) -> bool| {
         command
             .get_arguments()
             .find(|candidate| known(candidate))
             .map(|found| found.get_action().takes_values())
     };
-    if let Some(long) = argument.strip_prefix(LONG) {
-        let (name, inline) = long.split_once(VALUE).map_or((long, false), |(name, _)| (name, true));
-        return option(&|candidate| candidate.get_long() == Some(name)).map(|takes| takes && !inline);
+    match token {
+        Token::Long { name, value } => {
+            option(&|candidate| candidate.get_long() == Some(name)).map(|takes| takes && value.is_none())
+        }
+        Token::Short(text) => {
+            let flag = text.chars().next()?;
+            option(&|candidate| candidate.get_short() == Some(flag)).map(|takes| takes && text.len() == flag.len_utf8())
+        }
     }
-    let mut short = argument.strip_prefix(SHORT)?.chars();
-    let flag = short.next()?;
-    let attached = short.next().is_some();
-    option(&|candidate| candidate.get_short() == Some(flag)).map(|takes| takes && !attached)
 }
 
 #[cfg(test)]

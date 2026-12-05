@@ -1,4 +1,5 @@
 mod args;
+mod config;
 mod report;
 mod split;
 

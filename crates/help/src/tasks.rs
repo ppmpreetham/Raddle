@@ -7,10 +7,7 @@ use std::{
 use raddle_model::{Build, ProjectId, SEPARATOR, compare_ignoring_case, compare_names, compare_paths};
 use raddle_text::{capitalized, heading, subheading};
 
-use super::COMMAND;
-
-const OTHER_GROUP: &str = "other";
-const UNGROUPED: &str = "";
+use super::config::{COMMAND, OTHER_GROUP, UNGROUPED};
 
 #[derive(Debug, Clone, Copy)]
 struct GroupKey<'a>(&'a str);

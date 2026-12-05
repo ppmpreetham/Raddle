@@ -15,11 +15,11 @@ use raddle_plan::NodeId;
 use wait_timeout::ChildExt;
 
 use super::{
-    ActionError, Outcome, TaskFailure, fingerprint,
+    ActionError, Outcome, TaskFailure,
+    config::BUFFER,
+    fingerprint,
     history::{Entry, Files, Record},
 };
-
-const BUFFER: usize = 8192;
 
 #[derive(Clone, Copy)]
 pub struct Job<'a> {

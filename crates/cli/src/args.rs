@@ -5,10 +5,11 @@ use miette::{IntoDiagnostic, Result};
 use raddle_exec::{Options, Summary};
 use raddle_model::{Build, Builtin, LoadErrorKind, ProjectId};
 
-use super::{report, split::split};
-
-const TASKS_MARKER: &str = "--";
-const WORKERS_HINT: &str = "must be a positive, non-zero, integer";
+use super::{
+    config::{END_OF_OPTIONS, WORKERS_HINT},
+    report,
+    split::split,
+};
 
 #[derive(Debug, Parser)]
 #[command(name = "raddle", version, about = "A Rust port of the Gradle build tool.")]
@@ -66,7 +67,7 @@ impl Args {
             env::args_os().map(|argument| argument.to_string_lossy().into_owned()),
         )
         .unwrap_or_else(|error| command.error(ErrorKind::UnknownArgument, error).exit());
-        Self::parse_from(globals.into_iter().chain([TASKS_MARKER.to_owned()]).chain(tasks))
+        Self::parse_from(globals.into_iter().chain([END_OF_OPTIONS.to_owned()]).chain(tasks))
     }
 
     pub fn execute(&self, started: Instant) -> ExitCode {

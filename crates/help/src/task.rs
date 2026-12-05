@@ -4,8 +4,7 @@ use raddle_model::{Build, TaskId, TaskSpec};
 use raddle_plan::TaskHelp;
 use smallvec::SmallVec;
 
-const INDENT: &str = "     ";
-const TYPE_SEPARATOR: &str = "----------------------";
+use super::config::{INDENT, TYPE_SEPARATOR};
 
 pub fn help(out: &mut impl Write, build: &Build, help: &TaskHelp) -> fmt::Result {
     let tasks = build.tasks();

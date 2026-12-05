@@ -8,6 +8,8 @@ use itertools::Itertools;
 use regex::Regex;
 use smallvec::SmallVec;
 
+use super::config::{CAMEL_CASE_TRAILING, KEBAB_CASE_PREFIX_TRAILING, KEBAB_CASE_TRAILING, MAX_DISTANCE};
+
 static CAMEL_CASE_BOUNDARY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"((^|[[:punct:]])\p{Lowercase}+)|((\p{Uppercase}|[0-9])\p{Lowercase}*)")
         .expect("constant pattern is valid")
@@ -16,11 +18,6 @@ static CAMEL_CASE_BOUNDARY: LazyLock<Regex> = LazyLock::new(|| {
 static KEBAB_CASE_BOUNDARY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"((^|[[:punct:]])\p{Lowercase}+)|(\p{Uppercase}\p{Lowercase}*)").expect("constant pattern is valid")
 });
-
-const CAMEL_CASE_TRAILING: &str = r"\p{Lowercase}*";
-const KEBAB_CASE_TRAILING: &str = r"[\p{Lowercase}0-9]*";
-const KEBAB_CASE_PREFIX_TRAILING: &str = r"[\p{Lowercase}0-9-]*";
-const MAX_DISTANCE: usize = 3;
 
 #[derive(Debug, Clone, Copy, Enum)]
 enum Kind {

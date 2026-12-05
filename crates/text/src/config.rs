@@ -1,0 +1,10 @@
+pub const SEPARATOR: &str = "------------------------------------------------------------";
+pub(crate) const SECOND: u128 = 1000;
+pub(crate) const MINUTE: u128 = 60 * SECOND;
+pub(crate) const HOUR: u128 = 60 * MINUTE;
+pub(crate) const LAST_CHILD: &str = r"\--- ";
+pub(crate) const CHILD: &str = "+--- ";
+pub(crate) const LAST_CHILD_INDENT: &str = "     ";
+pub(crate) const CHILD_INDENT: &str = "|    ";
+pub(crate) const SEEN: &str = " (*)";
+pub(crate) const OMITTED: &str = "\n(*) - details omitted (listed previously)\n";

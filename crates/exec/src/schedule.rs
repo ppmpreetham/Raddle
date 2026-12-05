@@ -15,13 +15,12 @@ use typed_index_collections::TiVec;
 use super::{
     Options, Outcome, Summary,
     action::{self, Chunk, Done, Job, Message, Shared},
+    config::RECYCLED,
     console::Console,
     error::Stalled,
     history::{Entry, Files, Tasks},
     readiness::Readiness,
 };
-
-const RECYCLED: usize = 64;
 
 pub type Records = TiVec<NodeId, Entry>;
 

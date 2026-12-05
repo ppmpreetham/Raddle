@@ -1,6 +1,6 @@
 use std::{borrow::Cow, cmp::Ordering, fmt};
 
-pub const SEPARATOR: char = ':';
+use super::config::SEPARATOR;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Path(Cow<'static, str>);

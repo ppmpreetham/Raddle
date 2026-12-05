@@ -9,10 +9,10 @@ use std::{
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
-use super::HistoryError;
-
-const DIR: &str = ".raddle";
-const FILE: &str = "task-history.bin";
+use super::{
+    HistoryError,
+    config::{HISTORY_FILE, STATE_DIR},
+};
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Record {
@@ -46,7 +46,7 @@ pub struct History<'a> {
 }
 
 pub fn load(root: &Path) -> Result<(History<'static>, bool), HistoryError> {
-    let path = root.join(DIR).join(FILE);
+    let path = root.join(STATE_DIR).join(HISTORY_FILE);
     match fs::read(&path) {
         Ok(bytes) => {
             Ok(postcard::from_bytes(&bytes).map_or_else(|_| (History::default(), true), |history| (history, false)))
@@ -57,8 +57,8 @@ pub fn load(root: &Path) -> Result<(History<'static>, bool), HistoryError> {
 }
 
 pub fn save(root: &Path, history: &History) -> Result<(), HistoryError> {
-    let dir = root.join(DIR);
-    let path = dir.join(FILE);
+    let dir = root.join(STATE_DIR);
+    let path = dir.join(HISTORY_FILE);
     let bytes = postcard::to_stdvec(history)?;
     fs::create_dir_all(&dir)
         .and_then(|()| fs::write(&path, bytes))

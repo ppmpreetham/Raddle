@@ -13,10 +13,9 @@ use walkdir::WalkDir;
 
 use super::{
     ActionError,
+    config::STATE_DIR,
     history::{FileHash, Files, Record},
 };
-
-const STATE_DIR: &str = ".raddle";
 
 pub fn inputs(dir: &Path, spec: &TaskSpec, command: &Command, cache: &Mutex<Files>) -> Result<Hash, ActionError> {
     let mut hasher = Hasher::new();

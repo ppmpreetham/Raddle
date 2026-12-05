@@ -17,7 +17,8 @@ use typed_index_collections::TiVec;
 
 use super::{
     Path, ProjectId,
-    builtin::{Builtin, HELP_GROUP},
+    builtin::Builtin,
+    config::HELP_GROUP,
     option::{self, Argument, OptionError, TaskOption},
 };
 

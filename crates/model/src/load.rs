@@ -11,14 +11,13 @@ use typed_index_collections::TiVec;
 
 use super::{
     Build, LoadError, LoadErrorKind, Path, ProjectId, Projects,
+    config::{BUILD_FILE, BUILD_SRC, SETTINGS_FILE},
     error::Source,
-    file::{BUILD_FILE, BuildFile, SETTINGS_FILE, SettingsFile},
+    file::{BuildFile, SettingsFile},
     name::{self, Name, Project},
     project,
     resolve::{self, Document},
 };
-
-const BUILD_SRC: &str = "buildSrc";
 
 struct Layout {
     name: String,

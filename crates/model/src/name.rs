@@ -5,11 +5,10 @@ use itertools::Itertools;
 use serde::Deserialize;
 use thiserror::Error;
 
-use super::path::{Path, SEPARATOR};
-
-const FORBIDDEN: [char; 9] = ['/', '\\', ':', '<', '>', '"', '?', '*', '|'];
-const FORBIDDEN_AT_EDGE: char = '.';
-const INCLUDE_HINT: &str = "Set the 'name' or adjust the 'include' entry in settings.toml.";
+use super::{
+    config::{FORBIDDEN, FORBIDDEN_AT_EDGE, INCLUDE_HINT, SEPARATOR},
+    path::Path,
+};
 
 pub trait Noun {
     const DESCRIPTION: &'static str;

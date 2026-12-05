@@ -1,5 +1,7 @@
+mod config;
 mod macros;
 
+use config::FILE_MARKER;
 use std::{
     fs, io,
     path::{Component, Path},
@@ -8,8 +10,6 @@ use std::{
 pub use indoc::indoc;
 pub use insta;
 use tempfile::{Builder, TempDir};
-
-const FILE_MARKER: &str = "\n--- ";
 
 pub fn unpack(fixture: &str) -> io::Result<TempDir> {
     let dir = Builder::new().prefix("fixture").tempdir()?;

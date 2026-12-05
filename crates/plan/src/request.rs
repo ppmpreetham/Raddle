@@ -2,7 +2,7 @@ use std::iter;
 
 use fixedbitset::FixedBitSet;
 use itertools::Itertools;
-use raddle_model::{OptionError, TaskId, TaskOption, Tasks, is_option};
+use raddle_model::{OptionError, TaskId, TaskOption, Tasks, Token};
 use rustc_hash::FxHashMap;
 
 use super::{
@@ -35,8 +35,8 @@ impl<'t> Requested<'t> {
         let requested = &mut selection.requested;
         let mut ordinal = 0;
         while let Some(token) = tokens.next() {
-            if is_option(token) {
-                return Err(OptionError::unknown(token).into());
+            if let Some(option) = Token::parse(token) {
+                return Err(OptionError::unknown(option).into());
             }
             let selected = selector.select(Request::new(token, Purpose::Run))?;
             let arguments = selected.first().map_or(Ok(Vec::new()), |&task| {

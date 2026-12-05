@@ -1,3 +1,4 @@
+mod config;
 mod general;
 mod projects;
 mod task;
@@ -7,8 +8,6 @@ use raddle_model::{Build, ProjectId};
 use raddle_plan::Invocation;
 
 pub use general::missing_build;
-
-const COMMAND: &str = "raddle";
 
 #[must_use]
 pub fn render(build: &Build, project: ProjectId, invocation: &Invocation) -> String {

@@ -1,23 +1,14 @@
+mod config;
+
 use std::{
     fmt::{self, Display, Write},
     hash::Hash,
     time::Duration,
 };
 
+use config::{CHILD, CHILD_INDENT, HOUR, LAST_CHILD, LAST_CHILD_INDENT, MINUTE, OMITTED, SECOND, SEEN, SEPARATOR};
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
-
-pub const SEPARATOR: &str = "------------------------------------------------------------";
-
-const SECOND: u128 = 1000;
-const MINUTE: u128 = 60 * SECOND;
-const HOUR: u128 = 60 * MINUTE;
-const LAST_CHILD: &str = r"\--- ";
-const CHILD: &str = "+--- ";
-const LAST_CHILD_INDENT: &str = "     ";
-const CHILD_INDENT: &str = "|    ";
-const SEEN: &str = " (*)";
-const OMITTED: &str = "\n(*) - details omitted (listed previously)\n";
 
 pub fn prefixed(value: impl Display, prefix: &str) -> impl Display {
     fmt::from_fn(move |f| write!(Prefix { out: f, prefix }, "{value}"))

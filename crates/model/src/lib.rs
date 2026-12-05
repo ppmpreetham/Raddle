@@ -1,4 +1,5 @@
 mod builtin;
+mod config;
 mod error;
 mod file;
 mod load;
@@ -10,10 +11,11 @@ mod resolve;
 mod task;
 
 pub use builtin::Builtin;
+pub use config::SEPARATOR;
 pub use error::{LoadError, LoadErrorKind, ReferenceError};
 pub use load::load;
-pub use option::{Argument, OptionError, TaskOption, is_option};
-pub use path::{Path, SEPARATOR, compare_ignoring_case, compare_names, compare_paths};
+pub use option::{Argument, OptionError, TaskOption, Token};
+pub use path::{Path, compare_ignoring_case, compare_names, compare_paths};
 pub use project::{ProjectId, Projects};
 pub use task::{Command, FilePattern, Relation, Role, TaskId, TaskSpec, Tasks, Work};
 

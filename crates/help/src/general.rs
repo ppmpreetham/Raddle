@@ -3,9 +3,7 @@ use std::{
     path::Path,
 };
 
-use super::COMMAND;
-
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+use super::config::{COMMAND, VERSION};
 
 pub fn help(out: &mut impl Write) -> fmt::Result {
     write!(

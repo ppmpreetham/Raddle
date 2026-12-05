@@ -1,4 +1,5 @@
 mod action;
+mod config;
 mod console;
 mod error;
 mod fingerprint;

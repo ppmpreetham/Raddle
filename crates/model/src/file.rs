@@ -10,9 +10,6 @@ use super::{
     task::Action,
 };
 
-pub const SETTINGS_FILE: &str = "settings.toml";
-pub const BUILD_FILE: &str = "build.toml";
-
 const _: () = assert!(
     Relation::DependsOn as usize == 0
         && Relation::MustRunAfter as usize == 1

@@ -1,0 +1,11 @@
+pub const HELP_GROUP: &str = "help";
+pub const SETTINGS_FILE: &str = "settings.toml";
+pub const BUILD_FILE: &str = "build.toml";
+pub(crate) const BUILD_SRC: &str = "buildSrc";
+pub(crate) const FORBIDDEN: [char; 9] = ['/', '\\', ':', '<', '>', '"', '?', '*', '|'];
+pub(crate) const FORBIDDEN_AT_EDGE: char = '.';
+pub(crate) const INCLUDE_HINT: &str = "Set the 'name' or adjust the 'include' entry in settings.toml.";
+pub(crate) const PREFIX: &str = "--";
+pub(crate) const SHORT: char = '-';
+pub(crate) const VALUE: char = '=';
+pub const SEPARATOR: char = ':';

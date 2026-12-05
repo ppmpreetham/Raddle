@@ -3,7 +3,7 @@ use miette::Diagnostic;
 use raddle_model::OptionError;
 use thiserror::Error;
 
-const EXAMPLE_PATHS: &str = "':help' or 'help'";
+use super::config::EXAMPLE_PATHS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Display)]
 pub enum Purpose {

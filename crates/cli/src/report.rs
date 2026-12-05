@@ -13,8 +13,7 @@ use raddle_exec::{BuildFailure, Summary};
 use raddle_model::{Builtin, Path as TaskPath};
 use raddle_text::{prefixed, terse};
 
-const DIVIDER: &str = "==============================================================================";
-const CAUSE_INDENT: &str = "  ";
+use super::config::{CAUSE_INDENT, DIVIDER};
 
 pub fn finish(outcome: Result<Option<Summary<'_>>>, quiet: bool, elapsed: Duration) -> ExitCode {
     let mut stderr = io::stderr().lock();

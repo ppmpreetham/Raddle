@@ -7,7 +7,7 @@ use raddle_model::{Build, Builtin, Path, ProjectId, Projects, SEPARATOR};
 use raddle_text::{capitalized, heading, tree};
 use smallvec::SmallVec;
 
-use super::COMMAND;
+use super::config::COMMAND;
 
 pub fn report(out: &mut impl Write, build: &Build, project: ProjectId) -> fmt::Result {
     let projects = build.projects();

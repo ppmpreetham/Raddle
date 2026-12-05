@@ -7,9 +7,7 @@ use miette::Diagnostic;
 use strum::{EnumIter, IntoEnumIterator};
 use thiserror::Error;
 
-const PREFIX: &str = "--";
-const SHORT: char = '-';
-const VALUE: char = '=';
+use super::config::{PREFIX, SHORT, VALUE};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, EnumIter)]
 pub enum TaskOption {
@@ -73,19 +71,33 @@ pub enum OptionError {
 
 impl OptionError {
     #[must_use]
-    pub fn unknown(token: &str) -> Self {
-        let display = if token.starts_with(PREFIX) {
-            token.split_once(VALUE).map_or(token, |(name, _)| name)
-        } else {
-            token.char_indices().nth(2).map_or(token, |(end, _)| &token[..end])
-        };
-        Self::Unknown(display.to_owned())
+    pub fn unknown(token: Token) -> Self {
+        Self::Unknown(match token {
+            Token::Long { name, .. } => format!("{PREFIX}{name}"),
+            Token::Short(text) => format!("{SHORT}{}", text.chars().next().unwrap_or_default()),
+        })
     }
 }
 
-#[must_use]
-pub fn is_option(token: &str) -> bool {
-    token.strip_prefix(SHORT).is_some_and(|rest| !rest.is_empty())
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Token<'t> {
+    Long { name: &'t str, value: Option<&'t str> },
+    Short(&'t str),
+}
+
+impl<'t> Token<'t> {
+    #[must_use]
+    pub fn parse(text: &'t str) -> Option<Self> {
+        if let Some(long) = text.strip_prefix(PREFIX) {
+            let (name, value) = long
+                .split_once(VALUE)
+                .map_or((long, None), |(name, value)| (name, Some(value)));
+            return Some(Self::Long { name, value });
+        }
+        text.strip_prefix(SHORT)
+            .filter(|rest| !rest.is_empty())
+            .map(Self::Short)
+    }
 }
 
 pub fn parse<'t>(
@@ -93,7 +105,8 @@ pub fn parse<'t>(
     tokens: &mut Peekable<impl Iterator<Item = &'t str>>,
 ) -> Result<Vec<Argument<'t>>, OptionError> {
     let arguments = iter::from_fn(|| {
-        let token = tokens.next_if(|token| is_option(token))?;
+        let token = tokens.peek().copied().and_then(Token::parse)?;
+        tokens.next();
         Some(argument(token, tokens, &accepted))
     })
     .collect::<Result<Vec<_>, _>>()?;
@@ -108,15 +121,13 @@ pub fn parse<'t>(
 }
 
 fn argument<'t>(
-    token: &'t str,
+    token: Token<'t>,
     tokens: &mut Peekable<impl Iterator<Item = &'t str>>,
     accepted: impl Fn(TaskOption) -> bool,
 ) -> Result<Argument<'t>, OptionError> {
-    let (name, inline) = match token.strip_prefix(PREFIX) {
-        Some(long) => long
-            .split_once(VALUE)
-            .map_or((long, None), |(name, value)| (name, Some(value))),
-        None => (token.strip_prefix(SHORT).unwrap_or(token), None),
+    let (name, inline) = match token {
+        Token::Long { name, value } => (name, value),
+        Token::Short(name) => (name, None),
     };
     let option = TaskOption::iter()
         .find(|option| option.name() == name && accepted(*option))
@@ -126,7 +137,7 @@ fn argument<'t>(
         (false, None) => return Ok((option, None)),
         (true, Some(value)) => value,
         (true, None) => tokens
-            .next_if(|value| !is_option(value))
+            .next_if(|value| Token::parse(value).is_none())
             .ok_or_else(|| OptionError::Missing {
                 name: option.name(),
                 description: option.description(),
