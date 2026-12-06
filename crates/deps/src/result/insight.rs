@@ -353,6 +353,13 @@ fn strict_match(resolution: &Resolution<'_>, edge: EdgeId) -> bool {
             }),
         ) => module == chosen && version.required() == actual,
         (Target::Project(project), Some(ComponentKey::Project(actual))) => project == actual,
+        (Target::Module { module, version }, None) => match resolution.attempted(edge) {
+            Target::Module {
+                module: attempted,
+                version: tried,
+            } => module == attempted && version.required() == tried.required(),
+            Target::Project(_) => false,
+        },
         _ => false,
     }
 }

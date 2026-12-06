@@ -231,6 +231,10 @@ impl<'a> ResolveState<'a> {
         self.edges[edge].requested
     }
 
+    pub fn attempted(&self, edge: EdgeId) -> Target<'a> {
+        self.edges[edge].dependency.target
+    }
+
     pub fn component_key(&self, component: ComponentId) -> ComponentKey<'a> {
         self.components[component].key
     }
