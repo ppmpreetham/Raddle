@@ -46,9 +46,13 @@ impl ResolveState<'_> {
 
     fn new_conflict_element(&mut self, element: ModuleId, replaced_by: Option<ModuleId>) -> Option<usize> {
         let conflicts = &mut self.conflicts;
-        conflicts.seen.push(element);
+        if !conflicts.seen.contains(&element) {
+            conflicts.seen.push(element);
+        }
         let replaces = replaced_by.filter(|&by| {
-            conflicts.replaced.push((by, element));
+            if !conflicts.replaced.contains(&(by, element)) {
+                conflicts.replaced.push((by, element));
+            }
             conflicts.seen.contains(&by)
         });
         let mut participants: Vec<ModuleId> = conflicts
@@ -60,9 +64,7 @@ impl ResolveState<'_> {
         if participants.is_empty() && replaces.is_none() {
             return None;
         }
-        participants.push(element);
-        participants.extend(replaces);
-        participants.dedup();
+        absorb(&mut participants, [element].into_iter().chain(replaces));
         let mut merged: Option<usize> = None;
         let mut index = 0;
         while index < conflicts.pending.len() {
@@ -146,7 +148,7 @@ impl ResolveState<'_> {
     }
 }
 
-fn absorb(target: &mut Vec<ModuleId>, modules: Vec<ModuleId>) {
+fn absorb(target: &mut Vec<ModuleId>, modules: impl IntoIterator<Item = ModuleId>) {
     modules.into_iter().for_each(|module| {
         if !target.contains(&module) {
             target.push(module);

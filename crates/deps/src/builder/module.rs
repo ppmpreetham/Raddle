@@ -13,7 +13,8 @@ impl ResolveState<'_> {
             self.unreplace(module);
         } else {
             self.modules[module].replacement = Replacement::Replaced;
-            self.modules[owner].hard_edges += self.modules[module].hard_edges;
+            let target = self.pending_module(owner);
+            self.modules[target].hard_edges += self.modules[module].hard_edges;
         }
         self.evict_other_components(module, selected);
         if let Some(previous) = previous.filter(|&previous| previous != selected) {

@@ -60,6 +60,47 @@ impl<'a> From<&'a DeclaredExclude> for Exclude<'a> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttributeValue<'a> {
+    Text(&'a str),
+    Flag(bool),
+    Number(i64),
+}
+
+impl fmt::Display for AttributeValue<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Text(text) => f.write_str(text),
+            Self::Flag(flag) => write!(f, "{flag}"),
+            Self::Number(number) => write!(f, "{number}"),
+        }
+    }
+}
+
+pub type Attribute<'a> = (&'a str, AttributeValue<'a>);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Capability<'a> {
+    pub group: &'a str,
+    pub name: &'a str,
+    pub version: Option<&'a str>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct VariantFile<'a> {
+    pub name: &'a str,
+    pub url: &'a str,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Variant<'a> {
+    pub name: &'a str,
+    pub attributes: &'a [Attribute<'a>],
+    pub dependencies: &'a [Dependency<'a>],
+    pub files: &'a [VariantFile<'a>],
+    pub capabilities: &'a [Capability<'a>],
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Dependency<'a> {
     pub target: Target<'a>,
@@ -69,6 +110,7 @@ pub struct Dependency<'a> {
     pub constraint: bool,
     pub changing: bool,
     pub excludes: &'a [Exclude<'a>],
+    pub attributes: &'a [Attribute<'a>],
 }
 
 #[derive(Debug)]
@@ -77,6 +119,7 @@ pub struct Metadata<'a> {
     pub changing: bool,
     pub packaging: &'a str,
     pub dependencies: &'a [Dependency<'a>],
+    pub variants: &'a [Variant<'a>],
 }
 
 pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: ConfigurationId) -> &'a [Dependency<'a>] {
@@ -106,6 +149,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 constraint: false,
                 changing,
                 excludes: excludes(declared),
+                attributes: &[],
             }),
             Declared::Project(target) => Some(Dependency {
                 target: Target::Project(configurations.get(target).project()),
@@ -115,6 +159,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 constraint: false,
                 changing: false,
                 excludes: &[],
+                attributes: &[],
             }),
             Declared::Constraint {
                 module: coordinates,
@@ -127,6 +172,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 constraint: true,
                 changing: false,
                 excludes: &[],
+                attributes: &[],
             }),
             Declared::Files(_) => None,
         });

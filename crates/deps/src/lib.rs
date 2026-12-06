@@ -6,14 +6,13 @@ mod exclude;
 mod files;
 mod local;
 mod metadata;
-mod pom;
 mod repository;
 mod version;
 
 use std::fmt;
 
 use config::MODULE_SEPARATOR;
-use raddle_model::{Build, ConfigurationId, Declared};
+use raddle_model::{Build, ConfigurationId, Declared, VersionConstraint};
 
 use builder::DependencyGraphBuilder;
 pub use builder::{EdgeId, NodeId, ROOT, Resolution};
@@ -52,7 +51,7 @@ pub fn declared(build: &Build, configuration: ConfigurationId) -> impl Iterator<
         .map(move |dependency| {
             fmt::from_fn(move |f| match dependency {
                 Declared::Module { module, version, .. } | Declared::Constraint { module, version }
-                    if version.is_empty() =>
+                    if version.parts().0.is_empty() && VersionConstraint::is_required_only(version.parts()) =>
                 {
                     write!(f, "{module}")
                 }

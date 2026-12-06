@@ -2,14 +2,17 @@ use std::{fs, path::PathBuf};
 
 use bumpalo::{Bump, collections::Vec as ArenaVec};
 
+use pom::{Chain, Pom, PomDependency, first_wins, with_defaults};
+
+mod pom;
+
 use super::{
     config::{
-        JAR_EXTENSION, JAR_TYPES, KNOWN_SCOPES, MAVEN_SELECTORS, MODULE_SEPARATOR, PARENT_DEPTH, POM_EXTENSION,
+        self, JAR_EXTENSION, JAR_TYPES, KNOWN_SCOPES, MAVEN_SELECTORS, MODULE_SEPARATOR, PARENT_DEPTH, POM_EXTENSION,
         RUNTIME_SCOPES, SNAPSHOT_SUFFIX, TYPE_CLASSIFIERS, WILDCARD,
     },
     descriptor::{Artifact, Coordinates, Dependency, Exclude, Metadata, Target},
     error::Failure,
-    pom::{Chain, Pom, PomDependency, first_wins, with_defaults},
     repository::{self, Repositories},
     version::Requested,
 };
@@ -38,6 +41,7 @@ pub fn located<'a>(
                 changing: version.ends_with(SNAPSHOT_SUFFIX),
                 packaging: JAR_EXTENSION,
                 dependencies: &[],
+                variants: &[],
             }));
         }
         locations.extend(candidates);
@@ -70,6 +74,7 @@ fn pom<'a>(
                 changing: relocated.changing,
                 packaging: POM_EXTENSION,
                 dependencies: relocated.dependencies,
+                variants: relocated.variants,
             }));
         }
         return Ok(arena.alloc(Metadata {
@@ -90,7 +95,9 @@ fn pom<'a>(
                 constraint: false,
                 changing: false,
                 excludes: &[],
+                attributes: &[],
             }]),
+            variants: &[],
         }));
     }
     let mut managed = chain.managed(0, &mut |chain, level| imports(repositories, chain, level, 0))?;
@@ -114,6 +121,7 @@ fn pom<'a>(
         changing: version.ends_with(SNAPSHOT_SUFFIX),
         packaging: arena.alloc_str(&chain.packaging()),
         dependencies: ArenaVec::from_iter_in(dependencies, arena).into_bump_slice(),
+        variants: &[],
     }))
 }
 
@@ -220,5 +228,6 @@ fn dependency(arena: &Bump, declared: PomDependency) -> Dependency<'_> {
             group: wildcard(group),
             module: wildcard(module),
         })),
+        attributes: &[],
     }
 }

@@ -15,7 +15,7 @@ impl<'a> ResolveState<'a> {
             Target::Module { module, version } => (
                 strategy.forced(module.group, module.name).map(|forced| Target::Module {
                     module,
-                    version: Requested::Required(forced.required()),
+                    version: Requested::Required(forced.parts().0),
                 }),
                 ComponentRequest::Module {
                     group: module.group,

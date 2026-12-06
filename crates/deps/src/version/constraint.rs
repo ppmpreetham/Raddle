@@ -1,79 +1,91 @@
 use std::fmt;
 
+use itertools::Either;
 use raddle_model::VersionConstraint;
 
 use super::{Selector, config::REJECT_ALL};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rich<'a> {
+    pub required: &'a str,
+    pub preferred: &'a str,
+    pub strict: &'a str,
+    pub rejected: &'a [&'a str],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Requested<'a> {
     Declared(&'a VersionConstraint),
     Required(&'a str),
+    Rich(&'a Rich<'a>),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct VersionView<'a, R> {
+    pub required: &'a str,
+    pub preferred: &'a str,
+    pub strict: &'a str,
+    pub rejected: R,
 }
 
 impl<'a> Requested<'a> {
-    pub fn required(self) -> &'a str {
+    pub fn view(self) -> VersionView<'a, impl Iterator<Item = &'a str> + Clone> {
         match self {
-            Self::Declared(constraint) => constraint.required(),
-            Self::Required(version) => version,
+            Self::Declared(constraint) => {
+                let (required, preferred, strict, rejected) = constraint.parts();
+                VersionView {
+                    required,
+                    preferred,
+                    strict,
+                    rejected: Either::Left(rejected),
+                }
+            }
+            Self::Required(required) => VersionView {
+                required,
+                preferred: "",
+                strict: "",
+                rejected: Either::Right([].iter().copied()),
+            },
+            Self::Rich(rich) => VersionView {
+                required: rich.required,
+                preferred: rich.preferred,
+                strict: rich.strict,
+                rejected: Either::Right(rich.rejected.iter().copied()),
+            },
         }
+    }
+
+    fn parts(self) -> (&'a str, &'a str, &'a str, impl Iterator<Item = &'a str> + Clone) {
+        let view = self.view();
+        (view.required, view.preferred, view.strict, view.rejected)
+    }
+
+    pub fn required(self) -> &'a str {
+        self.view().required
     }
 
     pub fn strict(self) -> &'a str {
-        match self {
-            Self::Declared(constraint) => constraint.strict(),
-            Self::Required(_) => "",
-        }
+        self.view().strict
     }
 
-    fn preferred(self) -> &'a str {
-        match self {
-            Self::Declared(constraint) => constraint.preferred(),
-            Self::Required(_) => "",
-        }
-    }
-
-    fn rejected(self) -> &'a [String] {
-        match self {
-            Self::Declared(constraint) => constraint.rejected(),
-            Self::Required(_) => &[],
-        }
-    }
-}
-
-impl Requested<'_> {
     pub fn matches(self, constraint: &VersionConstraint) -> bool {
-        match self {
-            Self::Declared(declared) => declared == constraint,
-            Self::Required(version) => {
-                constraint.required() == version
-                    && constraint.preferred().is_empty()
-                    && constraint.strict().is_empty()
-                    && constraint.rejected().is_empty()
-            }
-        }
+        let (required, preferred, strict, rejected) = constraint.parts();
+        let view = self.view();
+        view.required == required && view.preferred == preferred && view.strict == strict && view.rejected.eq(rejected)
     }
 
     pub fn is_required_only(self) -> bool {
-        match self {
-            Self::Declared(constraint) => constraint.is_required_only(),
-            Self::Required(_) => true,
-        }
+        VersionConstraint::is_required_only(self.parts())
     }
 
     pub fn is_empty(self) -> bool {
-        match self {
-            Self::Declared(constraint) => constraint.is_required_only() && constraint.required().is_empty(),
-            Self::Required(version) => version.is_empty(),
-        }
+        self.is_required_only() && self.required().is_empty()
     }
 }
 
 impl fmt::Display for Requested<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Declared(constraint) => write!(f, "{constraint}"),
-            Self::Required(version) => f.write_str(version),
-        }
+        write!(f, "{}", VersionConstraint::describe(self.parts()))
     }
 }
 
@@ -83,25 +95,21 @@ pub struct Constraint<'a> {
     preferred: Option<Selector<'a>>,
     strict: bool,
     reject_all: bool,
-    rejected: &'a [String],
+    requested: Requested<'a>,
 }
 
 impl<'a> Constraint<'a> {
     pub fn new(requested: Requested<'a>) -> Self {
-        let strict = !requested.strict().is_empty();
-        let version = if strict {
-            requested.strict()
-        } else {
-            requested.required()
-        };
-        let preferred = requested.preferred();
-        let rejected = requested.rejected();
+        let view = requested.view();
+        let strict = !view.strict.is_empty();
+        let version = if strict { view.strict } else { view.required };
+        let preferred = view.preferred;
         Self {
             required: Selector::parse(version),
             preferred: (!preferred.is_empty()).then(|| Selector::parse(preferred)),
             strict,
-            reject_all: !strict && version.is_empty() && rejected.iter().any(|version| version == REJECT_ALL),
-            rejected,
+            reject_all: !strict && version.is_empty() && view.rejected.clone().any(|version| version == REJECT_ALL),
+            requested,
         }
     }
 
@@ -117,15 +125,16 @@ impl<'a> Constraint<'a> {
         self.reject_all
     }
 
-    pub const fn has_rejects(self) -> bool {
-        self.strict || !self.rejected.is_empty()
+    pub fn has_rejects(self) -> bool {
+        self.strict || self.requested.view().rejected.next().is_some()
     }
 
     pub fn rejects(self, candidate: &str) -> bool {
         (self.strict && !self.required.accepts(candidate))
             || self
+                .requested
+                .view()
                 .rejected
-                .iter()
                 .any(|rejected| Selector::parse(rejected).accepts(candidate))
     }
 
@@ -138,8 +147,9 @@ impl<'a> Constraint<'a> {
             && self.required.can_short_circuit()
             && !self.strict
             && self
+                .requested
+                .view()
                 .rejected
-                .iter()
                 .all(|rejected| Selector::parse(rejected).can_short_circuit())
     }
 

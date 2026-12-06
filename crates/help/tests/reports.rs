@@ -395,16 +395,24 @@ const REPLACEMENTS: &str = indoc! {r#"
     <project><groupId>g</groupId><artifactId>uses</artifactId><version>1</version>
       <dependencies><dependency><groupId>g</groupId><artifactId>old</artifactId><version>1</version></dependency></dependencies>
     </project>
+    --- repo/g/older/1/older-1.pom
+    <project><groupId>g</groupId><artifactId>older</artifactId><version>1</version></project>
     --- build.toml
     repositories = [{ maven = "repo" }]
     [modules."g:old"]
     replaced-by = "g:new"
     because = "renamed"
+    [modules."g:older"]
+    replaced-by = "g:new"
     [configurations.both]
     [configurations.alone]
+    [configurations.later]
+    [configurations.shared]
     [dependencies]
     both = ["g:uses:1", "g:new:2"]
     alone = ["g:old:1"]
+    later = ["g:old:1", "g:new:2"]
+    shared = ["g:old:1", "g:older:1", "g:new:2"]
 "#};
 
 #[test]

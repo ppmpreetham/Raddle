@@ -88,73 +88,69 @@ impl VersionConstraint {
         self.update(version.to_owned(), required, strict);
     }
 
-    #[must_use]
-    pub fn required(&self) -> &str {
-        &self.required
+    
+    pub fn parts(&self) -> (&str, &str, &str, impl Iterator<Item = &str> + Clone) {
+        (
+            &self.required,
+            &self.preferred,
+            &self.strict,
+            self.rejected.iter().map(String::as_str),
+        )
     }
 
     #[must_use]
-    pub fn preferred(&self) -> &str {
-        &self.preferred
+    pub fn is_required_only<'a>(
+        (required, preferred, strict, mut rejected): (&str, &str, &str, impl Iterator<Item = &'a str>),
+    ) -> bool {
+        (preferred.is_empty() || required == preferred) && strict.is_empty() && rejected.next().is_none()
     }
 
-    #[must_use]
-    pub fn strict(&self) -> &str {
-        &self.strict
-    }
-
-    #[must_use]
-    pub fn rejected(&self) -> &[String] {
-        &self.rejected
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.is_required_only() && self.required.is_empty()
-    }
-
-    #[must_use]
-    pub fn is_required_only(&self) -> bool {
-        (self.preferred.is_empty() || self.required == self.preferred)
-            && self.strict.is_empty()
-            && self.rejected.is_empty()
+    pub fn describe<'a>(
+        (required, preferred, strict, rejected): (
+            &'a str,
+            &'a str,
+            &'a str,
+            impl Iterator<Item = &'a str> + Clone + 'a,
+        ),
+    ) -> impl fmt::Display + 'a {
+        fmt::from_fn(move |f| {
+            if Self::is_required_only((required, preferred, strict, rejected.clone())) {
+                return f.write_str(required);
+            }
+            let mut rejects = rejected.clone().peekable();
+            let first = rejects.next();
+            let reject_all = first == Some(REJECT_ALL) && rejects.peek().is_none();
+            let rejected = fmt::from_fn(|f| {
+                if reject_all {
+                    f.write_str("all versions")
+                } else {
+                    write!(f, "{}", rejected.clone().format(" & "))
+                }
+            });
+            let parts: [(&str, bool, &dyn fmt::Display); 4] = [
+                ("strictly", !strict.is_empty(), &strict),
+                ("require", !required.is_empty() && required != strict, &required),
+                (
+                    "prefer",
+                    !preferred.is_empty() && preferred != required && preferred != strict,
+                    &preferred,
+                ),
+                ("reject", first.is_some(), &rejected),
+            ];
+            write!(
+                f,
+                "{{{}}}",
+                parts
+                    .iter()
+                    .filter(|(_, shown, _)| *shown)
+                    .format_with("; ", |(name, _, version), part| part(&format_args!("{name} {version}")))
+            )
+        })
     }
 }
 
 impl fmt::Display for VersionConstraint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.is_required_only() {
-            return f.write_str(&self.required);
-        }
-        let reject_all = matches!(self.rejected.as_slice(), [all] if all == REJECT_ALL);
-        let rejected = fmt::from_fn(|f| {
-            if reject_all {
-                f.write_str("all versions")
-            } else {
-                write!(f, "{}", self.rejected.iter().format(" & "))
-            }
-        });
-        let parts: [(&str, bool, &dyn fmt::Display); 4] = [
-            ("strictly", !self.strict.is_empty(), &self.strict),
-            (
-                "require",
-                !self.required.is_empty() && self.required != self.strict,
-                &self.required,
-            ),
-            (
-                "prefer",
-                !self.preferred.is_empty() && self.preferred != self.required && self.preferred != self.strict,
-                &self.preferred,
-            ),
-            ("reject", !self.rejected.is_empty(), &rejected),
-        ];
-        write!(
-            f,
-            "{{{}}}",
-            parts
-                .iter()
-                .filter(|(_, shown, _)| *shown)
-                .format_with("; ", |(name, _, version), part| part(&format_args!("{name} {version}")))
-        )
+        write!(f, "{}", Self::describe(self.parts()))
     }
 }

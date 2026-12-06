@@ -5,6 +5,7 @@ pub use split::{Invalid, UnknownProperty, Unresolved, split};
 use std::{collections::BTreeMap, fmt, marker::PhantomData, time::Duration};
 
 use enum_map::EnumMap;
+use indexmap::IndexMap;
 use serde::{
     Deserialize, Deserializer,
     de::{self, MapAccess, Visitor, value::MapAccessDeserializer},
@@ -56,7 +57,7 @@ pub struct BuildFile {
     #[serde(default)]
     pub constraints: BTreeMap<Spanned<String>, Vec<DependencyNotation>>,
     #[serde(default)]
-    pub modules: BTreeMap<Spanned<String>, ModuleFile>,
+    pub modules: IndexMap<Spanned<String>, ModuleFile>,
 }
 
 pub trait Resolve {

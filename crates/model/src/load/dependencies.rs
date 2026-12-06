@@ -1,5 +1,6 @@
 use std::{collections::BTreeMap, fmt, path::Path as FsPath};
 
+use indexmap::IndexMap;
 use serde::{
     Deserialize, Deserializer,
     de::{self, MapAccess, Visitor, value::MapAccessDeserializer},
@@ -50,7 +51,7 @@ pub struct DependencyFile {
     pub configurations: BTreeMap<Name<ConfigurationNoun>, ConfigurationFile>,
     pub dependencies: BTreeMap<Spanned<String>, Vec<DependencyNotation>>,
     pub constraints: BTreeMap<Spanned<String>, Vec<DependencyNotation>>,
-    pub modules: BTreeMap<Spanned<String>, ModuleFile>,
+    pub modules: IndexMap<Spanned<String>, ModuleFile>,
 }
 
 #[derive(Debug, Deserialize)]

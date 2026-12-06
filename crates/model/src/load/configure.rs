@@ -1,5 +1,4 @@
-use std::collections::BTreeMap;
-
+use indexmap::IndexMap;
 use raddle_rows::Rows;
 use typed_index_collections::{TiSlice, TiVec};
 
@@ -127,7 +126,7 @@ pub fn configurations(
 }
 
 fn project_dependencies(
-    declared: Vec<(Vec<Repository>, BTreeMap<Reference, ModuleFile>)>,
+    declared: Vec<(Vec<Repository>, IndexMap<Reference, ModuleFile>)>,
 ) -> Result<Vec<ProjectModules>, Failure> {
     declared
         .into_iter()

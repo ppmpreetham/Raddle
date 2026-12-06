@@ -232,10 +232,17 @@ impl<'a> ResolveState<'a> {
     }
 
     pub fn pending_module(&self, module: ModuleId) -> ModuleId {
-        match (self.modules[module].replacement, self.modules[module].selected) {
-            (Replacement::Replaced, Some(selected)) => self.components[selected].module,
-            _ => module,
+        let mut module = module;
+        while let (Replacement::Replaced, Some(selected)) =
+            (self.modules[module].replacement, self.modules[module].selected)
+        {
+            let owner = self.components[selected].module;
+            if owner == module {
+                break;
+            }
+            module = owner;
         }
+        module
     }
 
     pub fn evict_other_components(&mut self, module: ModuleId, selected: ComponentId) {

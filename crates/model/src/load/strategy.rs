@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use indexmap::IndexMap;
 
 use super::{
     ModuleDependency, NotationError, Path, ProjectId, Projects, ReferenceError,
@@ -82,7 +82,7 @@ fn versioned(reference: &Reference) -> Result<(Module, VersionConstraint), Unres
         })
 }
 
-pub fn replacements(modules: BTreeMap<Reference, ModuleFile>) -> Result<Vec<Replacement>, Unresolved> {
+pub fn replacements(modules: IndexMap<Reference, ModuleFile>) -> Result<Vec<Replacement>, Unresolved> {
     modules
         .into_iter()
         .try_fold(Vec::new(), |mut replacements, (source, file)| {
