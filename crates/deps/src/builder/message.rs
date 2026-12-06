@@ -124,10 +124,11 @@ impl ResolveState<'_> {
         };
         format!(
             "Module '{}' has been rejected:
-   Cannot select module because of {noun} with {providers}. {group} provide capability '{}:{}:{}'.",
+   Cannot select module because of {noun} with {providers}. {group} provide capability '{}:{}{}:{}'.",
             self.module_display(module),
             capability.group,
             capability.name,
+            capability.appendix,
             capability.version.unwrap_or(NULL_VERSION)
         )
     }

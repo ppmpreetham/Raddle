@@ -1239,6 +1239,7 @@ dependencies = [
  "bumpalo",
  "derive_more",
  "dunce",
+ "fixedbitset",
  "indexmap",
  "indoc",
  "insta",

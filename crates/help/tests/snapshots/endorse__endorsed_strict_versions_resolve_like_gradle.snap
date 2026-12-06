@@ -1,0 +1,39 @@
+---
+source: crates/help/tests/endorse.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/bom/1/bom-1.pom\n<project>\n  <!-- do_not_remove: published-with-gradle-metadata -->\n  <groupId>g</groupId><artifactId>bom</artifactId><version>1</version>\n</project>\n--- repo/g/bom/1/bom-1.module\n{\n  \"formatVersion\": \"1.1\",\n  \"component\": { \"group\": \"g\", \"module\": \"bom\", \"version\": \"1\" },\n  \"variants\": [\n    {\n      \"name\": \"apiElements\",\n      \"attributes\": { \"org.gradle.category\": \"platform\" },\n      \"dependencyConstraints\": [{ \"group\": \"g\", \"module\": \"lib\", \"version\": { \"strictly\": \"1\" } }]\n    }\n  ]\n}\n--- repo/g/app/1/app-1.pom\n<project>\n  <!-- do_not_remove: published-with-gradle-metadata -->\n  <groupId>g</groupId><artifactId>app</artifactId><version>1</version>\n</project>\n--- repo/g/app/1/app-1.module\n{\n  \"formatVersion\": \"1.1\",\n  \"component\": { \"group\": \"g\", \"module\": \"app\", \"version\": \"1\" },\n  \"variants\": [\n    {\n      \"name\": \"runtime\",\n      \"dependencies\": [\n        { \"group\": \"g\", \"module\": \"bom\", \"version\": { \"requires\": \"1\" }, \"endorseStrictVersions\": true },\n        { \"group\": \"g\", \"module\": \"other\", \"version\": { \"requires\": \"1\" } }\n      ],\n      \"files\": [{ \"name\": \"app-1.jar\", \"url\": \"app-1.jar\" }]\n    }\n  ]\n}\n--- repo/g/app/1/app-1.jar\napp\n--- repo/g/other/1/other-1.pom\n<project><groupId>g</groupId><artifactId>other</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>lib</artifactId><version>2</version></dependency></dependencies>\n</project>\n--- repo/g/other/1/other-1.jar\nother\n--- repo/g/lib/1/lib-1.pom\n<project><groupId>g</groupId><artifactId>lib</artifactId><version>1</version></project>\n--- repo/g/lib/1/lib-1.jar\nlib1\n--- repo/g/lib/2/lib-2.pom\n<project><groupId>g</groupId><artifactId>lib</artifactId><version>2</version></project>\n--- repo/g/lib/2/lib-2.jar\nlib2\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.endorsed]\nattributes = { \"org.gradle.category\" = \"platform\" }\n[configurations.plain]\nattributes = { \"org.gradle.category\" = \"platform\" }\n[configurations.transitive]\nattributes = { \"org.gradle.category\" = \"platform\" }\n[dependencies]\nendorsed = [{ module = \"g:bom:1\", endorse-strict-versions = true }, \"g:other:1\"]\nplain = [\"g:bom:1\", \"g:other:1\"]\ntransitive = [\"g:app:1\"]\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+endorsed
++--- g:bom:1
+|    \--- g:lib:{strictly 1} -> 1 (c)
+\--- g:other:1
+     \--- g:lib:2 -> 1
+
+plain
++--- g:bom:1
+|    \--- g:lib:{strictly 1} FAILED
+\--- g:other:1
+     \--- g:lib:2 FAILED
+
+transitive
+\--- g:app:1
+     +--- g:bom:1
+     |    \--- g:lib:{strictly 1} -> 1 (c)
+     \--- g:other:1
+          \--- g:lib:2 -> 1
+
+(c) - A dependency constraint, not a dependency. The dependency affected by the constraint occurs elsewhere in the tree.
+endorsed: other-1.jar lib-1.jar
+
+Could not resolve all files for configuration ':plain'.
+> Could not resolve g:lib:{strictly 1}.
+> Cannot find a version of 'g:lib' that satisfies the version constraints:
+   Dependency path: root project 'demo' (plain) --> g:other:1 (runtime) --> 'g:lib:2'
+   Constraint path: root project 'demo' (plain) --> g:bom:1 (apiElements) --> 'g:lib:{strictly 1}'
+
+
+transitive: app-1.jar other-1.jar lib-1.jar

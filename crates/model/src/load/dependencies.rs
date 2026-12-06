@@ -107,6 +107,8 @@ struct DependencyTable {
     version: Option<RichVersion>,
     #[serde(default)]
     changing: bool,
+    #[serde(default, rename = "endorse-strict-versions")]
+    endorse_strict_versions: bool,
 }
 
 #[derive(Debug, Error)]
@@ -117,7 +119,7 @@ pub enum NotationProblem {
     Configuration,
     #[error("'transitive' and 'exclude' apply to 'module', 'library' and 'bundle' dependencies.")]
     Options,
-    #[error("Only a 'module' dependency declares a rich 'version' or 'changing'.")]
+    #[error("Only a 'module' dependency declares a rich 'version', 'changing' or 'endorse-strict-versions'.")]
     Version,
     #[error(transparent)]
     Module(#[from] NotationError),
@@ -138,8 +140,9 @@ impl TryFrom<DependencyTable> for DependencyNotation {
             exclude,
             version,
             changing,
+            endorse_strict_versions,
         } = table;
-        if (version.is_some() || changing) && module.is_none() {
+        if (version.is_some() || changing || endorse_strict_versions) && module.is_none() {
             return Err(NotationProblem::Version);
         }
         let configurable = transitive.is_none() && exclude.is_empty();
@@ -150,12 +153,13 @@ impl TryFrom<DependencyTable> for DependencyNotation {
             (Some(_), Some(_)) => return Err(NotationProblem::Kind),
         };
         let notation = match (module, catalog, project, files) {
-            (Some(module), None, None, None) => Self::Module(
-                module
-                    .into_inner()
-                    .parse::<ModuleDependency>()?
-                    .configured((transitive, changing), exclude, version),
-            ),
+            (Some(module), None, None, None) => {
+                Self::Module(module.into_inner().parse::<ModuleDependency>()?.configured(
+                    (transitive, changing, endorse_strict_versions),
+                    exclude,
+                    version,
+                ))
+            }
             (None, Some((entry, alias)), None, None) => Self::Catalog {
                 entry,
                 alias,

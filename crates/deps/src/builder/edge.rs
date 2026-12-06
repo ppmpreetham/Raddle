@@ -214,6 +214,7 @@ impl<'a> ResolveState<'a> {
         state.incoming.push(edge);
         state.incoming_hash = state.incoming_hash.wrapping_add(edge.into());
         state.transitive_edges += usize::from(self.edges[edge].transitive);
+        self.requeue_endorsing_parent(edge);
         self.on_more_selected(node);
     }
 
@@ -226,7 +227,14 @@ impl<'a> ResolveState<'a> {
         state.filter = None;
         state.incoming_hash = state.incoming_hash.wrapping_sub(edge.into());
         state.transitive_edges -= usize::from(self.edges[edge].transitive);
+        self.requeue_endorsing_parent(edge);
         self.strict_resets.push_back(node);
         self.on_fewer_selected(node);
+    }
+
+    fn requeue_endorsing_parent(&mut self, edge: EdgeId) {
+        if self.edges[edge].dependency.options.endorse {
+            self.on_more_selected(self.edges[edge].from);
+        }
     }
 }

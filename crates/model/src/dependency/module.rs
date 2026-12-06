@@ -63,6 +63,7 @@ pub struct ModuleDependency {
     extension: Option<String>,
     transitive: bool,
     changing: bool,
+    endorse: bool,
     excludes: Vec<Exclude>,
 }
 
@@ -75,6 +76,7 @@ impl ModuleDependency {
                 .then_some((self.classifier.as_deref(), self.extension.as_deref())),
             transitive: self.transitive,
             changing: self.changing,
+            endorse: self.endorse,
             excludes: &self.excludes,
         }
     }
@@ -85,12 +87,13 @@ impl ModuleDependency {
 
     pub(crate) fn configured(
         mut self,
-        (transitive, changing): (Option<bool>, bool),
+        (transitive, changing, endorse): (Option<bool>, bool, bool),
         excludes: Vec<Exclude>,
         version: Option<RichVersion>,
     ) -> Self {
         self.transitive = transitive.unwrap_or(self.transitive);
         self.changing = changing;
+        self.endorse = endorse;
         self.excludes.extend(excludes);
         if let Some(rich) = version {
             self.version = self.version.configured(rich);
@@ -125,6 +128,7 @@ impl FromStr for ModuleDependency {
             transitive: extension.is_none(),
             extension: extension.map(str::to_owned),
             changing: false,
+            endorse: false,
             excludes: Vec::new(),
         })
     }

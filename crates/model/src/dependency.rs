@@ -34,6 +34,7 @@ pub enum Declared<'a> {
         artifact: Option<(Option<&'a str>, Option<&'a str>)>,
         transitive: bool,
         changing: bool,
+        endorse: bool,
         excludes: &'a [Exclude],
     },
     Project(ConfigurationId),
@@ -196,6 +197,7 @@ impl Configurations {
                 artifact: None,
                 transitive: options.transitive.unwrap_or(true),
                 changing: false,
+                endorse: false,
                 excludes: &options.excludes,
             }
         }))

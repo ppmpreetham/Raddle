@@ -241,6 +241,7 @@ pub struct CapabilityConflict {
 pub struct CapabilityTracker<'a> {
     pub(super) group: &'a str,
     pub(super) name: &'a str,
+    pub(super) appendix: &'a str,
     pub(super) candidates: Vec<NodeId>,
     pub(super) previous: Vec<Vec<NodeId>>,
     pub(super) pending: Option<CapabilityConflict>,

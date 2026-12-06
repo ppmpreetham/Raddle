@@ -84,6 +84,17 @@ pub struct Capability<'a> {
     pub group: &'a str,
     pub name: &'a str,
     pub version: Option<&'a str>,
+    pub appendix: &'a str,
+}
+
+impl Capability<'_> {
+    pub fn is(&self, group: &str, name: &str, appendix: &str) -> bool {
+        self.group == group && self.name == name && self.appendix == appendix
+    }
+
+    pub const fn is_shadowed(&self) -> bool {
+        !self.appendix.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -105,6 +116,7 @@ pub struct Variant<'a> {
 pub struct Options {
     pub changing: bool,
     pub force: bool,
+    pub endorse: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,6 +158,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 artifact,
                 transitive,
                 changing,
+                endorse,
                 excludes: declared,
             } => Some(Dependency {
                 target: module(coordinates, version),
@@ -153,7 +166,11 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 artifact: artifact.map(|(classifier, extension)| Artifact { classifier, extension }),
                 transitive,
                 constraint: false,
-                options: Options { changing, force: false },
+                options: Options {
+                    changing,
+                    force: false,
+                    endorse,
+                },
                 excludes: excludes(declared),
                 attributes: &[],
             }),

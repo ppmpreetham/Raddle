@@ -46,7 +46,26 @@ impl<'a> ResolveState<'a> {
                     Target::Module { .. } | Target::Project(_) => None,
                 }),
         );
-        self.nodes[node].own_strict = Some(own);
+        let existing = self.nodes[node].own_strict.replace(own);
+        if existing == Some(own) {
+            return;
+        }
+        let mut endorsed = false;
+        (0..self.nodes[node].incoming.len()).for_each(|index| {
+            let edge = self.nodes[node].incoming[index];
+            if self.edges[edge].dependency.options.endorse {
+                endorsed = true;
+                self.on_more_selected(self.edges[edge].from);
+            }
+        });
+        if !endorsed {
+            return;
+        }
+        if existing.is_some_and(|existing| self.minus(existing, own) != StrictVersions::EMPTY) {
+            self.strict_resets.push_back(node);
+        } else {
+            self.on_more_selected(node);
+        }
     }
 
     pub fn update_ancestors_strict(&mut self, node: NodeId) -> Option<StrictVersions<'a>> {
@@ -64,13 +83,14 @@ impl<'a> ResolveState<'a> {
         if node == ROOT {
             return Some(StrictVersions::EMPTY);
         }
+        let own = self.nodes[node].own_strict.unwrap_or(StrictVersions::EMPTY);
         let incoming = &self.nodes[node].incoming;
         if let [edge] = incoming.as_slice() {
-            return self.strict_for_edge(*edge);
+            return self.strict_for_edge(*edge, own);
         }
         let mut ancestors: Option<StrictVersions<'a>> = None;
         for &edge in incoming {
-            if let Some(strict) = self.strict_for_edge(edge) {
+            if let Some(strict) = self.strict_for_edge(edge, own) {
                 let next = ancestors.map_or(strict, |known| self.intersect(known, strict));
                 if next == StrictVersions::EMPTY {
                     return Some(StrictVersions::EMPTY);
@@ -81,22 +101,37 @@ impl<'a> ResolveState<'a> {
         ancestors
     }
 
-    fn strict_for_edge(&self, edge: EdgeId) -> Option<StrictVersions<'a>> {
-        self.nodes[self.edges[edge].from].inheritable
+    fn strict_for_edge(&self, edge: EdgeId, own: StrictVersions<'a>) -> Option<StrictVersions<'a>> {
+        let from = self.edges[edge].from;
+        if !self.edges[edge].dependency.options.endorse {
+            return self.nodes[from].inheritable;
+        }
+        let endorsed = self.nodes[from].endorsed?;
+        self.inheritable_with(from, Some(self.minus(endorsed, own)))
+    }
+
+    fn inheritable_with(&self, node: NodeId, endorsed: Option<StrictVersions<'a>>) -> Option<StrictVersions<'a>> {
+        let state = &self.nodes[node];
+        let strong = self.union(state.own_strict?, state.ancestors_strict?);
+        Some(self.union(strong, endorsed?))
+    }
+
+    fn endorsed_strict(&self, node: NodeId) -> Option<StrictVersions<'a>> {
+        self.nodes[node]
+            .outgoing
+            .iter()
+            .filter(|&&edge| self.edges[edge].dependency.options.endorse)
+            .flat_map(|&edge| &self.edges[edge].targets)
+            .try_fold(StrictVersions::EMPTY, |endorsed, &target| {
+                Some(self.union(endorsed, self.nodes[target].own_strict?))
+            })
     }
 
     pub fn update_inheritable_strict(&mut self, node: NodeId) {
         if self.nodes[node].ancestors_strict.is_some() {
-            self.nodes[node].endorsed = Some(StrictVersions::EMPTY);
+            self.nodes[node].endorsed = self.endorsed_strict(node);
         }
-        let state = &self.nodes[node];
-        let inheritable = match (state.own_strict, state.ancestors_strict, state.endorsed) {
-            (Some(own), Some(ancestors), Some(endorsed)) => {
-                let strong = self.union(own, ancestors);
-                Some(self.union(strong, endorsed))
-            }
-            _ => None,
-        };
+        let inheritable = self.inheritable_with(node, self.nodes[node].endorsed);
         let previous = self.nodes[node].inheritable;
         if previous == inheritable {
             return;

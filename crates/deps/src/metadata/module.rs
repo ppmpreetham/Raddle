@@ -7,8 +7,8 @@ use json::{AttributeJson, Attributes, CapabilityJson, DependencyJson, ModuleFile
 
 use super::{
     config::{
-        BACKSLASH, CATEGORY_ATTRIBUTE, ENFORCED_PLATFORM, ENFORCED_PREFIX, FORMAT_VERSION, LEGACY_USAGES,
-        LIBRARY_ELEMENTS_ATTRIBUTE, REGULAR_PLATFORM, USAGE_ATTRIBUTE,
+        BACKSLASH, CATEGORY_ATTRIBUTE, ENFORCED_APPENDIX, ENFORCED_PLATFORM, ENFORCED_PREFIX, FORMAT_VERSION,
+        LEGACY_USAGES, LIBRARY_ELEMENTS_ATTRIBUTE, REGULAR_PLATFORM, USAGE_ATTRIBUTE,
     },
     descriptor::{
         Artifact, Attribute, AttributeValue, Capability, Coordinates, Dependency, Exclude, Options, Target, Variant,
@@ -117,7 +117,10 @@ impl<'a> Arena<'a> {
             artifact,
             transitive: !constraint,
             constraint,
-            options: Options::default(),
+            options: Options {
+                endorse: dependency.endorse_strict_versions,
+                ..Options::default()
+            },
             excludes: ArenaVec::from_iter_in(excludes, self.0).into_bump_slice(),
             attributes: self.attributes(dependency.attributes),
         })
@@ -131,6 +134,7 @@ impl<'a> Arena<'a> {
                     group: self.defined(capability.group, "group", at)?,
                     name: self.defined(capability.name, "name", at)?,
                     version: Some(self.defined(capability.version, "version", at)?),
+                    appendix: "",
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -281,6 +285,7 @@ pub fn parse<'a>(
                     group: module.group,
                     name: module.name,
                     version: Some(version),
+                    appendix: ENFORCED_APPENDIX,
                 }]),
                 ..*variant
             });

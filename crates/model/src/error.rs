@@ -140,6 +140,8 @@ pub enum ReferenceError {
     SelfReplacement(String),
     #[error("Cannot declare module replacement {0}")]
     ReplacementCycle(String),
+    #[error("Invalid module component notation: {0} : must be a valid 3 part identifier, eg.: org.gradle:gradle:1.0")]
+    ComponentNotation(String),
 }
 
 #[derive(Debug, Error)]

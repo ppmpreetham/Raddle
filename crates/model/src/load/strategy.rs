@@ -37,6 +37,10 @@ fn capability_rule(file: CapabilityRuleFile) -> Result<CapabilityRule, Unresolve
         CapabilityChoice::Highest => (true, None),
         CapabilityChoice::Select { select, variant } => {
             let (module, version) = coordinates(&select)?;
+            let version = version.ok_or_else(|| Unresolved {
+                reason: ReferenceError::ComponentNotation(select.get_ref().to_owned()),
+                span: select.span().into(),
+            })?;
             (
                 false,
                 Some(CapabilitySelect {

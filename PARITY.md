@@ -10,8 +10,8 @@
 - gradle module metadata is read only when the pom carries gradle's marker; repositories cannot change their metadata sources
 - the module metadata parser accepts any `formatVersion`, ignores component-level attributes and status, dependency `reason` and `requestedCapabilities`, constraint attributes and classifier tie-breaks between files
 - attribute matching compares values for equality: there are no compatibility or disambiguation rules and no attribute precedence, which ecosystem plugins such as `java` register
-- dependencies cannot request capabilities or declare attributes in the build file, and the derived enforced platform capability is not marked as shadowed
-- capability conflicts record no selection reason for `dependencyInsight`, project components have no implicit capability, capability rules select modules only (not projects), the rejection lacks gradle's two documentation hints, and a rule naming no candidate fails the files of the configuration but not the `dependencies` report
+- dependencies cannot request capabilities or declare attributes in the build file
+- capability conflicts record no selection reason for `dependencyInsight`; project components have no group and version, so they have no implicit capability and never take part in capability conflicts; capability rules select modules only (not projects), an invalid `select` notation fails when the build loads instead of during resolution, the rejection lacks gradle's two documentation hints, and a rule naming no candidate marks the root dependencies failed instead of failing the whole configuration
 - variant selection failures use gradle's texts without styling, without the one-line form for a single child, and without the suggestions gradle adds under "Try"
 - `dependencyManagement` entries are not applied as constraints; gradle adds them as `(c)` constraints on transitive modules
 - dependencies and constraints have no `because` reason, so rejection messages never add gradle's "because of the following reason" text
@@ -20,7 +20,7 @@
 - maven repositories list versions from `maven-metadata.xml` only and have no unique snapshot versions; flat dir repositories list no versions; parent and bom versions are exact paths, not maven selectors
 - pom entities beyond xml's own are rejected, a `${...}` cycle is left unexpanded instead of failing, and optional and managed dependencies are not kept as variants or constraints
 - `latest.release` and `latest.integration` decide status by the `-SNAPSHOT` suffix; project components have no status
-- the graph builder has no virtual platforms or endorsed strict versions yet; a module without gradle module metadata has one legacy `runtime` variant
+- the graph builder has no virtual platforms yet; strict versions are endorsed with `endorse-strict-versions` on a module dependency, while gradle's `endorseStrictVersions()` also applies to platform project dependencies; a module without gradle module metadata has one legacy `runtime` variant
 - a rich version is declared with a `version` table on a `module` dependency; gradle's `version { }` block also applies to catalog libraries and project dependencies, and constraints only take modules and libraries
 - project components are keyed by project, not by their `group:name` coordinates, so a project never conflicts with an external module and excludes never match projects
 - configurations have no excludes of their own and the root configuration may be selected as a variant; gradle fails when a resolvable root is also consumed

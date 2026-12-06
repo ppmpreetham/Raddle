@@ -38,8 +38,11 @@ fn capabilities(variant: &Variant<'_>, module: Coordinates<'_>, version: &str) -
         .capabilities
         .iter()
         .map(|capability| match capability.version {
-            Some(version) => format!("'{}:{}:{version}'", capability.group, capability.name),
-            None => format!("'{}:{}'", capability.group, capability.name),
+            Some(version) => format!(
+                "'{}:{}{}:{version}'",
+                capability.group, capability.name, capability.appendix
+            ),
+            None => format!("'{}:{}{}'", capability.group, capability.name, capability.appendix),
         })
         .collect::<Vec<_>>();
     if names.is_empty() {
@@ -77,6 +80,7 @@ impl<'a> ResolveState<'a> {
         let requested = self.requested_attributes(edge);
         let implicit = |variant: &Variant<'_>, lenient: bool| {
             variant.capabilities.is_empty()
+                || matches!(variant.capabilities, [only] if only.is_shadowed())
                 || variant.capabilities.iter().any(|capability| {
                     capability.group == module.group
                         && capability.name == module.name

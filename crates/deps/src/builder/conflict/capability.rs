@@ -1,3 +1,5 @@
+use fixedbitset::FixedBitSet;
+
 use super::{
     descriptor::{Capability, Coordinates},
     entities::{CapabilityConflict, CapabilityTracker, ComponentId, ModuleId, ModuleKey, NodeId, ROOT, Variant},
@@ -37,7 +39,7 @@ impl<'a> ResolveState<'a> {
         self.capabilities
             .trackers
             .iter()
-            .position(|tracker| tracker.group == capability.group && tracker.name == capability.name)
+            .position(|tracker| capability.is(tracker.group, tracker.name, tracker.appendix))
     }
 
     fn has_more_than_one_variant_aware_node(&self, component: ComponentId) -> bool {
@@ -55,6 +57,7 @@ impl<'a> ResolveState<'a> {
             self.capabilities.trackers.push(CapabilityTracker {
                 group: capability.group,
                 name: capability.name,
+                appendix: capability.appendix,
                 candidates: Vec::new(),
                 previous: Vec::new(),
                 pending: None,
@@ -66,7 +69,8 @@ impl<'a> ResolveState<'a> {
             group: capability.group,
             name: capability.name,
         });
-        if let Some(module) = self.modules.iter().position(|module| module.key == key) {
+        let provider = self.modules.iter().position(|module| module.key == key);
+        if let Some(module) = provider.filter(|_| !capability.is_shadowed()) {
             let module = ModuleId::from(module);
             let providers = self.modules[module]
                 .versions
@@ -174,7 +178,7 @@ impl<'a> ResolveState<'a> {
             let reachable = self.reachable_nodes(node);
             nodes
                 .iter()
-                .filter(|&&dependency| dependency != node && reachable.contains(&dependency))
+                .filter(|&&dependency| dependency != node && reachable.contains(usize::from(dependency)))
                 .for_each(
                     |&dependency| match dependents.iter_mut().find(|(known, _)| *known == dependency) {
                         Some((_, of)) if !of.contains(&node) => of.push(node),
@@ -186,8 +190,8 @@ impl<'a> ResolveState<'a> {
         dependents
     }
 
-    fn reachable_nodes(&self, node: NodeId) -> Vec<NodeId> {
-        let mut visited = Vec::new();
+    fn reachable_nodes(&self, node: NodeId) -> FixedBitSet {
+        let mut visited = FixedBitSet::with_capacity(self.nodes.len());
         let mut pending = vec![node];
         while let Some(next) = pending.pop() {
             self.nodes[next]
@@ -195,8 +199,7 @@ impl<'a> ResolveState<'a> {
                 .iter()
                 .flat_map(|&edge| &self.edges[edge].targets)
                 .for_each(|&target| {
-                    if !visited.contains(&target) {
-                        visited.push(target);
+                    if !visited.put(usize::from(target)) {
                         pending.push(target);
                     }
                 });
@@ -218,11 +221,16 @@ impl<'a> ResolveState<'a> {
             return true;
         }
         let state = &self.capabilities.trackers[tracker];
-        let (group, name) = (state.group, state.name);
-        match self.resolve_capability(group, name, &nodes) {
+        let id = (state.group, state.name, state.appendix);
+        match self.resolve_capability(id, &nodes) {
             Ok(()) => true,
             Err(failure) => {
-                self.aborted = Some(self.fail(failure));
+                let failure = self.fail(failure);
+                self.aborted = Some(failure);
+                (0..self.nodes[ROOT].outgoing.len()).for_each(|index| {
+                    let edge = self.nodes[ROOT].outgoing[index];
+                    self.edges[edge].failure = Some(failure);
+                });
                 false
             }
         }

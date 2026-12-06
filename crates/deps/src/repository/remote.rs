@@ -47,11 +47,12 @@ fn segment(part: &str) -> Cow<'_, str> {
     {
         return Cow::Borrowed(part);
     }
+    let last = part.chars().count().saturating_sub(1);
     Cow::Owned(
         part.chars()
             .enumerate()
             .fold(String::with_capacity(part.len() + 2), |mut safe, (index, character)| {
-                let trailing = index + 1 == part.chars().count() && matches!(character, '.' | ' ');
+                let trailing = index == last && matches!(character, '.' | ' ');
                 if (reserved && index == 0)
                     || trailing
                     || UNSAFE_PATH_CHARACTERS.contains(&character)

@@ -43,7 +43,7 @@ pub struct ResolutionStrategy {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CapabilitySelect {
     pub(crate) module: Module,
-    pub(crate) version: Option<String>,
+    pub(crate) version: String,
     pub(crate) variant: Option<String>,
 }
 
@@ -54,8 +54,8 @@ impl CapabilitySelect {
     }
 
     #[must_use]
-    pub fn version(&self) -> Option<&str> {
-        self.version.as_deref()
+    pub fn version(&self) -> &str {
+        &self.version
     }
 
     #[must_use]
@@ -74,10 +74,14 @@ pub struct CapabilityRule {
 
 impl CapabilityRule {
     #[must_use]
-    pub fn applies_to(&self, group: &str, name: &str) -> bool {
-        self.capability
-            .as_ref()
-            .is_none_or(|capability| capability.group() == group && capability.name() == name)
+    pub fn applies_to(&self, group: &str, name: &str, appendix: &str) -> bool {
+        self.capability.as_ref().is_none_or(|capability| {
+            capability.group() == group
+                && capability
+                    .name()
+                    .strip_suffix(appendix)
+                    .is_some_and(|base| base == name)
+        })
     }
 
     #[must_use]

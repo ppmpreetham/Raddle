@@ -12,8 +12,10 @@ use super::{
 
 type Candidate<'a> = (NodeId, Capability<'a>);
 
+pub type CapabilityId<'s> = (&'s str, &'s str, &'s str);
+
 impl<'a> ResolveState<'a> {
-    pub fn resolve_capability(&mut self, group: &str, name: &str, nodes: &[NodeId]) -> Result<(), Failure> {
+    pub fn resolve_capability(&mut self, id: CapabilityId<'_>, nodes: &[NodeId]) -> Result<(), Failure> {
         if let [only] = *nodes {
             self.resolve_capability_conflict(only, only);
             return Ok(());
@@ -22,12 +24,12 @@ impl<'a> ResolveState<'a> {
             .iter()
             .map(|&node| {
                 let capability = self
-                    .find_capability(node, group, name)
+                    .find_capability(node, id)
                     .expect("a node in a capability conflict provides the capability");
                 (node, capability)
             })
             .collect::<Vec<Candidate<'a>>>();
-        match self.find_selected_candidate(group, name, &candidates)? {
+        match self.find_selected_candidate(id, &candidates)? {
             Some(winner) => {
                 self.resolve_capability_conflict(winner, winner);
                 candidates
@@ -48,20 +50,19 @@ impl<'a> ResolveState<'a> {
 
     fn find_selected_candidate(
         &self,
-        group: &str,
-        name: &str,
+        id: CapabilityId<'_>,
         initial: &[Candidate<'a>],
     ) -> Result<Option<NodeId>, Failure> {
         let rules = self.build.strategies().strategy(self.root).capability_rules();
         let mut candidates = initial.to_vec();
-        for rule in rules.iter().filter(|rule| rule.applies_to(group, name)) {
+        for rule in rules.iter().filter(|rule| rule.applies_to(id.0, id.1, id.2)) {
             if rule.selects_highest_version() {
                 let highest = highest_versions(&candidates);
                 if let [(winner, _)] = *highest {
                     return Ok(Some(winner));
                 }
                 candidates = highest;
-            } else if let Some(winner) = self.selected_by(rule, (group, name), &candidates)? {
+            } else if let Some(winner) = self.selected_by(rule, id, &candidates)? {
                 return Ok(Some(winner));
             }
         }
@@ -71,7 +72,7 @@ impl<'a> ResolveState<'a> {
     fn selected_by(
         &self,
         rule: &CapabilityRule,
-        (group, name): (&str, &str),
+        (group, name, appendix): CapabilityId<'_>,
         candidates: &[Candidate<'a>],
     ) -> Result<Option<NodeId>, Failure> {
         let Some(select) = rule.selected() else {
@@ -81,39 +82,30 @@ impl<'a> ResolveState<'a> {
             group: select.module().group(),
             name: select.module().name(),
         };
-        let matches = |node: NodeId| match self.components[self.nodes[node].component].key {
+        let component = |node: NodeId| match self.components[self.nodes[node].component].key {
             ComponentKey::Module {
                 module: candidate,
                 version,
-            } => candidate == module && select.version().is_none_or(|selected| selected == version),
-            ComponentKey::Project(_) => false,
+            } => Some((candidate, version)),
+            ComponentKey::Project(_) => None,
         };
+        let nodes = candidates.iter().map(|&(node, _)| node);
         if let Some(variant) = select.variant() {
-            return Ok(candidates
-                .iter()
-                .map(|&(node, _)| node)
-                .find(|&node| matches(node) && self.variant_name(node) == variant));
+            return Ok(nodes
+                .filter(|&node| component(node) == Some((module, select.version())))
+                .find(|&node| self.variant_name(node) == variant));
         }
-        let lenient = |node: NodeId| match self.components[self.nodes[node].component].key {
-            ComponentKey::Module { module: candidate, .. } => candidate == module,
-            ComponentKey::Project(_) => false,
-        };
-        let found = candidates
-            .iter()
-            .map(|&(node, _)| node)
-            .find(|&node| matches(node))
-            .or_else(|| candidates.iter().map(|&(node, _)| node).find(|&node| lenient(node)));
+        let mut nodes = nodes;
+        let found = nodes.find(|&node| component(node).is_some_and(|(candidate, _)| candidate == module));
         found.map(Some).ok_or_else(|| {
             let mut names = candidates
                 .iter()
                 .map(|&(node, _)| self.node_display(node).to_string())
                 .collect::<Vec<_>>();
             names.sort();
-            let selected = select
-                .version()
-                .map_or_else(|| module.to_string(), |version| format!("{module}:{version}"));
             Failure::Local(format!(
-                "{selected} is not a valid candidate for conflict resolution on capability '{group}:{name}': candidates are [{}]",
+                "{module}:{} is not a valid candidate for conflict resolution on capability '{group}:{name}{appendix}': candidates are [{}]",
+                select.version(),
                 names.join(", ")
             ))
         })

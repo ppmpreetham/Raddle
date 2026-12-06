@@ -21,20 +21,21 @@ impl<'a> ResolveState<'a> {
                 group: module.group,
                 name: module.name,
                 version: Some(version),
+                appendix: "",
             }),
             ComponentKey::Project(_) => None,
         }
     }
 
-    pub fn find_capability(&self, node: NodeId, group: &str, name: &str) -> Option<Capability<'a>> {
+    pub fn find_capability(&self, node: NodeId, (group, name, appendix): (&str, &str, &str)) -> Option<Capability<'a>> {
         match self.declared_capabilities(node) {
             [] => self
                 .implicit_capability(self.nodes[node].component)
-                .filter(|implicit| implicit.group == group && implicit.name == name),
+                .filter(|implicit| implicit.is(group, name, appendix)),
             declared => declared
                 .iter()
                 .copied()
-                .find(|capability| capability.group == group && capability.name == name),
+                .find(|capability| capability.is(group, name, appendix)),
         }
     }
 
