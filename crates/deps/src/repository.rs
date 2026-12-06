@@ -1,3 +1,4 @@
+mod local;
 mod remote;
 
 use std::{
@@ -13,7 +14,6 @@ use super::{
     config::{self, GROUP_SEPARATOR, METADATA_FILE, MODULE_EXTENSION, MODULE_SEPARATOR, PATH_SEPARATOR, POM_EXTENSION},
     descriptor::Location,
     error::{self, Failure},
-    local,
 };
 use remote::Remote;
 

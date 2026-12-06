@@ -15,7 +15,7 @@ use toml::Spanned;
 use super::{
     ConfigurationId, ReferenceError, Relation, TaskId, TaskSpec,
     action::{Action, Command, FilePattern, FileSource, MissingValue, TaskProperty, TaskType},
-    dependencies::{ConfigurationFile, DependencyNotation, ModuleFile, RepositoryFile},
+    dependencies::{ConfigurationFile, DependencyNotation, LockingFile, ModuleFile, RepositoryFile},
     name::{Configuration as ConfigurationNoun, Include, Name, Project, Task},
     task::Implementation,
 };
@@ -58,6 +58,8 @@ pub struct BuildFile {
     pub constraints: BTreeMap<Spanned<String>, Vec<DependencyNotation>>,
     #[serde(default)]
     pub modules: IndexMap<Spanned<String>, ModuleFile>,
+    #[serde(default)]
+    pub dependency_locking: LockingFile,
 }
 
 pub trait Resolve {

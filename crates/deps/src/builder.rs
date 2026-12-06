@@ -1,6 +1,7 @@
 mod conflict;
 mod edge;
 mod entities;
+mod exclude;
 mod message;
 mod module;
 mod node;
@@ -16,7 +17,9 @@ use std::marker::PhantomData;
 use bumpalo::Bump;
 use raddle_model::{Build, ConfigurationId};
 
-use super::{config, descriptor, error, exclude, metadata, repository, version};
+use descriptor::Dependency;
+
+use super::{config, descriptor, error, metadata, repository, version};
 
 pub use entities::{EdgeId, NodeId, ROOT};
 pub use result::{Resolution, Visit};
@@ -34,9 +37,9 @@ pub struct DependencyGraphBuilder<'a, Phase> {
 }
 
 impl<'a> DependencyGraphBuilder<'a, Traversing> {
-    pub fn new(build: &'a Build, arena: &'a Bump, root: ConfigurationId) -> Self {
+    pub fn new(build: &'a Build, arena: &'a Bump, root: ConfigurationId, locks: &'a [Dependency<'a>]) -> Self {
         Self {
-            state: ResolveState::new(build, arena, root),
+            state: ResolveState::new(build, arena, root, locks),
             phase: PhantomData,
         }
     }

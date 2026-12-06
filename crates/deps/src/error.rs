@@ -95,6 +95,14 @@ pub enum Failure {
     Offline,
     #[error("Could not download {file} ({notation}): No cached version available for offline mode")]
     OfflineArtifact { file: String, notation: String },
+    #[error("Invalid lock state for lock file specified in '{}'. Line: '{line}'", .path.display())]
+    LockFileLine { path: PathBuf, line: String },
+    #[error("Invalid lock state for {owner}")]
+    LockState {
+        owner: String,
+        #[source]
+        reason: Reason,
+    },
     #[error("Unable to load Maven meta-data from {location}.")]
     MavenMetadata { location: Location },
     #[error("Could not parse module metadata {}: {message}", .path.display())]

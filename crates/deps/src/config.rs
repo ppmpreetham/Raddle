@@ -97,3 +97,13 @@ pub(crate) const RESERVED_FILE_NAMES: [&str; 22] = [
 pub(crate) const DOWNLOADS_STORE: &str = "caches/modules-2/raddle-downloads-1";
 pub(crate) const NULL_VERSION: &str = "null";
 pub(crate) const ENFORCED_APPENDIX: &str = "-derived-enforced-platform";
+pub(crate) const LOCK_HEADER: [&str; 3] = [
+    "# This is a Gradle generated file for dependency locking.",
+    "# Manual edits can break the build and are not advised.",
+    "# This file is expected to be part of source control.",
+];
+pub(crate) const LOCK_EMPTY_ENTRY: &str = "empty=";
+pub(crate) const LOCK_ENTRY_SEPARATOR: char = '=';
+pub(crate) const LOCK_ID_SEPARATOR: char = ',';
+pub(crate) const LOCK_COMMENT: char = '#';
+pub(crate) const LOCK_TASK: &str = "dependencies";

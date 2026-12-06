@@ -232,7 +232,7 @@ impl<'a> ResolveState<'a> {
         self.on_fewer_selected(node);
     }
 
-    fn requeue_endorsing_parent(&mut self, edge: EdgeId) {
+    pub fn requeue_endorsing_parent(&mut self, edge: EdgeId) {
         if self.edges[edge].dependency.options.endorse {
             self.on_more_selected(self.edges[edge].from);
         }

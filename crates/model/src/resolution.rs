@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use serde::Deserialize;
 
 use typed_index_collections::TiVec;
@@ -11,6 +13,40 @@ pub enum FailOn {
     DynamicVersions,
     ChangingVersions,
     NonReproducibleResolution,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LockMode {
+    #[default]
+    Default,
+    Strict,
+    Lenient,
+}
+
+#[derive(Debug, Default)]
+pub struct Locking {
+    pub(crate) all: bool,
+    pub(crate) mode: LockMode,
+    pub(crate) file: PathBuf,
+    pub(crate) ignored: Vec<String>,
+}
+
+impl Locking {
+    #[must_use]
+    pub const fn mode(&self) -> LockMode {
+        self.mode
+    }
+
+    #[must_use]
+    pub fn file(&self) -> &Path {
+        &self.file
+    }
+
+    #[must_use]
+    pub fn ignored(&self) -> &[String] {
+        &self.ignored
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +74,7 @@ pub struct ResolutionStrategy {
     pub(crate) fail_on: Vec<FailOn>,
     pub(crate) substitutions: Vec<Substitution>,
     pub(crate) capabilities: Vec<CapabilityRule>,
+    pub(crate) locking: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,12 +207,25 @@ pub struct Replacement {
 pub struct Strategies {
     pub(crate) configurations: TiVec<ConfigurationId, ResolutionStrategy>,
     pub(crate) replacements: TiVec<ProjectId, Vec<Replacement>>,
+    pub(crate) locking: TiVec<ProjectId, Locking>,
 }
 
 impl Strategies {
     #[must_use]
     pub fn strategy(&self, configuration: ConfigurationId) -> &ResolutionStrategy {
         &self.configurations[configuration]
+    }
+
+    #[must_use]
+    pub fn locking(&self, project: ProjectId) -> &Locking {
+        &self.locking[project]
+    }
+
+    #[must_use]
+    pub fn is_locked(&self, project: ProjectId, configuration: ConfigurationId) -> bool {
+        self.configurations[configuration]
+            .locking
+            .unwrap_or(self.locking[project].all)
     }
 
     #[must_use]

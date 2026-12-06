@@ -1,0 +1,70 @@
+---
+source: crates/help/tests/locking.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/maven-metadata.xml\n<metadata><versioning><versions><version>1</version><version>2</version></versions></versioning></metadata>\n--- repo/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n--- repo/g/a/1/a-1.jar\na1\n--- repo/g/a/2/a-2.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>2</version></project>\n--- repo/g/a/2/a-2.jar\na2\n--- repo/g/a/3/a-3.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>3</version></project>\n--- repo/g/a/3/a-3.jar\na3\n--- repo/g/b/1/b-1.pom\n<project><groupId>g</groupId><artifactId>b</artifactId><version>1</version></project>\n--- repo/g/b/1/b-1.jar\nb1\n"
+---
+## unlocked
+free: b-1.jar
+runtime: a-2.jar
+
+## write
+free: b-1.jar
+runtime: a-2.jar
+
+## lockfile
+# This is a Gradle generated file for dependency locking.
+# Manual edits can break the build and are not advised.
+# This file is expected to be part of source control.
+# To regenerate this file, run: ./gradlew :dependencies --write-locks
+g:a:2=runtime
+empty=
+
+
+## locked
+free: b-1.jar
+runtime: a-2.jar
+
+## update
+free: b-1.jar
+runtime: a-3.jar
+
+## lockfile after update
+# This is a Gradle generated file for dependency locking.
+# Manual edits can break the build and are not advised.
+# This file is expected to be part of source control.
+# To regenerate this file, run: ./gradlew :dependencies --write-locks
+g:a:3=runtime
+empty=
+
+
+## extra
+free: b-1.jar
+Could not resolve all files for configuration ':runtime'.
+> Resolved 'g:b:1' which is not part of the dependency lock state
+
+## strict
+free: b-1.jar
+Could not resolve all files for configuration ':other'.
+> Locking strict mode: Configuration ':other' is locked but does not have lock state.
+runtime: a-3.jar
+
+## invalid
+free: b-1.jar
+Could not resolve all files for configuration ':other'.
+> Invalid lock state for lock file specified in '<dir>/gradle.lockfile'. Line: 'g:a:2=runtime=x'
+Could not resolve all files for configuration ':runtime'.
+> Invalid lock state for lock file specified in '<dir>/gradle.lockfile'. Line: 'g:a:2=runtime=x'
+
+## invalid notation
+free: b-1.jar
+Could not resolve all files for configuration ':other'.
+> Locking strict mode: Configuration ':other' is locked but does not have lock state.
+Could not resolve all files for configuration ':runtime'.
+> Invalid lock state for configuration ':runtime'
+> The module notation does not respect the lock file format of 'group:name:version' - received 'g:a'
+
+## bad update
+free: b-1.jar
+Could not resolve all files for configuration ':other'.
+> Update lock format must be <group>:<artifact> but 'g' is invalid.
+Could not resolve all files for configuration ':runtime'.
+> Update lock format must be <group>:<artifact> but 'g' is invalid.

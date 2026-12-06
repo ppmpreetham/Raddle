@@ -1,13 +1,18 @@
+use std::path::Path as FsPath;
+
 use indexmap::IndexMap;
 
 use super::{
     ModuleDependency, NotationError, Path, ProjectId, Projects, ReferenceError,
-    config::MODULE_SEPARATOR,
-    dependencies::{CapabilityChoice, CapabilityRuleFile, ModuleFile, SelectorFile, StrategyFile, SubstitutionFile},
+    config::{LOCK_FILE, MODULE_SEPARATOR},
+    dependencies::{
+        CapabilityChoice, CapabilityRuleFile, LockingFile, ModuleFile, SelectorFile, StrategyFile, SubstitutionFile,
+    },
     dependency::{Module, VersionConstraint},
     file::{Reference, Unresolved},
     resolution::{
-        CapabilityRule, CapabilitySelect, ComponentSelector, Replacement, ResolutionStrategy, Substitute, Substitution,
+        CapabilityRule, CapabilitySelect, ComponentSelector, Locking, Replacement, ResolutionStrategy, Substitute,
+        Substitution,
     },
 };
 
@@ -17,6 +22,7 @@ pub fn resolve(file: StrategyFile, projects: &Projects, owner: ProjectId) -> Res
         fail_on,
         substitute,
         capabilities,
+        dependency_locking,
     } = file;
     Ok(ResolutionStrategy {
         forced: force.iter().map(versioned).collect::<Result<_, _>>()?,
@@ -29,6 +35,7 @@ pub fn resolve(file: StrategyFile, projects: &Projects, owner: ProjectId) -> Res
             .into_iter()
             .map(capability_rule)
             .collect::<Result<_, _>>()?,
+        locking: dependency_locking,
     })
 }
 
@@ -36,11 +43,15 @@ fn capability_rule(file: CapabilityRuleFile) -> Result<CapabilityRule, Unresolve
     let (highest, selected) = match file.choice {
         CapabilityChoice::Highest => (true, None),
         CapabilityChoice::Select { select, variant } => {
-            let (module, version) = coordinates(&select)?;
-            let version = version.ok_or_else(|| Unresolved {
+            let notation = || Unresolved {
                 reason: ReferenceError::ComponentNotation(select.get_ref().to_owned()),
                 span: select.span().into(),
-            })?;
+            };
+            if select.get_ref().split(MODULE_SEPARATOR).count() != 3 {
+                return Err(notation());
+            }
+            let (module, version) = coordinates(&select)?;
+            let version = version.ok_or_else(notation)?;
             (
                 false,
                 Some(CapabilitySelect {
@@ -64,7 +75,7 @@ fn capability_rule(file: CapabilityRuleFile) -> Result<CapabilityRule, Unresolve
 }
 
 fn coordinates(reference: &Reference) -> Result<(Module, Option<String>), Unresolved> {
-    let mut parts = reference.get_ref().split(MODULE_SEPARATOR);
+    let mut parts = reference.get_ref().split(MODULE_SEPARATOR).map(str::trim);
     match (parts.next(), parts.next(), parts.next(), parts.next()) {
         (Some(group), Some(name), version, None)
             if !group.is_empty() && !name.is_empty() && version.is_none_or(|version| !version.is_empty()) =>
@@ -179,4 +190,13 @@ pub fn replacements(modules: IndexMap<Reference, ModuleFile>) -> Result<Vec<Repl
             replacements.push(Replacement { source, target });
             Ok(replacements)
         })
+}
+
+pub fn locking(dir: &FsPath, file: LockingFile) -> Locking {
+    Locking {
+        all: file.lock_all_configurations,
+        mode: file.lock_mode,
+        file: dir.join(file.lock_file.as_deref().unwrap_or(LOCK_FILE)),
+        ignored: file.ignored_dependencies,
+    }
 }

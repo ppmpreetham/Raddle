@@ -2,9 +2,8 @@ mod builder;
 mod config;
 mod descriptor;
 mod error;
-mod exclude;
 mod files;
-mod local;
+mod locking;
 mod metadata;
 mod repository;
 mod version;
@@ -23,10 +22,22 @@ pub use version::{Selector, compare};
 
 #[must_use]
 pub fn resolve<'a>(build: &'a Build, arena: &'a Arena, configuration: ConfigurationId) -> Resolution<'a> {
-    DependencyGraphBuilder::new(build, arena, configuration)
+    let lock = locking::load(build, arena, configuration);
+    let constraints = lock
+        .as_ref()
+        .ok()
+        .and_then(Option::as_ref)
+        .map_or(&[][..], locking::Lock::constraints);
+    let mut resolution = DependencyGraphBuilder::new(build, arena, configuration, constraints)
         .traverse()
         .validate()
-        .assemble()
+        .assemble();
+    match lock {
+        Ok(Some(lock)) => locking::check(build, configuration, &mut resolution, lock),
+        Ok(None) => {}
+        Err(failure) => resolution.abort(failure),
+    }
+    resolution
 }
 
 pub fn files(build: &Build, configuration: ConfigurationId) -> Result<Vec<File<'_>>, ResolveError> {

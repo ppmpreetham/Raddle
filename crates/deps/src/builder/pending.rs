@@ -68,6 +68,7 @@ impl ResolveState<'_> {
         state.filter = None;
         state.incoming_hash = 0;
         state.transitive_edges = 0;
+        removed.iter().for_each(|&edge| self.requeue_endorsing_parent(edge));
         self.strict_resets.push_back(node);
         self.on_fewer_selected(node);
         removed

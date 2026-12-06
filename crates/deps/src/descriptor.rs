@@ -140,6 +140,19 @@ pub struct Metadata<'a> {
     pub variants: &'a [Variant<'a>],
 }
 
+pub fn declared_with<'a>(
+    arena: &'a Bump,
+    build: &'a Build,
+    configuration: ConfigurationId,
+    extra: &'a [Dependency<'a>],
+) -> &'a [Dependency<'a>] {
+    let declared = declared(arena, build, configuration);
+    if extra.is_empty() {
+        return declared;
+    }
+    bumpalo::collections::Vec::from_iter_in(declared.iter().chain(extra).copied(), arena).into_bump_slice()
+}
+
 pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: ConfigurationId) -> &'a [Dependency<'a>] {
     let configurations = build.configurations();
     let module = |module: &'a Module, version| Target::Module {

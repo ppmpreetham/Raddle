@@ -163,6 +163,7 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
         dependencies,
         constraints,
         modules,
+        dependency_locking,
     } = file;
     let dependencies = DependencyFile {
         repositories,
@@ -170,6 +171,7 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
         dependencies,
         constraints,
         modules,
+        locking: dependency_locking,
     };
     let plugins = plugins
         .into_iter()

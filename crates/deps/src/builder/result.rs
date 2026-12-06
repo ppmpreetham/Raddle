@@ -97,6 +97,25 @@ impl<'a> ResolveState<'a> {
         })
     }
 
+    pub fn is_rejected(&self, node: NodeId) -> bool {
+        self.components[self.nodes[node].component].rejected
+    }
+
+    pub fn abort(&mut self, failure: Failure) {
+        if self.aborted.is_none() {
+            self.aborted = Some(self.fail(failure));
+        }
+    }
+
+    pub fn has_failures(&self) -> bool {
+        self.aborted.is_some()
+            || self
+                .order
+                .iter()
+                .flat_map(|&node| &self.nodes[node].outgoing)
+                .any(|&edge| self.failure(edge).is_some())
+    }
+
     pub fn artifacts(&self, node: NodeId) -> impl Iterator<Item = Artifact<'a>> {
         let incoming = &self.nodes[node].incoming;
         incoming.iter().enumerate().filter_map(|(index, &edge)| {

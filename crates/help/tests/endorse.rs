@@ -58,6 +58,48 @@ const ENDORSE: &str = indoc! {r#"
     <project><groupId>g</groupId><artifactId>lib</artifactId><version>2</version></project>
     --- repo/g/lib/2/lib-2.jar
     lib2
+    --- repo/g/x/1/x-1.pom
+    <project>
+      <!-- do_not_remove: published-with-gradle-metadata -->
+      <groupId>g</groupId><artifactId>x</artifactId><version>1</version>
+    </project>
+    --- repo/g/x/1/x-1.module
+    {
+      "formatVersion": "1.1",
+      "component": { "group": "g", "module": "x", "version": "1" },
+      "variants": [
+        {
+          "name": "runtime",
+          "dependencies": [
+            { "group": "g", "module": "bom", "version": { "requires": "1" }, "attributes": { "org.gradle.category": "platform" } }
+          ],
+          "files": [{ "name": "x-1.jar", "url": "x-1.jar" }]
+        }
+      ]
+    }
+    --- repo/g/x/1/x-1.jar
+    x
+    --- repo/g/y/1/y-1.pom
+    <project>
+      <!-- do_not_remove: published-with-gradle-metadata -->
+      <groupId>g</groupId><artifactId>y</artifactId><version>1</version>
+    </project>
+    --- repo/g/y/1/y-1.module
+    {
+      "formatVersion": "1.1",
+      "component": { "group": "g", "module": "y", "version": "1" },
+      "variants": [
+        {
+          "name": "runtime",
+          "dependencies": [
+            { "group": "g", "module": "bom", "version": { "requires": "1" }, "attributes": { "org.gradle.category": "enforced-platform" } }
+          ],
+          "files": [{ "name": "y-1.jar", "url": "y-1.jar" }]
+        }
+      ]
+    }
+    --- repo/g/y/1/y-1.jar
+    y
     --- build.toml
     repositories = [{ maven = "repo" }]
     [configurations.endorsed]
@@ -66,7 +108,9 @@ const ENDORSE: &str = indoc! {r#"
     attributes = { "org.gradle.category" = "platform" }
     [configurations.transitive]
     attributes = { "org.gradle.category" = "platform" }
+    [configurations.both]
     [dependencies]
+    both = ["g:x:1", "g:y:1"]
     endorsed = [{ module = "g:bom:1", endorse-strict-versions = true }, "g:other:1"]
     plain = ["g:bom:1", "g:other:1"]
     transitive = ["g:app:1"]

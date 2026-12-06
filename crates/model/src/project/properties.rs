@@ -30,7 +30,14 @@ struct Overrides {
 pub struct StartParameter<'a> {
     user_home: Option<&'a FsPath>,
     offline: bool,
+    locks: Locks,
     overrides: Overrides,
+}
+
+#[derive(Debug, Default)]
+pub struct Locks {
+    write: bool,
+    update: Vec<String>,
 }
 
 impl<'a> StartParameter<'a> {
@@ -74,8 +81,18 @@ impl<'a> StartParameter<'a> {
         Self {
             user_home,
             offline: false,
+            locks: Locks::default(),
             overrides,
         }
+    }
+
+    #[must_use]
+    pub fn locks(mut self, write: bool, update: Vec<String>) -> Self {
+        self.locks = Locks {
+            write: write || !update.is_empty(),
+            update,
+        };
+        self
     }
 
     #[must_use]
@@ -90,6 +107,7 @@ pub struct Properties {
     overrides: Overrides,
     gradle_user_home: Option<PathBuf>,
     offline: bool,
+    locks: Locks,
     user_home: Layer,
     projects: TiVec<ProjectId, Layer>,
 }
@@ -105,6 +123,7 @@ impl Properties {
             overrides: start.overrides,
             gradle_user_home: start.user_home.map(FsPath::to_path_buf),
             offline: start.offline,
+            locks: start.locks,
             user_home,
             projects,
         })
@@ -118,6 +137,16 @@ impl Properties {
     #[must_use]
     pub const fn is_offline(&self) -> bool {
         self.offline
+    }
+
+    #[must_use]
+    pub const fn writes_locks(&self) -> bool {
+        self.locks.write
+    }
+
+    #[must_use]
+    pub fn locks_to_update(&self) -> &[String] {
+        &self.locks.update
     }
 
     #[must_use]

@@ -12,7 +12,7 @@ use super::{
     AttributeValue, Exclude, ModuleDependency, NotationError, Repository, RichVersion,
     config::{GOOGLE_URL, MAVEN_CENTRAL_URL, REMOTE_SCHEMES},
     name::{Configuration as ConfigurationNoun, Name},
-    resolution::FailOn,
+    resolution::{FailOn, LockMode},
 };
 
 #[derive(Debug, Default, Deserialize)]
@@ -60,6 +60,19 @@ pub struct DependencyFile {
     pub dependencies: BTreeMap<Spanned<String>, Vec<DependencyNotation>>,
     pub constraints: BTreeMap<Spanned<String>, Vec<DependencyNotation>>,
     pub modules: IndexMap<Spanned<String>, ModuleFile>,
+    pub locking: LockingFile,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct LockingFile {
+    #[serde(default)]
+    pub lock_all_configurations: bool,
+    #[serde(default)]
+    pub lock_mode: LockMode,
+    pub lock_file: Option<String>,
+    #[serde(default)]
+    pub ignored_dependencies: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -216,6 +229,7 @@ pub struct StrategyFile {
     pub substitute: Vec<SubstitutionFile>,
     #[serde(default)]
     pub capabilities: Vec<CapabilityRuleFile>,
+    pub dependency_locking: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]

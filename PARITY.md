@@ -17,6 +17,8 @@
 - dependencies and constraints have no `because` reason, so rejection messages never add gradle's "because of the following reason" text
 - `--configuration` that matches nothing prints the matcher text in the report instead of failing the task
 - the `dependencies` report leaves out gradle's closing line about `--scan`
+- dependency lock state is read and rewritten under a file lock each time a configuration resolves, while gradle loads it once and writes it when the build finishes, normalising the file even without `--write-locks`; raddle prints neither `Persisted dependency lock state` nor the warning about changing modules
+- legacy per-configuration lock files under `gradle/dependency-locks`, buildscript locks and the composite-build substitution check are not supported; only the first out-of-date lock entry is reported, and lock failures do not appear in the `dependencies` report
 - maven repositories list versions from `maven-metadata.xml` only and have no unique snapshot versions; flat dir repositories list no versions; parent and bom versions are exact paths, not maven selectors
 - pom entities beyond xml's own are rejected, a `${...}` cycle is left unexpanded instead of failing, and optional and managed dependencies are not kept as variants or constraints
 - `latest.release` and `latest.integration` decide status by the `-SNAPSHOT` suffix; project components have no status

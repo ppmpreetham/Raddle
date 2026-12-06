@@ -6,7 +6,7 @@ use raddle_model::{AttributeValue, Build, ConfigurationId};
 use typed_index_collections::TiVec;
 
 use super::{
-    descriptor::{Attribute, AttributeValue as DeclaredValue, Dependency, Target, declared},
+    descriptor::{Attribute, AttributeValue as DeclaredValue, Dependency, Target, declared, declared_with},
     entities::{
         CapabilityConflicts, ComponentId, ComponentKey, ComponentState, Conflicts, EdgeId, EdgeState, ModuleId,
         ModuleKey, ModuleState, NodeId, NodeState, ROOT, Replacement, Resolved, Reuse, SelectorId, SelectorState,
@@ -25,6 +25,7 @@ pub struct ResolveState<'a> {
     pub(super) repositories: Repositories<'a>,
     pub(super) exclusions: Exclusions<'a>,
     pub(super) consumer: &'a [Attribute<'a>],
+    pub(super) root_dependencies: &'a [Dependency<'a>],
     pub(super) modules: TiVec<ModuleId, ModuleState<'a>>,
     pub(super) components: TiVec<ComponentId, ComponentState<'a>>,
     pub(super) nodes: TiVec<NodeId, NodeState<'a>>,
@@ -40,7 +41,7 @@ pub struct ResolveState<'a> {
 }
 
 impl<'a> ResolveState<'a> {
-    pub fn new(build: &'a Build, arena: &'a Bump, root: ConfigurationId) -> Self {
+    pub fn new(build: &'a Build, arena: &'a Bump, root: ConfigurationId, locks: &'a [Dependency<'a>]) -> Self {
         let configurations = build.configurations();
         let project = configurations.get(root).project();
         let consumer = ArenaVec::from_iter_in(
@@ -62,6 +63,7 @@ impl<'a> ResolveState<'a> {
             repositories: Repositories::new(build, configurations.repositories(project)),
             exclusions: Exclusions::new(arena),
             consumer,
+            root_dependencies: declared_with(arena, build, root, locks),
             modules: TiVec::new(),
             components: TiVec::new(),
             nodes: TiVec::new(),
@@ -234,6 +236,7 @@ impl<'a> ResolveState<'a> {
 
     pub fn dependencies(&self, node: NodeId) -> &'a [Dependency<'a>] {
         match self.nodes[node].variant {
+            Variant::Configuration(_) if node == ROOT => self.root_dependencies,
             Variant::Configuration(configuration) => declared(self.arena, self.build, configuration),
             Variant::Module(index) => match self.components[self.nodes[node].component].resolved {
                 Resolved::Module(metadata) => metadata.variants[index].dependencies,

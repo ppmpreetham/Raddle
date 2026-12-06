@@ -39,6 +39,17 @@ pub struct Start {
     user_home: Option<PathBuf>,
     #[arg(long = "offline", help = "Execute the build without accessing network resources.")]
     offline: bool,
+    #[arg(
+        long = "write-locks",
+        help = "Persists dependency resolution for locked configurations. Ignores existing locking information if it exists."
+    )]
+    write_locks: bool,
+    #[arg(
+        long = "update-locks",
+        value_name = "MODULES",
+        help = "Performs a partial update of the dependency lock. Allows passed-in module notations to change version."
+    )]
+    update_locks: Vec<String>,
 }
 
 impl Start {
@@ -59,6 +70,7 @@ impl Start {
             self.project_properties,
         )
         .offline(self.offline)
+        .locks(self.write_locks, self.update_locks)
     }
 }
 
