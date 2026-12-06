@@ -1,6 +1,6 @@
 use super::config::{
-    IVY_ALL_CONFS, IVY_ARROW, IVY_CONF_SEPARATOR, IVY_DEFAULT_MAPPING, IVY_LIST_SEPARATOR, IVY_PRIVATE_WILDCARD,
-    IVY_PUBLIC_WILDCARD, WILDCARD,
+    IVY_ABSENT_REVISION, IVY_ALL_CONFS, IVY_ARROW, IVY_CONF_SEPARATOR, IVY_DEFAULT_MAPPING, IVY_LIST_SEPARATOR,
+    IVY_PRIVATE_WILDCARD, IVY_PUBLIC_WILDCARD, WILDCARD,
 };
 
 #[derive(Debug)]
@@ -43,7 +43,7 @@ impl Context<'_> {
             "{}#{};{}",
             self.organisation,
             self.module,
-            self.revision.unwrap_or_default()
+            self.revision.unwrap_or(IVY_ABSENT_REVISION)
         )
     }
 
