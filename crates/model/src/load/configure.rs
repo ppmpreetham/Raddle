@@ -3,13 +3,15 @@ use typed_index_collections::{TiSlice, TiVec};
 
 use super::{
     Catalog, Configuration, ConfigurationId, Configurations, Dependency, FilePattern, LoadError, LoadErrorKind,
-    Options, Path, ProjectId, Projects, ReferenceError,
+    Options, Path, ProjectId, Projects, ReferenceError, ResolutionStrategy,
     config::DEFAULT_CONFIGURATION,
+    dependencies::StrategyFile,
     dependencies::{CatalogEntry, ConfigurationFile, DependencyFile, DependencyNotation},
     dependency::position,
     error::Source,
     file::{Reference, Unresolved},
     resolve::Declared,
+    strategy,
 };
 
 type Failure = (ProjectId, Unresolved);
@@ -22,7 +24,7 @@ pub fn configurations(
     sources: &mut TiVec<ProjectId, Option<Source>>,
 ) -> Result<Configurations, LoadError> {
     let mut configurations = TiVec::<ConfigurationId, Configuration>::new();
-    let mut links = TiVec::<ConfigurationId, (Vec<Reference>, Vec<Reference>)>::new();
+    let mut links = TiVec::<ConfigurationId, Link>::new();
     let mut repositories = Vec::with_capacity(files.len());
     let mut declarations = TiVec::<ProjectId, _>::with_capacity(files.len());
     files.into_iter_enumerated().for_each(|(project, file)| {
@@ -39,27 +41,15 @@ pub fn configurations(
                 .collect::<Vec<_>>(),
         );
         configuration_files.into_iter().for_each(|(name, file)| {
-            let ConfigurationFile {
-                description,
-                extends_from,
-                transitive,
-                can_be_resolved,
-                artifacts,
-            } = file;
-            configurations.push(Configuration {
-                project,
-                name: name.into_string(),
-                description,
-                transitive: transitive.unwrap_or(true),
-                resolvable: can_be_resolved.unwrap_or(true),
-            });
-            links.push((extends_from, artifacts));
+            let (configuration, link) = configuration(project, name.into_string(), file);
+            configurations.push(configuration);
+            links.push(link);
         });
         declarations.push((dependencies, constraints));
     });
     let built = links
-        .iter_enumerated()
-        .map(|(id, (extends_from, artifacts))| {
+        .into_iter_enumerated()
+        .map(|(id, (extends_from, artifacts, strategy))| {
             let project = configurations[id].project;
             let parents = extends_from
                 .iter()
@@ -70,7 +60,7 @@ pub fn configurations(
                 .map(|reference| declared.task(projects, project, reference))
                 .collect::<Result<Vec<_>, _>>();
             parents
-                .and_then(|parents| Ok((parents, tasks?)))
+                .and_then(|parents| Ok((parents, tasks?, strategy::resolve(strategy, projects, project)?)))
                 .map_err(|error| (project, error))
         })
         .collect::<Result<Vec<_>, Failure>>();
@@ -109,14 +99,47 @@ pub fn configurations(
         LoadError::from(LoadErrorKind::Reference { reason, src, span })
     })?;
     let count = configurations.len();
+    let links = built
+        .into_iter()
+        .zip(configurations.iter_mut())
+        .map(|((parents, tasks, strategy), configuration)| {
+            configuration.strategy = strategy;
+            (parents, tasks)
+        })
+        .collect::<Vec<_>>();
     Configurations::new(
         projects,
         configurations,
-        built.iter().map(|(parents, _)| parents.iter().copied()).collect(),
-        built.iter().map(|(_, tasks)| tasks.iter().copied()).collect(),
+        links.iter().map(|(parents, _)| parents.iter().copied()).collect(),
+        links.iter().map(|(_, tasks)| tasks.iter().copied()).collect(),
         Rows::grouped(count, pairs),
         repositories.into_iter().collect(),
         catalog,
+    )
+}
+
+type Link = (Vec<Reference>, Vec<Reference>, StrategyFile);
+
+fn configuration(project: ProjectId, name: String, file: ConfigurationFile) -> (Configuration, Link) {
+    let ConfigurationFile {
+        description,
+        extends_from,
+        transitive,
+        can_be_resolved,
+        artifacts,
+        resolution_strategy,
+    } = file;
+    let configuration = Configuration {
+        project,
+        name,
+        description,
+        transitive: transitive.unwrap_or(true),
+        resolvable: can_be_resolved.unwrap_or(true),
+        strategy: ResolutionStrategy::default(),
+    };
+    (
+        configuration,
+        (extends_from, artifacts, resolution_strategy.unwrap_or_default()),
     )
 }
 

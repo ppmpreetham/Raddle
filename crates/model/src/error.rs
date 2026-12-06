@@ -132,6 +132,10 @@ pub enum ReferenceError {
     Bundle(String),
     #[error("A dependency constraint declares a 'module' or a 'library'.")]
     Constraint,
+    #[error(transparent)]
+    Notation(#[from] NotationError),
+    #[error("Must specify version for target of dependency substitution")]
+    Unversioned,
 }
 
 #[derive(Debug, Error)]

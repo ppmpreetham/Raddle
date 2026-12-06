@@ -41,6 +41,18 @@ impl<'a> Requested<'a> {
 }
 
 impl Requested<'_> {
+    pub fn matches(self, constraint: &VersionConstraint) -> bool {
+        match self {
+            Self::Declared(declared) => declared == constraint,
+            Self::Required(version) => {
+                constraint.required() == version
+                    && constraint.preferred().is_empty()
+                    && constraint.strict().is_empty()
+                    && constraint.rejected().is_empty()
+            }
+        }
+    }
+
     pub fn is_empty(self) -> bool {
         match self {
             Self::Declared(constraint) => constraint.is_empty(),
@@ -108,6 +120,20 @@ impl<'a> Constraint<'a> {
                 .rejected
                 .iter()
                 .any(|rejected| Selector::parse(rejected).accepts(candidate))
+    }
+
+    pub fn accepts(self, candidate: &str) -> bool {
+        self.required.accepts(candidate) && !self.rejects(candidate)
+    }
+
+    pub fn can_be_stable(self) -> bool {
+        self.preferred.is_none_or(Selector::can_short_circuit)
+            && self.required.can_short_circuit()
+            && !self.strict
+            && self
+                .rejected
+                .iter()
+                .all(|rejected| Selector::parse(rejected).can_short_circuit())
     }
 
     pub const fn is_dynamic(self) -> bool {

@@ -314,3 +314,72 @@ fn rich_versions_and_constraints_resolve_like_gradle() {
         )
     );
 }
+
+const STRATEGIES: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["lib"]
+    --- repo/g/a/maven-metadata.xml
+    <metadata><versioning><versions><version>1</version><version>2</version></versions></versioning></metadata>
+    --- repo/g/a/1/a-1.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>
+    --- repo/g/a/2/a-2.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>2</version></project>
+    --- repo/g/b/1/b-1.pom
+    <project><groupId>g</groupId><artifactId>b</artifactId><version>1</version>
+      <dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId><version>2</version></dependency></dependencies>
+    </project>
+    --- repo/g/c/1/c-1.pom
+    <project><groupId>g</groupId><artifactId>c</artifactId><version>1</version></project>
+    --- repo/g/a/1/a-1.jar
+    a1
+    --- repo/g/c/1/c-1.jar
+    c1
+    --- repo/g/b/1/b-1.jar
+    b1
+    --- lib/build.toml
+    [configurations.default]
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.forced.resolution-strategy]
+    force = ["g:a:1"]
+    [configurations.substituted.resolution-strategy]
+    substitute = [
+        { module = "g:a", using = "g:c:1" },
+        { module = "g:b:1", using-project = ":lib", because = "local" },
+    ]
+    [configurations.strict.resolution-strategy]
+    fail-on = ["version-conflict"]
+    [configurations.dynamic.resolution-strategy]
+    fail-on = ["dynamic-versions"]
+    [configurations.changing.resolution-strategy]
+    fail-on = ["changing-versions"]
+    [dependencies]
+    forced = ["g:a:2", "g:b:1"]
+    substituted = ["g:a:1", "g:b:1"]
+    strict = ["g:a:1", "g:b:1"]
+    dynamic = ["g:a:+"]
+    changing = [{ module = "g:a:1", changing = true }]
+"#};
+
+#[test]
+fn resolution_strategies_apply_like_gradle() {
+    let dir = unpack(STRATEGIES).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let configurations = build.configurations();
+    let failures = configurations
+        .of(Projects::ROOT)
+        .map(|id| match raddle_deps::files(&build, id) {
+            Ok(_) => format!("{}: ok", configurations.get(id).name()),
+            Err(error) => std::iter::successors(std::error::Error::source(&error), |&cause| cause.source())
+                .fold(error.to_string(), |message, cause| format!("{message}\n> {cause}")),
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let report = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::Dependencies { configuration: None },
+    );
+    assert_fixture_snapshot!(STRATEGIES, format!("{report}\n{failures}\n"));
+}

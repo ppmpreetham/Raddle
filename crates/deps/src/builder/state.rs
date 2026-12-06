@@ -18,6 +18,7 @@ use super::{
 
 pub struct ResolveState<'a> {
     pub(super) build: &'a Build,
+    pub(super) root: ConfigurationId,
     pub(super) arena: &'a Bump,
     pub(super) repositories: Repositories<'a>,
     pub(super) exclusions: Exclusions<'a>,
@@ -38,6 +39,7 @@ impl<'a> ResolveState<'a> {
         let project = configurations.get(root).project();
         let mut state = Self {
             build,
+            root,
             arena,
             repositories: Repositories::new(build, configurations.repositories(project)),
             exclusions: Exclusions::new(arena),
@@ -92,7 +94,7 @@ impl<'a> ResolveState<'a> {
                 resolved: Resolved::Pending,
                 evicted: false,
                 rejected: false,
-                conflict: false,
+                conflict: Vec::new(),
             });
             self.modules[module].versions.push(component);
             component
@@ -160,6 +162,7 @@ impl<'a> ResolveState<'a> {
                     requires_selection: true,
                     reuse: Reuse::Never,
                     edges: 0,
+                    forcing: 0,
                     result: None,
                     prefer: None,
                 })

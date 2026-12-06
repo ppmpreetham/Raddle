@@ -22,6 +22,7 @@ pub struct ConfigurationFile {
     pub can_be_resolved: Option<bool>,
     #[serde(default)]
     pub artifacts: Vec<Spanned<String>>,
+    pub resolution_strategy: Option<StrategyFile>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -85,6 +86,8 @@ struct DependencyTable {
     #[serde(default)]
     exclude: Vec<Exclude>,
     version: Option<RichVersion>,
+    #[serde(default)]
+    changing: bool,
 }
 
 #[derive(Debug, Error)]
@@ -95,7 +98,7 @@ pub enum NotationProblem {
     Configuration,
     #[error("'transitive' and 'exclude' apply to 'module', 'library' and 'bundle' dependencies.")]
     Options,
-    #[error("Only a 'module' dependency declares a rich 'version'.")]
+    #[error("Only a 'module' dependency declares a rich 'version' or 'changing'.")]
     Version,
     #[error(transparent)]
     Module(#[from] NotationError),
@@ -115,8 +118,9 @@ impl TryFrom<DependencyTable> for DependencyNotation {
             transitive,
             exclude,
             version,
+            changing,
         } = table;
-        if version.is_some() && module.is_none() {
+        if (version.is_some() || changing) && module.is_none() {
             return Err(NotationProblem::Version);
         }
         let configurable = transitive.is_none() && exclude.is_empty();
@@ -131,7 +135,7 @@ impl TryFrom<DependencyTable> for DependencyNotation {
                 module
                     .into_inner()
                     .parse::<ModuleDependency>()?
-                    .configured(transitive, exclude, version),
+                    .configured((transitive, changing), exclude, version),
             ),
             (None, Some((entry, alias)), None, None) => Self::Catalog {
                 entry,
@@ -175,5 +179,76 @@ impl<'de> Visitor<'de> for NotationVisitor {
 impl<'de> Deserialize<'de> for DependencyNotation {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         deserializer.deserialize_any(NotationVisitor)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FailOn {
+    VersionConflict,
+    DynamicVersions,
+    ChangingVersions,
+    NonReproducibleResolution,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct StrategyFile {
+    #[serde(default)]
+    pub force: Vec<Spanned<String>>,
+    #[serde(default)]
+    pub fail_on: Vec<FailOn>,
+    #[serde(default)]
+    pub prefer_project_modules: bool,
+    #[serde(default)]
+    pub substitute: Vec<SubstitutionFile>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct SubstitutionTable {
+    pub module: Option<Spanned<String>>,
+    pub project: Option<Spanned<String>>,
+    pub using: Option<Spanned<String>>,
+    pub using_project: Option<Spanned<String>>,
+    pub because: Option<String>,
+}
+
+#[derive(Debug)]
+pub enum SelectorFile {
+    Module(Spanned<String>),
+    Project(Spanned<String>),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(try_from = "SubstitutionTable")]
+pub struct SubstitutionFile {
+    pub substituted: SelectorFile,
+    pub target: SelectorFile,
+    pub because: Option<String>,
+}
+
+#[derive(Debug, Error)]
+pub enum SubstitutionProblem {
+    #[error("A substitution declares exactly one of 'module' or 'project'.")]
+    Substituted,
+    #[error("A substitution declares exactly one of 'using' or 'using-project'.")]
+    Target,
+}
+
+impl TryFrom<SubstitutionTable> for SubstitutionFile {
+    type Error = SubstitutionProblem;
+
+    fn try_from(table: SubstitutionTable) -> Result<Self, SubstitutionProblem> {
+        let selector = |module, project, problem| match (module, project) {
+            (Some(module), None) => Ok(SelectorFile::Module(module)),
+            (None, Some(project)) => Ok(SelectorFile::Project(project)),
+            _ => Err(problem),
+        };
+        Ok(Self {
+            substituted: selector(table.module, table.project, SubstitutionProblem::Substituted)?,
+            target: selector(table.using, table.using_project, SubstitutionProblem::Target)?,
+            because: table.because,
+        })
     }
 }

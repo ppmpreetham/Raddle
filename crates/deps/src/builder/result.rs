@@ -124,17 +124,25 @@ impl<'a> ResolveState<'a> {
     pub fn label(&self, edge: EdgeId) -> impl fmt::Display {
         fmt::from_fn(move |f| {
             write!(f, "{}", self.selector_display(edge))?;
-            let Target::Module { version, .. } = self.edges[edge].dependency.target else {
+            let Some(selected) = self.target(edge).map(|node| self.nodes[node].component) else {
                 return Ok(());
             };
-            match self
-                .target(edge)
-                .map(|node| self.components[self.nodes[node].component].key)
-            {
-                Some(ComponentKey::Module { version: chosen, .. }) if chosen != version.required() => {
-                    write!(f, " -> {chosen}")
+            match (self.edges[edge].requested, self.components[selected].key) {
+                (
+                    Target::Module { module, version },
+                    ComponentKey::Module {
+                        module: chosen,
+                        version: actual,
+                    },
+                ) if module == chosen => {
+                    if version.required() == actual {
+                        Ok(())
+                    } else {
+                        write!(f, " -> {actual}")
+                    }
                 }
-                _ => Ok(()),
+                (Target::Project(project), ComponentKey::Project(actual)) if project == actual => Ok(()),
+                _ => write!(f, " -> {}", self.component_display(selected)),
             }
         })
     }

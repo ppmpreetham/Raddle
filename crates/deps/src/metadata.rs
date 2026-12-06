@@ -5,7 +5,7 @@ use bumpalo::{Bump, collections::Vec as ArenaVec};
 use super::{
     config::{
         JAR_EXTENSION, JAR_TYPES, KNOWN_SCOPES, MAVEN_SELECTORS, MODULE_SEPARATOR, PARENT_DEPTH, POM_EXTENSION,
-        RUNTIME_SCOPES, TYPE_CLASSIFIERS, WILDCARD,
+        RUNTIME_SCOPES, SNAPSHOT_SUFFIX, TYPE_CLASSIFIERS, WILDCARD,
     },
     descriptor::{Artifact, Coordinates, Dependency, Exclude, Metadata, Target},
     error::Failure,
@@ -35,6 +35,7 @@ pub fn located<'a>(
         if candidates.iter().any(|candidate| candidate.is_file()) {
             return Ok(arena.alloc(Metadata {
                 repository: index,
+                changing: version.ends_with(SNAPSHOT_SUFFIX),
                 packaging: JAR_EXTENSION,
                 dependencies: &[],
             }));
@@ -59,19 +60,21 @@ fn pom<'a>(
     }
     let poms = read_chain(repositories, path)?;
     let chain = Chain::new(&poms);
-    let (group, artifact, _) = chain.coordinates(0);
+    let (group, artifact, version) = chain.coordinates(0);
     if let Some((relocated_group, relocated_artifact, relocated_version)) = chain.relocation() {
         if relocated_group == group && relocated_artifact == artifact {
             let path = find_pom(repositories, &relocated_group, &relocated_artifact, &relocated_version)?;
             let relocated = pom(repositories, arena, repository, path, depth + 1)?;
             return Ok(arena.alloc(Metadata {
                 repository: relocated.repository,
+                changing: relocated.changing,
                 packaging: POM_EXTENSION,
                 dependencies: relocated.dependencies,
             }));
         }
         return Ok(arena.alloc(Metadata {
             repository,
+            changing: false,
             packaging: POM_EXTENSION,
             dependencies: arena.alloc_slice_fill_iter([Dependency {
                 target: Target::Module {
@@ -85,6 +88,7 @@ fn pom<'a>(
                 artifact: None,
                 transitive: true,
                 constraint: false,
+                changing: false,
                 excludes: &[],
             }]),
         }));
@@ -107,6 +111,7 @@ fn pom<'a>(
         .map(|declared| dependency(arena, declared));
     Ok(arena.alloc(Metadata {
         repository,
+        changing: version.ends_with(SNAPSHOT_SUFFIX),
         packaging: arena.alloc_str(&chain.packaging()),
         dependencies: ArenaVec::from_iter_in(dependencies, arena).into_bump_slice(),
     }))
@@ -210,6 +215,7 @@ fn dependency(arena: &Bump, declared: PomDependency) -> Dependency<'_> {
         }),
         transitive: true,
         constraint: false,
+        changing: false,
         excludes: arena.alloc_slice_fill_iter(exclusions.iter().map(|(group, module)| Exclude {
             group: wildcard(group),
             module: wildcard(module),

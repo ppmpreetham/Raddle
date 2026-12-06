@@ -116,7 +116,7 @@ pub struct ComponentState<'a> {
     pub(super) resolved: Resolved<'a>,
     pub(super) evicted: bool,
     pub(super) rejected: bool,
-    pub(super) conflict: bool,
+    pub(super) conflict: Vec<ComponentId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,6 +166,8 @@ pub struct NodeState<'a> {
 #[derive(Debug)]
 pub struct EdgeState<'a> {
     pub(super) from: NodeId,
+    pub(super) requested: Target<'a>,
+    pub(super) forced: bool,
     pub(super) dependency: &'a Dependency<'a>,
     pub(super) transitive: bool,
     pub(super) selector: Option<SelectorId>,
@@ -204,6 +206,7 @@ pub struct SelectorState<'a> {
     pub(super) requires_selection: bool,
     pub(super) reuse: Reuse,
     pub(super) edges: usize,
+    pub(super) forcing: usize,
     pub(super) result: Option<IdResult<'a>>,
     pub(super) prefer: Option<IdResult<'a>>,
 }

@@ -30,9 +30,10 @@ impl<'a> ResolveState<'a> {
     }
 
     pub fn detach_from_target_nodes(&mut self, edge: EdgeId) {
-        while let Some(node) = self.edges[edge].targets.pop() {
-            self.remove_incoming_edge(node, edge);
-        }
+        let mut targets = std::mem::take(&mut self.edges[edge].targets);
+        targets.iter().for_each(|&node| self.remove_incoming_edge(node, edge));
+        targets.clear();
+        self.edges[edge].targets = targets;
         self.edges[edge].failure = None;
     }
 
@@ -71,11 +72,15 @@ impl<'a> ResolveState<'a> {
 
     fn calculate_constraint_targets(&mut self, edge: EdgeId, target: ComponentId) {
         let module = self.components[target].module;
-        (0..self.modules[module].unattached.len()).for_each(|index| {
-            let unattached = self.modules[module].unattached.get(index).copied();
-            if let Some(unattached) = unattached.filter(|&unattached| !self.edges[unattached].dependency.constraint) {
+        let mut cursor = 0;
+        (0..self.modules[module].unattached.len()).for_each(|_| {
+            let Some(&unattached) = self.modules[module].unattached.get(cursor) else {
+                return;
+            };
+            if !self.edges[unattached].dependency.constraint {
                 self.attach_to_target_nodes(unattached);
             }
+            cursor += usize::from(self.modules[module].unattached.get(cursor) == Some(&unattached));
         });
         (0..self.components[target].nodes.len()).for_each(|index| {
             let node = self.components[target].nodes[index];

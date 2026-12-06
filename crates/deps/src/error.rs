@@ -47,6 +47,15 @@ Versions that do not match:",
     }
 }
 
+struct Requested<'a>(Option<&'a str>);
+
+impl fmt::Display for Requested<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0
+            .map_or(Ok(()), |requested| write!(f, " (Requested: {requested})"))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("{0}")]
 pub struct Reason(pub String);
@@ -69,9 +78,10 @@ pub enum Failure {
         unmatched: Vec<String>,
         locations: Vec<PathBuf>,
     },
-    #[error("Could not resolve {selector}.")]
-    Rejected {
+    #[error("Could not resolve {selector}{}.", Requested(.requested.as_deref()))]
+    Unresolved {
         selector: String,
+        requested: Option<String>,
         #[source]
         reason: Reason,
     },

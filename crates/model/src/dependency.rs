@@ -1,5 +1,6 @@
 mod catalog;
 mod module;
+mod strategy;
 mod version;
 
 use std::{fmt, iter, path::PathBuf, slice};
@@ -13,6 +14,7 @@ use typed_index_collections::{TiSlice, TiVec};
 pub(crate) use catalog::normalized;
 pub(crate) use catalog::{Catalog, CatalogVersion, Library};
 pub use module::{Exclude, Module, ModuleDependency};
+pub use strategy::{ComponentSelector, ConflictResolution, ResolutionStrategy, Substitute, Substitution};
 pub use version::{RichVersion, VersionConstraint};
 
 use super::{
@@ -67,6 +69,7 @@ pub struct Configuration {
     pub(crate) description: Option<String>,
     pub(crate) transitive: bool,
     pub(crate) resolvable: bool,
+    pub(crate) strategy: ResolutionStrategy,
 }
 
 #[derive(Debug)]
@@ -252,6 +255,11 @@ impl Configuration {
     #[must_use]
     pub const fn is_resolvable(&self) -> bool {
         self.resolvable
+    }
+
+    #[must_use]
+    pub const fn strategy(&self) -> &ResolutionStrategy {
+        &self.strategy
     }
 }
 

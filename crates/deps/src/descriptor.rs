@@ -67,12 +67,14 @@ pub struct Dependency<'a> {
     pub artifact: Option<Artifact<'a>>,
     pub transitive: bool,
     pub constraint: bool,
+    pub changing: bool,
     pub excludes: &'a [Exclude<'a>],
 }
 
 #[derive(Debug)]
 pub struct Metadata<'a> {
     pub repository: usize,
+    pub changing: bool,
     pub packaging: &'a str,
     pub dependencies: &'a [Dependency<'a>],
 }
@@ -98,6 +100,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 }),
                 transitive: dependency.is_transitive(),
                 constraint: false,
+                changing: dependency.is_changing(),
                 excludes: excludes(dependency.excludes()),
             }),
             Declared::Library {
@@ -111,6 +114,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 artifact: None,
                 transitive,
                 constraint: false,
+                changing: false,
                 excludes: excludes(declared),
             }),
             Declared::Project(target) => Some(Dependency {
@@ -119,6 +123,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 artifact: None,
                 transitive: true,
                 constraint: false,
+                changing: false,
                 excludes: &[],
             }),
             Declared::Constraint {
@@ -130,6 +135,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 artifact: None,
                 transitive: false,
                 constraint: true,
+                changing: false,
                 excludes: &[],
             }),
             Declared::Files(_) => None,

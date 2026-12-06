@@ -56,7 +56,7 @@ impl<'a> ResolveState<'a> {
     pub fn compute_selector(&mut self, edge: EdgeId, ancestors: StrictVersions<'a>, defer: bool) -> bool {
         let target = self.edges[edge].dependency.target;
         let by_ancestor = match target {
-            Target::Module { module, .. } => ancestors.contains(module),
+            Target::Module { module, .. } => !self.edges[edge].forced && ancestors.contains(module),
             Target::Project(_) => false,
         };
         let selector = self.selector(target, by_ancestor);
@@ -64,7 +64,7 @@ impl<'a> ResolveState<'a> {
             return false;
         }
         self.clear_selector(edge);
-        self.use_selector(selector, defer);
+        self.use_selector(selector, self.edges[edge].forced, defer);
         self.edges[edge].selector = Some(selector);
         true
     }
@@ -73,21 +73,31 @@ impl<'a> ResolveState<'a> {
         self.edges[edge]
             .selector
             .take()
-            .is_some_and(|selector| self.release_selector(selector))
+            .is_some_and(|selector| self.release_selector(selector, self.edges[edge].forced))
     }
 
-    fn use_selector(&mut self, selector: SelectorId, defer: bool) {
+    fn use_selector(&mut self, selector: SelectorId, forced: bool, defer: bool) {
+        let state = &mut self.selectors[selector];
+        if forced {
+            state.forcing += 1;
+            state.requires_selection |= state.forcing == 1;
+        }
         self.selectors[selector].edges += 1;
         if self.selectors[selector].edges == 1 {
             self.add_selector(self.selectors[selector].module, selector, defer);
         }
     }
 
-    fn release_selector(&mut self, selector: SelectorId) -> bool {
+    fn release_selector(&mut self, selector: SelectorId, forced: bool) -> bool {
         let state = &mut self.selectors[selector];
+        let no_longer_forced = forced && {
+            state.forcing -= 1;
+            state.forcing == 0
+        };
         state.edges -= 1;
         if state.edges > 0 {
-            return false;
+            state.requires_selection |= no_longer_forced;
+            return no_longer_forced;
         }
         let module = state.module;
         let needs_selection = !state.requires_selection && state.reuse.mark();
@@ -125,6 +135,7 @@ impl<'a> ResolveState<'a> {
             },
         };
         state.list.insert(index, selector);
+        state.forced |= selectors[selector].forcing > 0;
     }
 
     pub fn remove_selector(&mut self, module: ModuleId, selector: SelectorId) {

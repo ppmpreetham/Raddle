@@ -16,7 +16,8 @@ pub use action::{Action, Command, FilePattern, FileSource, MissingValue};
 pub use builtin::Builtin;
 pub use config::SEPARATOR;
 pub use dependency::{
-    Configuration, Configurations, Declared, Exclude, Module, ModuleDependency, Repository, VersionConstraint,
+    ComponentSelector, Configuration, Configurations, ConflictResolution, Declared, Exclude, Module, ModuleDependency,
+    Repository, ResolutionStrategy, Substitute, Substitution, VersionConstraint,
 };
 pub use error::{CatalogError, LoadError, LoadErrorKind, NotationError, ReferenceError};
 pub use load::load;

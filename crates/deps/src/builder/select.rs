@@ -79,6 +79,14 @@ impl<'a> ResolveState<'a> {
                     .any(|&source| self.replace_with_better(&mut results, source));
             }
         }
+        if let Some(forced) = results
+            .iter()
+            .find(|registration| self.selectors[registration.selector].forcing > 0)
+        {
+            let choice = self.result(forced.source).expect("registered selectors are resolved")?;
+            candidates.push(self.component_for(module, choice));
+            return Ok(());
+        }
         let mut failure = None;
         results.iter().enumerate().for_each(|(index, registration)| {
             if results[..index].iter().any(|seen| seen.source == registration.source) {
@@ -180,7 +188,12 @@ impl<'a> ResolveState<'a> {
             .copied()
             .find(|&candidate| Some(self.components[candidate].key.version()) == best)
             .unwrap_or(candidates[0]);
-        self.components[selected].conflict = true;
+        candidates.iter().for_each(|&candidate| {
+            let conflict = &mut self.components[selected].conflict;
+            if !conflict.contains(&candidate) {
+                conflict.push(candidate);
+            }
+        });
         selected
     }
 }

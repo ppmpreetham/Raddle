@@ -2,6 +2,7 @@ mod chooser;
 mod edge;
 mod entities;
 mod filter;
+mod message;
 mod module;
 mod node;
 mod pending;
@@ -10,6 +11,7 @@ mod select;
 mod selector;
 mod state;
 mod strict;
+mod substitute;
 mod validate;
 
 use std::marker::PhantomData;

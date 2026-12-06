@@ -155,9 +155,12 @@ impl<'a> ResolveState<'a> {
         }
         let transitive = self.nodes[node].transitive;
         let start = self.edges.len();
-        self.dependencies(node).iter().for_each(|dependency| {
+        self.dependencies(node).iter().for_each(|requested| {
+            let (dependency, forced) = self.substitute(requested);
             self.edges.push(EdgeState {
                 from: node,
+                requested: requested.target,
+                forced,
                 dependency,
                 transitive: transitive && dependency.transitive,
                 selector: None,

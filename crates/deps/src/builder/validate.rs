@@ -1,9 +1,7 @@
-use std::fmt::{self, Write};
+use raddle_model::ConflictResolution;
 
 use super::{
-    config::{CONSTRAINT_PATH, DEPENDENCY_PATH, MODULE_SEPARATOR, PATH_ARROW, RUNTIME_VARIANT},
-    descriptor::Target,
-    entities::{ComponentKey, EdgeId, ModuleId, ModuleKey, NodeId, Variant},
+    entities::{ComponentId, EdgeId, ModuleId, Resolved, SelectorId},
     error::{Failure, Reason},
     state::ResolveState,
     version::Constraint,
@@ -11,129 +9,102 @@ use super::{
 
 impl ResolveState<'_> {
     pub fn validate(&mut self) {
+        let strategy = self.build.configurations().get(self.root).strategy();
         (0..self.modules.len()).map(ModuleId::from).for_each(|module| {
-            let Some(selected) = self.modules[module]
-                .selected
-                .filter(|&selected| self.components[selected].rejected)
-            else {
+            let Some(selected) = self.modules[module].selected else {
                 return;
             };
-            (0..self.components[selected].nodes.len()).for_each(|index| {
-                let node = self.components[selected].nodes[index];
-                (0..self.nodes[node].incoming.len()).for_each(|edge| {
-                    self.reject(module, self.nodes[node].incoming[edge]);
+            if self.components[selected].rejected {
+                self.each_incoming(selected, |state, edge| {
+                    let reason = state.rejection(module);
+                    state.fail_edge(edge, reason);
                 });
-            });
-            (0..self.modules[module].unattached.len()).for_each(|edge| {
-                self.reject(module, self.modules[module].unattached[edge]);
-            });
+                (0..self.modules[module].unattached.len()).for_each(|index| {
+                    let edge = self.modules[module].unattached[index];
+                    let reason = self.rejection(module);
+                    self.fail_edge(edge, reason);
+                });
+                return;
+            }
+            if strategy.fails_on_dynamic() {
+                self.validate_dynamic_selectors(module, selected);
+            }
+            if strategy.fails_on_changing() {
+                self.validate_changing_versions(selected);
+            }
+            if strategy.conflict() == ConflictResolution::Strict {
+                self.validate_version_conflicts(module, selected);
+            }
         });
     }
 
-    fn reject(&mut self, module: ModuleId, edge: EdgeId) {
-        let failure = Failure::Rejected {
-            selector: self.selector_display(edge).to_string(),
-            reason: Reason(self.rejection(module)),
-        };
-        let failure = self.fail(failure);
+    fn each_incoming(&mut self, selected: ComponentId, mut visit: impl FnMut(&mut Self, EdgeId)) {
+        (0..self.components[selected].nodes.len()).for_each(|index| {
+            let node = self.components[selected].nodes[index];
+            (0..self.nodes[node].incoming.len()).for_each(|edge| visit(self, self.nodes[node].incoming[edge]));
+        });
+    }
+
+    fn fail_edge(&mut self, edge: EdgeId, reason: String) {
+        let requested = self.selector_display(edge).to_string();
+        let attempted = self.attempted_display(edge).to_string();
+        let failure = self.fail(Failure::Unresolved {
+            requested: (attempted != requested).then_some(requested),
+            selector: attempted,
+            reason: Reason(reason),
+        });
         self.edges[edge].failure = Some(failure);
     }
 
-    fn rejection(&self, module: ModuleId) -> String {
-        let reject_all = self.modules[module].selectors.list.iter().any(|&selector| {
-            self.selectors[selector]
-                .constraint
-                .is_some_and(Constraint::is_reject_all)
-        });
-        let id = self.module_display(module);
-        let mut message = if reject_all {
-            format!("Module '{id}' has been rejected:\n")
-        } else {
-            format!("Cannot find a version of '{id}' that satisfies the version constraints:\n")
-        };
-        let selected = self.modules[module].selected;
-        selected
-            .into_iter()
-            .flat_map(|component| &self.components[component].nodes)
-            .flat_map(|&node| &self.nodes[node].incoming)
-            .chain(&self.modules[module].unattached)
-            .for_each(|&edge| {
-                self.paths_to(edge, &mut Vec::new(), &mut Vec::new(), &mut |path| {
-                    let header = if self.edges[edge].dependency.constraint {
-                        CONSTRAINT_PATH
-                    } else {
-                        DEPENDENCY_PATH
-                    };
-                    let names = fmt::from_fn(|f| {
-                        path.iter().rev().enumerate().try_for_each(|(index, &node)| {
-                            if index > 0 {
-                                f.write_str(PATH_ARROW)?;
-                            }
-                            write!(f, "{}", self.node_display(node))
-                        })
-                    });
-                    writeln!(
-                        message,
-                        "   {header}: {names}{PATH_ARROW}'{}'",
-                        self.selector_display(edge)
-                    )
-                    .ok();
-                });
-            });
-        message
-    }
-
-    fn paths_to(
-        &self,
-        edge: EdgeId,
-        path: &mut Vec<NodeId>,
-        seen: &mut Vec<NodeId>,
-        visit: &mut impl FnMut(&[NodeId]),
-    ) {
-        let from = self.edges[edge].from;
-        if seen.contains(&from) {
+    fn validate_dynamic_selectors(&mut self, module: ModuleId, selected: ComponentId) {
+        let selectors = &self.modules[module].selectors.list;
+        let constraint = |selector: SelectorId| self.selectors[selector].constraint;
+        let dynamic = |selector: SelectorId| constraint(selector).is_some_and(Constraint::is_dynamic);
+        if selectors.is_empty() || !selectors.iter().any(|&selector| dynamic(selector)) {
             return;
         }
-        seen.push(from);
-        path.push(from);
-        match self.nodes[from].incoming.as_slice() {
-            [] => visit(path),
-            incoming => incoming.iter().for_each(|&dependent| {
-                let depth = path.len();
-                self.paths_to(dependent, path, seen, visit);
-                path.truncate(depth);
-            }),
+        let version = self.components[selected].key.version();
+        let all_dynamic = selectors.iter().all(|&selector| dynamic(selector));
+        let accepted = !all_dynamic
+            && selectors
+                .iter()
+                .try_fold(false, |accepted, &selector| match constraint(selector) {
+                    Some(constraint) if constraint.is_dynamic() && !constraint.can_be_stable() => Err(()),
+                    Some(constraint) if !constraint.is_dynamic() => Ok(accepted || constraint.accepts(version)),
+                    Some(_) | None => Ok(accepted),
+                })
+                .unwrap_or(false);
+        if !accepted {
+            self.each_incoming(selected, |state, edge| {
+                let reason = format!(
+                    "Could not resolve {}: Resolution strategy disallows usage of dynamic versions",
+                    state.attempted_display(edge)
+                );
+                state.fail_edge(edge, reason);
+            });
         }
     }
 
-    fn module_display(&self, module: ModuleId) -> impl fmt::Display {
-        fmt::from_fn(move |f| match self.modules[module].key {
-            ModuleKey::Module(coordinates) => write!(f, "{coordinates}"),
-            ModuleKey::Project(project) => write!(f, "{}", self.build.projects().path(project)),
-        })
+    fn validate_changing_versions(&mut self, selected: ComponentId) {
+        let changing = matches!(self.components[selected].resolved, Resolved::Module(metadata) if metadata.changing);
+        self.each_incoming(selected, |state, edge| {
+            if changing || state.edges[edge].dependency.changing {
+                let reason = format!(
+                    "Could not resolve {}: Resolution strategy disallows usage of changing versions",
+                    state.attempted_display(edge)
+                );
+                state.fail_edge(edge, reason);
+            }
+        });
     }
 
-    fn node_display(&self, node: NodeId) -> impl fmt::Display {
-        fmt::from_fn(move |f| {
-            let state = &self.nodes[node];
-            match self.components[state.component].key {
-                ComponentKey::Module { module, version } => write!(f, "{module}{MODULE_SEPARATOR}{version}")?,
-                ComponentKey::Project(project) => write!(f, "{}", self.build.projects().display(project))?,
-            }
-            match state.variant {
-                Variant::Configuration(configuration) => {
-                    write!(f, " ({})", self.build.configurations().get(configuration).name())
-                }
-                Variant::Runtime => write!(f, " ({RUNTIME_VARIANT})"),
-            }
-        })
-    }
-
-    pub fn selector_display(&self, edge: EdgeId) -> impl fmt::Display {
-        fmt::from_fn(move |f| match self.edges[edge].dependency.target {
-            Target::Project(project) => write!(f, "project {}", self.build.projects().path(project)),
-            Target::Module { module, version } if version.is_empty() => write!(f, "{module}"),
-            Target::Module { module, version } => write!(f, "{module}{MODULE_SEPARATOR}{version}"),
-        })
+    fn validate_version_conflicts(&mut self, module: ModuleId, selected: ComponentId) {
+        if self.components[selected].conflict.is_empty() {
+            return;
+        }
+        self.each_incoming(selected, |state, edge| {
+            let reason = state.version_conflict(module, selected).to_string();
+            state.fail_edge(edge, reason);
+        });
     }
 }
