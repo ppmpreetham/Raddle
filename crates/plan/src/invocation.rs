@@ -7,11 +7,22 @@ use super::{
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Invocation<'a> {
-    Dependencies { configuration: Option<&'a str> },
+    Dependencies {
+        configuration: Option<&'a str>,
+    },
+    DependencyInsight {
+        configuration: Option<&'a str>,
+        dependency: Option<&'a str>,
+        single_path: bool,
+    },
     Help(Option<TaskHelp<'a>>),
     Projects,
-    Properties { property: Option<&'a str> },
-    Tasks { all: bool },
+    Properties {
+        property: Option<&'a str>,
+    },
+    Tasks {
+        all: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +48,11 @@ impl Invocation<'_> {
     pub const fn default_for(builtin: Builtin) -> Self {
         match builtin {
             Builtin::Dependencies => Self::Dependencies { configuration: None },
+            Builtin::DependencyInsight => Self::DependencyInsight {
+                configuration: None,
+                dependency: None,
+                single_path: false,
+            },
             Builtin::Help => Self::Help(None),
             Builtin::Projects => Self::Projects,
             Builtin::Properties => Self::Properties { property: None },
@@ -59,6 +75,11 @@ pub fn invocation<'t>(
     match builtin {
         Builtin::Dependencies => Ok(Invocation::Dependencies {
             configuration: value(TaskOption::Configuration).flatten(),
+        }),
+        Builtin::DependencyInsight => Ok(Invocation::DependencyInsight {
+            configuration: value(TaskOption::Configuration).flatten(),
+            dependency: value(TaskOption::Dependency).flatten(),
+            single_path: value(TaskOption::SinglePath).is_some(),
         }),
         Builtin::Help => value(TaskOption::Task)
             .flatten()

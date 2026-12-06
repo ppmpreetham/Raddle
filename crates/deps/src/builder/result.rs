@@ -3,8 +3,8 @@ use std::{fmt, path::PathBuf};
 use raddle_model::ConfigurationId;
 
 use super::{
-    descriptor::{Artifact, Coordinates, Location, Metadata, Target, Variant as ModuleVariant},
-    entities::{ComponentKey, EdgeId, NodeId, ROOT, Resolved, Variant},
+    descriptor::{Artifact, Attribute, Coordinates, Location, Metadata, Target, Variant as ModuleVariant},
+    entities::{ComponentId, ComponentKey, EdgeId, NodeId, ROOT, Resolved, Variant},
     error::Failure,
     repository::Root,
     state::ResolveState,
@@ -184,5 +184,84 @@ impl<'a> ResolveState<'a> {
                 _ => write!(f, " -> {}", self.component_display(selected)),
             }
         })
+    }
+
+    pub fn dependency_results(&self) -> Vec<EdgeId> {
+        let mut visited = vec![self.nodes[ROOT].component];
+        let mut results = Vec::new();
+        self.collect_results(self.nodes[ROOT].component, &mut visited, &mut results);
+        results
+    }
+
+    fn collect_results(&self, component: ComponentId, visited: &mut Vec<ComponentId>, results: &mut Vec<EdgeId>) {
+        let edges = self.components[component]
+            .nodes
+            .iter()
+            .filter(|&&node| self.order.contains(&node))
+            .flat_map(|&node| &self.nodes[node].outgoing);
+        for &edge in edges {
+            results.push(edge);
+            if let Some(selected) = self.selected(edge)
+                && !visited.contains(&selected)
+            {
+                visited.push(selected);
+                self.collect_results(selected, visited, results);
+            }
+        }
+    }
+
+    pub fn selected(&self, edge: EdgeId) -> Option<ComponentId> {
+        self.target(edge).map(|node| self.nodes[node].component)
+    }
+
+    pub fn origin(&self, edge: EdgeId) -> ComponentId {
+        self.nodes[self.edges[edge].from].component
+    }
+
+    pub fn incoming(&self, component: ComponentId) -> impl Iterator<Item = EdgeId> {
+        self.components[component]
+            .nodes
+            .iter()
+            .flat_map(|&node| &self.nodes[node].incoming)
+            .copied()
+            .filter(|&edge| self.order.contains(&self.edges[edge].from))
+    }
+
+    pub fn requested(&self, edge: EdgeId) -> Target<'a> {
+        self.edges[edge].requested
+    }
+
+    pub fn component_key(&self, component: ComponentId) -> ComponentKey<'a> {
+        self.components[component].key
+    }
+
+    pub fn selected_variants(&self, component: ComponentId) -> impl Iterator<Item = NodeId> {
+        self.components[component]
+            .nodes
+            .iter()
+            .copied()
+            .filter(|node| self.order.contains(node))
+    }
+
+    pub fn variant_attributes(&self, node: NodeId) -> &'a [Attribute<'a>] {
+        match (
+            self.nodes[node].variant,
+            self.components[self.nodes[node].component].resolved,
+        ) {
+            (Variant::Module(index), Resolved::Module(metadata)) => metadata.variants[index].attributes,
+            _ => &[],
+        }
+    }
+
+    pub fn failure_message(&self, edge: EdgeId) -> Option<&Failure> {
+        self.failure(edge).map(|failure| &self.failures[failure])
+    }
+
+    pub fn edge_attributes(&self, edge: EdgeId) -> &'a [Attribute<'a>] {
+        self.edges[edge].dependency.attributes
+    }
+
+    pub const fn consumer(&self) -> &'a [Attribute<'a>] {
+        self.consumer
     }
 }

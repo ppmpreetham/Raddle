@@ -7,6 +7,7 @@ current: :
 : (root project 'demo')
 :copy
 :dependencies
+:dependencyInsight
 :help
 :projects
 :properties

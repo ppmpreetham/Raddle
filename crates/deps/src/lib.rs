@@ -13,10 +13,10 @@ use config::MODULE_SEPARATOR;
 use raddle_model::{Build, ConfigurationId, Declared, VersionConstraint};
 
 use builder::DependencyGraphBuilder;
-pub use builder::{EdgeId, NodeId, ROOT, Resolution};
+pub use builder::{ComponentId, EdgeId, NodeId, ROOT, Resolution};
 pub use bumpalo::Bump as Arena;
 pub use error::{Failure, ResolveError};
-pub use result::File;
+pub use result::{Entry, File, Header, Insight, Requested, Row, Section, Variant};
 pub use version::{Selector, compare};
 
 #[must_use]

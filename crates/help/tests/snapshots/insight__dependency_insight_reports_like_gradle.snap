@@ -1,0 +1,104 @@
+---
+source: crates/help/tests/insight.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n--- repo/g/a/2/a-2.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>2</version></project>\n--- repo/g/b/1/b-1.pom\n<project><groupId>g</groupId><artifactId>b</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId><version>1</version></dependency></dependencies>\n</project>\n--- repo/g/c/1/c-1.pom\n<project><groupId>g</groupId><artifactId>c</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>b</artifactId><version>1</version></dependency></dependencies>\n</project>\n--- repo/g/x/1/x-1.pom\n<project>\n  <!-- do_not_remove: published-with-gradle-metadata -->\n  <groupId>g</groupId><artifactId>x</artifactId><version>1</version>\n</project>\n--- repo/g/x/1/x-1.module\n{\n  \"formatVersion\": \"1.1\",\n  \"component\": { \"group\": \"g\", \"module\": \"x\", \"version\": \"1\" },\n  \"variants\": [\n    {\n      \"name\": \"runtime\",\n      \"attributes\": { \"org.gradle.usage\": \"java-runtime\" },\n      \"capabilities\": [{ \"group\": \"g\", \"name\": \"x\", \"version\": \"1\" }, { \"group\": \"g\", \"name\": \"log\", \"version\": \"1\" }]\n    }\n  ]\n}\n--- repo/g/y/2/y-2.pom\n<project>\n  <!-- do_not_remove: published-with-gradle-metadata -->\n  <groupId>g</groupId><artifactId>y</artifactId><version>2</version>\n</project>\n--- repo/g/y/2/y-2.module\n{\n  \"formatVersion\": \"1.1\",\n  \"component\": { \"group\": \"g\", \"module\": \"y\", \"version\": \"2\" },\n  \"variants\": [\n    {\n      \"name\": \"runtime\",\n      \"attributes\": { \"org.gradle.usage\": \"java-runtime\" },\n      \"capabilities\": [{ \"group\": \"g\", \"name\": \"y\", \"version\": \"2\" }, { \"group\": \"g\", \"name\": \"log\", \"version\": \"2\" }]\n    }\n  ]\n}\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.runtime]\nattributes = { \"org.gradle.usage\" = \"java-runtime\" }\n[configurations.forced.resolution-strategy]\nforce = [\"g:a:1\"]\n[configurations.capability.resolution-strategy]\ncapabilities = [{ capability = \"g:log\", select-highest-version = true }]\n[dependencies]\nruntime = [\"g:a:2\", \"g:c:1\", \"g:missing:1\"]\nforced = [\"g:a:2\", \"g:b:1\"]\ncapability = [\"g:x:1\", \"g:y:2\"]\n[constraints]\nruntime = [\"g:b:1\"]\n"
+---
+## conflict
+g:a:2
+  Variant runtime:
+    | Attribute Name   | Provided | Requested    |
+    |------------------|----------|--------------|
+    | org.gradle.usage |          | java-runtime |
+   Selection reasons:
+      - By conflict resolution: between versions 2 and 1
+
+g:a:2
+/--- runtime
+
+g:a:1 -> 2
+/--- g:b:1
+     +--- g:c:1
+     |    /--- runtime
+     /--- runtime
+
+(*) - Indicates repeated occurrences of a transitive dependency subtree. Gradle expands transitive dependency subtrees only once per project; repeat occurrences only display the root of the subtree, followed by this annotation.
+
+## constraint
+g:b:1 (by constraint)
+  Variant runtime:
+    | Attribute Name   | Provided | Requested    |
+    |------------------|----------|--------------|
+    | org.gradle.usage |          | java-runtime |
+
+g:b:1
++--- runtime
+/--- g:c:1
+     /--- runtime
+
+(*) - Indicates repeated occurrences of a transitive dependency subtree. Gradle expands transitive dependency subtrees only once per project; repeat occurrences only display the root of the subtree, followed by this annotation.
+
+## single path
+g:a:2
+  Variant runtime:
+    | Attribute Name   | Provided | Requested    |
+    |------------------|----------|--------------|
+    | org.gradle.usage |          | java-runtime |
+   Selection reasons:
+      - By conflict resolution: between versions 2 and 1
+
+g:a:2
+/--- runtime
+
+g:a:1 -> 2
+/--- g:b:1
+     /--- g:c:1
+          /--- runtime
+
+## failed
+g:missing:1 FAILED
+   Failures:
+      - Could not find g:missing:1.
+        Searched in the following locations:
+          - <dir>/repo/g/missing/1/missing-1.pom
+
+g:missing:1 FAILED
+/--- runtime
+
+(*) - Indicates repeated occurrences of a transitive dependency subtree. Gradle expands transitive dependency subtrees only once per project; repeat occurrences only display the root of the subtree, followed by this annotation.
+
+## forced
+g:a:1 (forced)
+  Variant runtime:
+
+
+g:a:1
+/--- g:b:1
+     /--- forced
+
+g:a:2 -> 1
+/--- forced
+
+## capability
+g:y:2
+  Variant runtime:
+    | Attribute Name   | Provided     | Requested |
+    |------------------|--------------|-----------|
+    | org.gradle.usage | java-runtime |           |
+   Selection reasons:
+      - By conflict resolution: latest version of capability g:log
+
+g:x:1 -> g:y:2
+/--- capability
+
+g:y:2
+/--- capability
+
+## nothing
+No dependencies matching given input were found in configuration ':runtime'
+
+## no configuration
+Dependency insight report cannot be generated because the input configuration was not specified. 
+It can be specified from the command line, e.g: ':dependencyInsight --configuration someConf --dependency someDep'
+
+## no dependency
+Dependency insight report cannot be generated because the dependency to show was not specified.
+It can be specified from the command line, e.g: ':dependencyInsight --dependency someDep'

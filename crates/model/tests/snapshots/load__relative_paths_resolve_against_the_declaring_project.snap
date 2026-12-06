@@ -7,6 +7,7 @@ current: :lib
 :lib (project ':lib')
 :lib:util (project ':lib:util')
 :dependencies
+:dependencyInsight
 :help
 :projects
 :properties
@@ -14,6 +15,7 @@ current: :lib
 :lib:check
 :lib:compile DependsOn=:lib:check DependsOn=:lib:util:check DependsOn=:lib:util:compile
 :lib:dependencies
+:lib:dependencyInsight
 :lib:help
 :lib:projects
 :lib:properties
@@ -21,6 +23,7 @@ current: :lib
 :lib:util:check
 :lib:util:compile
 :lib:util:dependencies
+:lib:util:dependencyInsight
 :lib:util:help
 :lib:util:projects
 :lib:util:properties

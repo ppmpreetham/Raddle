@@ -5,6 +5,7 @@ description: "--- build.toml\n[tasks.clean]\ntype = \"Delete\"\ndelete = [\"out\
 :clean ("Delete", "raddle.Delete") Some(Destroyer)
 :copy ("Copy", "raddle.Copy") Some(Producer)
 :dependencies ("DependencyReportTask", "raddle.DependencyReportTask") None
+:dependencyInsight ("DependencyInsightReportTask", "raddle.DependencyInsightReportTask") None
 :dist ("Zip", "raddle.Zip") Some(Producer)
 :help ("Help", "raddle.Help") None
 :projects ("ProjectReportTask", "raddle.ProjectReportTask") None

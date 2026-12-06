@@ -14,8 +14,10 @@ use super::config::{PREFIX, SHORT, VALUE};
 pub enum TaskOption {
     All,
     Configuration,
+    Dependency,
     Property,
     Rerun,
+    SinglePath,
     Task,
 }
 
@@ -30,8 +32,10 @@ impl TaskOption {
         match self {
             Self::All => "all",
             Self::Configuration => "configuration",
+            Self::Dependency => "dependency",
             Self::Property => "property",
             Self::Rerun => "rerun",
+            Self::SinglePath => "single-path",
             Self::Task => "task",
         }
     }
@@ -41,14 +45,19 @@ impl TaskOption {
         match self {
             Self::All => "Show additional tasks and detail.",
             Self::Configuration => "The configuration to generate the report for.",
+            Self::Dependency => "Shows the details of given dependency.",
             Self::Property => "A specific property to output",
             Self::Rerun => "Causes the task to be re-run even if up-to-date.",
+            Self::SinglePath => "Show at most one path to each dependency",
             Self::Task => "The task to show help for.",
         }
     }
 
     const fn takes_value(self) -> bool {
-        matches!(self, Self::Configuration | Self::Property | Self::Task)
+        matches!(
+            self,
+            Self::Configuration | Self::Dependency | Self::Property | Self::Task
+        )
     }
 }
 
@@ -159,6 +168,7 @@ fn argument<'t>(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, EnumIter)]
 pub enum Builtin {
     Dependencies,
+    DependencyInsight,
     Help,
     Projects,
     Properties,
@@ -170,6 +180,7 @@ impl Builtin {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Dependencies => "dependencies",
+            Self::DependencyInsight => "dependencyInsight",
             Self::Help => "help",
             Self::Projects => "projects",
             Self::Properties => "properties",
@@ -181,6 +192,12 @@ impl Builtin {
     pub const fn options(self) -> &'static [TaskOption] {
         match self {
             Self::Dependencies => &[TaskOption::Configuration, TaskOption::Rerun],
+            Self::DependencyInsight => &[
+                TaskOption::Configuration,
+                TaskOption::Dependency,
+                TaskOption::Rerun,
+                TaskOption::SinglePath,
+            ],
             Self::Help => &[TaskOption::Task, TaskOption::Rerun],
             Self::Projects => &[TaskOption::Rerun],
             Self::Properties => &[TaskOption::Property, TaskOption::Rerun],
@@ -192,6 +209,7 @@ impl Builtin {
     pub const fn type_name(self) -> (&'static str, &'static str) {
         match self {
             Self::Dependencies => ("DependencyReportTask", "raddle.DependencyReportTask"),
+            Self::DependencyInsight => ("DependencyInsightReportTask", "raddle.DependencyInsightReportTask"),
             Self::Help => ("Help", "raddle.Help"),
             Self::Projects => ("ProjectReportTask", "raddle.ProjectReportTask"),
             Self::Properties => ("PropertyReportTask", "raddle.PropertyReportTask"),
@@ -203,6 +221,9 @@ impl Builtin {
     pub fn description(self, project: &str, has_children: bool) -> Cow<'static, str> {
         match (self, has_children) {
             (Self::Dependencies, _) => Cow::Owned(format!("Displays all dependencies declared in {project}.")),
+            (Self::DependencyInsight, _) => {
+                Cow::Owned(format!("Displays the insight into a specific dependency in {project}."))
+            }
             (Self::Help, _) => Cow::Borrowed("Displays a help message."),
             (Self::Projects, _) => Cow::Owned(format!("Displays the sub-projects of {project}.")),
             (Self::Properties, _) => Cow::Owned(format!("Displays the properties of {project}.")),

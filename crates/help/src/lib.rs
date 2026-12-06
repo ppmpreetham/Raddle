@@ -1,6 +1,7 @@
 mod config;
 mod dependencies;
 mod general;
+mod insight;
 mod projects;
 mod properties;
 mod task;
@@ -16,6 +17,11 @@ pub fn render(build: &Build, project: ProjectId, invocation: &Invocation) -> Str
     let mut out = String::new();
     let written = match invocation {
         Invocation::Dependencies { configuration } => dependencies::report(&mut out, build, project, *configuration),
+        Invocation::DependencyInsight {
+            configuration,
+            dependency,
+            single_path,
+        } => insight::report(&mut out, build, project, (*configuration, *dependency, *single_path)),
         Invocation::Help(None) => general::help(&mut out),
         Invocation::Help(Some(help)) => task::help(&mut out, build, help),
         Invocation::Projects => projects::report(&mut out, build, project),

@@ -2,8 +2,8 @@ use std::fmt::{self, Write};
 
 use super::{
     config::{CONSTRAINT_PATH, DEPENDENCY_PATH, MODULE_SEPARATOR, NULL_VERSION, PATH_ARROW, RUNTIME_VARIANT},
-    descriptor::Target,
-    entities::{ComponentId, ComponentKey, EdgeId, ModuleId, ModuleKey, NodeId, Resolved, Variant},
+    descriptor::{Capability, Target},
+    entities::{Cause, ComponentId, ComponentKey, EdgeId, ModuleId, ModuleKey, NodeId, ROOT, Resolved, Variant},
     error::{Failure, Reason},
     state::ResolveState,
     version::Constraint,
@@ -148,9 +148,16 @@ impl ResolveState<'_> {
         fmt::from_fn(move |f| {
             write!(
                 f,
-                "Conflict found for module '{}': between versions ",
-                self.module_display(module)
-            )?;
+                "Conflict found for module '{}': {}",
+                self.module_display(module),
+                self.conflict_versions(selected)
+            )
+        })
+    }
+
+    fn conflict_versions(&self, selected: ComponentId) -> impl fmt::Display {
+        fmt::from_fn(move |f| {
+            f.write_str("between versions ")?;
             let candidates = &self.components[selected].conflict;
             candidates.iter().enumerate().try_for_each(|(index, &candidate)| {
                 match index {
@@ -184,5 +191,107 @@ impl ResolveState<'_> {
             reason: Reason(reason),
         });
         self.edges[edge].failure = Some(failure);
+    }
+
+    pub fn selection_reasons(&self, component: ComponentId) -> Vec<(SelectionCause, Option<String>)> {
+        if component == self.nodes[ROOT].component {
+            return vec![(SelectionCause::Root, None)];
+        }
+        let mut reasons: Vec<(SelectionCause, Option<String>)> = Vec::new();
+        let mut add = |reason: (SelectionCause, Option<String>)| {
+            if !reasons.contains(&reason) {
+                reasons.push(reason);
+            }
+        };
+        let module = self.components[component].module;
+        let incoming = self.modules[module]
+            .selected
+            .into_iter()
+            .flat_map(|selected| &self.components[selected].nodes)
+            .flat_map(|&node| &self.nodes[node].incoming)
+            .chain(&self.modules[module].unattached);
+        for &edge in incoming {
+            let state = &self.edges[edge];
+            let by_ancestor = state
+                .selector
+                .is_some_and(|selector| self.selectors[selector].by_ancestor);
+            add(match (by_ancestor, state.dependency.constraint) {
+                (true, _) => (SelectionCause::ByAncestor, None),
+                (false, true) => (SelectionCause::Constraint, None),
+                (false, false) => (SelectionCause::Requested, None),
+            });
+            if state.requested != state.dependency.target && !state.forced {
+                add((SelectionCause::SelectedByRule, None));
+            }
+            if state.forced {
+                add((SelectionCause::Forced, None));
+            }
+        }
+        for &cause in &self.components[component].causes {
+            add(self.cause_reason(component, cause));
+        }
+        reasons
+    }
+
+    fn cause_reason(&self, component: ComponentId, cause: Cause<'_>) -> (SelectionCause, Option<String>) {
+        let capability =
+            |capability: Capability<'_>| format!("{}:{}{}", capability.group, capability.name, capability.appendix);
+        match cause {
+            Cause::VersionConflict => (
+                SelectionCause::ConflictResolution,
+                Some(self.conflict_versions(component).to_string()),
+            ),
+            Cause::Replaced { from, to } => (
+                SelectionCause::SelectedByRule,
+                Some(format!("{} replaced with {to}", self.module_display(from))),
+            ),
+            Cause::LatestCapability(found) => (
+                SelectionCause::ConflictResolution,
+                Some(format!("latest version of capability {}", capability(found))),
+            ),
+            Cause::ExplicitCapability(node) => (
+                SelectionCause::ConflictResolution,
+                Some(format!(
+                    "Explicit selection of {} variant {}",
+                    self.component_display(self.nodes[node].component),
+                    self.variant_name(node)
+                )),
+            ),
+            Cause::CapabilityBecause(found, reason) => (
+                SelectionCause::ConflictResolution,
+                Some(format!("On capability {} {reason}", capability(found))),
+            ),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectionCause {
+    Root,
+    Requested,
+    SelectedByRule,
+    Forced,
+    ConflictResolution,
+    Constraint,
+    ByAncestor,
+}
+
+impl SelectionCause {
+    #[must_use]
+    pub const fn is_expected(self) -> bool {
+        matches!(self, Self::Root | Self::Requested)
+    }
+
+    #[must_use]
+    pub const fn pretty(self) -> &'static str {
+        match self {
+            Self::Root => "Root component",
+            Self::Requested => "Was requested",
+            Self::SelectedByRule => "Selected by rule",
+            Self::Forced => "Forced",
+            Self::ConflictResolution => "By conflict resolution",
+            Self::Constraint => "By constraint",
+            Self::ByAncestor => "By ancestor",
+        }
     }
 }

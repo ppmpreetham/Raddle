@@ -6,11 +6,11 @@ requested: ["tasks", "--all"] excluded: []
 0: :tasks [] Tasks { all: true }
 
 requested: ["help", "--task", "comp"] excluded: []
-0: :help [] Help(Some(TaskHelp { path: "comp", tasks: [TaskId(5)] }))
+0: :help [] Help(Some(TaskHelp { path: "comp", tasks: [TaskId(6)] }))
 
 requested: ["lib:tasks", "help", "--task=:lib:compile"] excluded: []
 0: :lib:tasks [] Tasks { all: false }
-1: :help [] Help(Some(TaskHelp { path: ":lib:compile", tasks: [TaskId(5)] }))
+1: :help [] Help(Some(TaskHelp { path: ":lib:compile", tasks: [TaskId(6)] }))
 
 requested: ["projects"] excluded: []
 0: :projects [] Projects

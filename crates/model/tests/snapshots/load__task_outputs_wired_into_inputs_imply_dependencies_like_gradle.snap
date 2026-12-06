@@ -7,12 +7,14 @@ current: :
 :core (project ':core')
 :check DependsOn=:pack
 :dependencies
+:dependencyInsight
 :help
 :pack DependsOn=:core:gen
 :projects
 :properties
 :tasks
 :core:dependencies
+:core:dependencyInsight
 :core:gen
 :core:help
 :core:projects

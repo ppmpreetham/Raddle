@@ -21,7 +21,7 @@ use descriptor::Dependency;
 
 use super::{config, descriptor, error, metadata, repository, version};
 
-pub use entities::{EdgeId, NodeId, ROOT};
+pub use entities::{ComponentId, ComponentKey, EdgeId, NodeId, ROOT};
 pub use result::{Resolution, Visit};
 use state::ResolveState;
 
