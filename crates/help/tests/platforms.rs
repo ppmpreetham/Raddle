@@ -29,6 +29,12 @@ const PLATFORMS: &str = indoc! {r#"
     <project><groupId>g</groupId><artifactId>annotations</artifactId><version>1</version></project>
     --- repo/g/annotations/1/annotations-1.jar
     annotations1
+    --- repo/x/wrapper/1/wrapper-1.pom
+    <project><groupId>x</groupId><artifactId>wrapper</artifactId><version>1</version>
+      <dependencies><dependency><groupId>g</groupId><artifactId>databind</artifactId><version>1</version></dependency></dependencies>
+    </project>
+    --- repo/x/wrapper/1/wrapper-1.jar
+    wrapper1
     --- repo/h/lib/1/lib-1.pom
     <project><groupId>h</groupId><artifactId>lib</artifactId><version>1</version></project>
     --- repo/h/lib/1/lib-1.jar
@@ -48,12 +54,17 @@ const PLATFORMS: &str = indoc! {r#"
     [configurations.conflict.resolution-strategy]
     force = ["g:core:1", "g:databind:2"]
     [configurations.real]
+    [configurations.late]
+    [configurations.pinned.resolution-strategy]
+    force = ["g:platform:1"]
     [dependencies]
     aligned = ["g:core:2", "g:databind:1"]
     missing = ["g:core:2", "g:annotations:1"]
     forced = ["g:databind:2"]
     conflict = ["g:core:2", "g:databind:1"]
     real = ["h:lib:1"]
+    late = ["g:core:2", "x:wrapper:1"]
+    pinned = ["g:core:2", "g:databind:2"]
 "#};
 
 #[test]

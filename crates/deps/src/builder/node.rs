@@ -71,7 +71,8 @@ impl<'a> ResolveState<'a> {
         let state = &self.nodes[node];
         let same_edges = match (owner_edges_only, &state.visited, &state.filtered) {
             (true, visited, _) => matches!(visited, Visited::No) && owner_edges,
-            (false, Visited::Current, _) => !state.refresh,
+            (false, _, _) if state.refresh => false,
+            (false, Visited::Current, _) => true,
             (false, Visited::Previous(previous), Some((_, filtered))) => previous == filtered,
             (false, Visited::No | Visited::Previous(_), _) => false,
         };
@@ -199,10 +200,9 @@ impl<'a> ResolveState<'a> {
         };
         let start = self.edges.len();
         dependencies.iter().for_each(|requested| {
-            let (dependency, forced) = if dynamic {
-                (requested, false)
-            } else {
-                self.substitute(requested)
+            let (dependency, forced) = match self.substitute(requested) {
+                (_, forced) if dynamic => (requested, forced),
+                substituted => substituted,
             };
             self.edges.push(EdgeState {
                 from: node,

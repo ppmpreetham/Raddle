@@ -56,8 +56,15 @@ impl<'a> ResolveState<'a> {
         self.edges[edge].failure = None;
         let resolved = self.resolve_component(target);
         if self.edges[edge].dependency.constraint {
-            if !matches!(resolved, Resolved::Pending | Resolved::Failed(_)) {
-                self.calculate_constraint_targets(edge, target);
+            match resolved {
+                Resolved::Pending => {}
+                Resolved::Failed(_) => {
+                    let module = self.components[target].module;
+                    self.modules[module].platform.orphans.push(edge);
+                }
+                Resolved::Project | Resolved::Module(_) | Resolved::Virtual => {
+                    self.calculate_constraint_targets(edge, target);
+                }
             }
             return;
         }

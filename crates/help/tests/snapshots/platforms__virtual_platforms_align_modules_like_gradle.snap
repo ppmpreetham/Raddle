@@ -1,6 +1,6 @@
 ---
 source: crates/help/tests/platforms.rs
-description: "--- settings.toml\nname = \"demo\"\n--- repo/g/core/1/core-1.pom\n<project><groupId>g</groupId><artifactId>core</artifactId><version>1</version></project>\n--- repo/g/core/1/core-1.jar\ncore1\n--- repo/g/core/2/core-2.pom\n<project><groupId>g</groupId><artifactId>core</artifactId><version>2</version></project>\n--- repo/g/core/2/core-2.jar\ncore2\n--- repo/g/databind/1/databind-1.pom\n<project><groupId>g</groupId><artifactId>databind</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>core</artifactId><version>1</version></dependency></dependencies>\n</project>\n--- repo/g/databind/1/databind-1.jar\ndatabind1\n--- repo/g/databind/2/databind-2.pom\n<project><groupId>g</groupId><artifactId>databind</artifactId><version>2</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>core</artifactId><version>2</version></dependency></dependencies>\n</project>\n--- repo/g/databind/2/databind-2.jar\ndatabind2\n--- repo/g/annotations/1/annotations-1.pom\n<project><groupId>g</groupId><artifactId>annotations</artifactId><version>1</version></project>\n--- repo/g/annotations/1/annotations-1.jar\nannotations1\n--- repo/h/lib/1/lib-1.pom\n<project><groupId>h</groupId><artifactId>lib</artifactId><version>1</version></project>\n--- repo/h/lib/1/lib-1.jar\nlib1\n--- repo/h/bom/1/bom-1.pom\n<project><groupId>h</groupId><artifactId>bom</artifactId><version>1</version><packaging>pom</packaging></project>\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[components.\"g:*\"]\nbelongs-to = [{ platform = \"g:platform\" }]\n[components.\"h:lib\"]\nbelongs-to = [{ platform = \"h:bom:1\", virtual = false }]\n[configurations.aligned]\n[configurations.missing]\n[configurations.forced.resolution-strategy]\nforce = [\"g:core:1\"]\n[configurations.conflict.resolution-strategy]\nforce = [\"g:core:1\", \"g:databind:2\"]\n[configurations.real]\n[dependencies]\naligned = [\"g:core:2\", \"g:databind:1\"]\nmissing = [\"g:core:2\", \"g:annotations:1\"]\nforced = [\"g:databind:2\"]\nconflict = [\"g:core:2\", \"g:databind:1\"]\nreal = [\"h:lib:1\"]\n"
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/core/1/core-1.pom\n<project><groupId>g</groupId><artifactId>core</artifactId><version>1</version></project>\n--- repo/g/core/1/core-1.jar\ncore1\n--- repo/g/core/2/core-2.pom\n<project><groupId>g</groupId><artifactId>core</artifactId><version>2</version></project>\n--- repo/g/core/2/core-2.jar\ncore2\n--- repo/g/databind/1/databind-1.pom\n<project><groupId>g</groupId><artifactId>databind</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>core</artifactId><version>1</version></dependency></dependencies>\n</project>\n--- repo/g/databind/1/databind-1.jar\ndatabind1\n--- repo/g/databind/2/databind-2.pom\n<project><groupId>g</groupId><artifactId>databind</artifactId><version>2</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>core</artifactId><version>2</version></dependency></dependencies>\n</project>\n--- repo/g/databind/2/databind-2.jar\ndatabind2\n--- repo/g/annotations/1/annotations-1.pom\n<project><groupId>g</groupId><artifactId>annotations</artifactId><version>1</version></project>\n--- repo/g/annotations/1/annotations-1.jar\nannotations1\n--- repo/x/wrapper/1/wrapper-1.pom\n<project><groupId>x</groupId><artifactId>wrapper</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>databind</artifactId><version>1</version></dependency></dependencies>\n</project>\n--- repo/x/wrapper/1/wrapper-1.jar\nwrapper1\n--- repo/h/lib/1/lib-1.pom\n<project><groupId>h</groupId><artifactId>lib</artifactId><version>1</version></project>\n--- repo/h/lib/1/lib-1.jar\nlib1\n--- repo/h/bom/1/bom-1.pom\n<project><groupId>h</groupId><artifactId>bom</artifactId><version>1</version><packaging>pom</packaging></project>\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[components.\"g:*\"]\nbelongs-to = [{ platform = \"g:platform\" }]\n[components.\"h:lib\"]\nbelongs-to = [{ platform = \"h:bom:1\", virtual = false }]\n[configurations.aligned]\n[configurations.missing]\n[configurations.forced.resolution-strategy]\nforce = [\"g:core:1\"]\n[configurations.conflict.resolution-strategy]\nforce = [\"g:core:1\", \"g:databind:2\"]\n[configurations.real]\n[configurations.late]\n[configurations.pinned.resolution-strategy]\nforce = [\"g:platform:1\"]\n[dependencies]\naligned = [\"g:core:2\", \"g:databind:1\"]\nmissing = [\"g:core:2\", \"g:annotations:1\"]\nforced = [\"g:databind:2\"]\nconflict = [\"g:core:2\", \"g:databind:1\"]\nreal = [\"h:lib:1\"]\nlate = [\"g:core:2\", \"x:wrapper:1\"]\npinned = [\"g:core:2\", \"g:databind:2\"]\n"
 ---
 
 ------------------------------------------------------------
@@ -20,9 +20,20 @@ forced
 \--- g:databind:2 -> 1
      \--- g:core:1
 
+late
++--- g:core:2
+\--- x:wrapper:1
+     \--- g:databind:1 -> 2
+          \--- g:core:2
+
 missing
 +--- g:core:2
 \--- g:annotations:1
+
+pinned
++--- g:core:2
+\--- g:databind:2
+     \--- g:core:2
 
 real
 \--- h:lib:1
@@ -35,7 +46,9 @@ Could not resolve all files for configuration ':conflict'.
 > Could not resolve g:core:1 (Requested: g:core:2).
 > Multiple forces on different versions for virtual platform g:platform
 forced: databind-1.jar core-1.jar
+late: core-2.jar wrapper-1.jar databind-2.jar
 missing: core-2.jar annotations-1.jar
+pinned: core-2.jar databind-2.jar
 real: lib-1.jar
 
 g:databind:2
