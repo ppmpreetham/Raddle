@@ -1,5 +1,6 @@
 mod args;
 mod config;
+mod logging;
 mod options;
 mod report;
 mod split;

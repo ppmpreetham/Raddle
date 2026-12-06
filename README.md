@@ -77,7 +77,8 @@ raddle build -x test --parallel --continue
 - [ ] configuration cache
 - [ ] composite builds
 - [ ] daemon, file watching, continuous build
-- [ ] rich console, log levels `-i`, `-d`, `-w`
+- [x] log levels `-q`, `-w`, `-i`, `-d` with the last one winning, and `org.gradle.logging.level`
+- [ ] rich console, info and debug logging
 - [ ] wrapper and tooling api
 - [ ] `onlyIf`
 - [ ] kotlin dsl (opt-in)

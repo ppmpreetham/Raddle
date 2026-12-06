@@ -13,6 +13,7 @@ use raddle_model::{Build, Builtin, LoadErrorKind, ProjectId, StartParameter};
 
 use super::{
     config::{BUILD_CACHE, END_OF_OPTIONS},
+    logging::{LogLevel, Logging},
     options::{Execution, options},
     report,
     split::split,
@@ -48,8 +49,8 @@ struct Launch {
         help = "Specifies the start directory for Raddle. Defaults to current directory."
     )]
     project_dir: Option<PathBuf>,
-    #[arg(short, long, help = "Log errors only.")]
-    quiet: bool,
+    #[command(flatten)]
+    logging: Logging,
     #[command(flatten)]
     execution: Execution,
 }
@@ -68,41 +69,54 @@ impl Cli {
 
     pub fn execute(self, started: Instant) -> ExitCode {
         let Self { launch, start } = self;
-        let elapsed = || started.elapsed();
-        let user_home = start.user_home();
-        match launch.load(start.into_parameter(user_home.as_deref())) {
-            Ok(Some((build, current))) => report::finish(
-                launch.run(&build, current, user_home.as_deref()).map(Some),
-                launch.quiet,
-                elapsed(),
-            ),
-            other => report::finish(other.map(|_| None), launch.quiet, elapsed()),
-        }
+        launch.execute(start, started)
     }
 }
 
 impl Launch {
-    fn load(&self, parameter: StartParameter) -> Result<Option<(Build, ProjectId)>> {
+    fn execute(&self, start: Start, started: Instant) -> ExitCode {
+        let elapsed = || started.elapsed();
+        let user_home = start.user_home();
+        let initial = self.logging.command_line().unwrap_or(LogLevel::Lifecycle);
+        match self.load(start.into_parameter(user_home.as_deref()), initial) {
+            Ok(Some((build, current))) => match self.logging.level(build.properties()) {
+                Ok(level) => report::finish(
+                    self.run(&build, current, user_home.as_deref(), level).map(Some),
+                    level,
+                    elapsed(),
+                ),
+                Err(error) => report::finish(Err(error), initial, elapsed()),
+            },
+            other => report::finish(other.map(|_| None), initial, elapsed()),
+        }
+    }
+
+    fn load(&self, parameter: StartParameter, level: LogLevel) -> Result<Option<(Build, ProjectId)>> {
         let start = match &self.project_dir {
             Some(dir) => Cow::Borrowed(dir.as_path()),
             None => Cow::Owned(env::current_dir().into_diagnostic()?),
         };
         match raddle_model::load(&start, parameter) {
             Err(error) if matches!(error.kind(), LoadErrorKind::NoBuild { .. }) && self.asks_for_help() => {
-                report::missing_build(&start, self.quiet)
-                    .map(|()| None)
-                    .into_diagnostic()
+                report::missing_build(&start, level).map(|()| None).into_diagnostic()
             }
             loaded => Ok(Some(loaded?)),
         }
     }
 
-    fn run<'a>(&'a self, build: &'a Build, current: ProjectId, user_home: Option<&Path>) -> Result<Summary<'a>> {
+    fn run<'a>(
+        &'a self,
+        build: &'a Build,
+        current: ProjectId,
+        user_home: Option<&Path>,
+        level: LogLevel,
+    ) -> Result<Summary<'a>> {
+        let quiet = !level.shows_lifecycle();
         let build_cache = user_home.map(|home| home.join(BUILD_CACHE));
-        let options = options(&self.execution, build.properties(), build_cache.as_deref(), self.quiet)?;
+        let options = options(&self.execution, build.properties(), build_cache.as_deref(), quiet)?;
         let plan = raddle_plan::plan(build, current, &self.tasks, &self.excluded)?;
         if self.dry_run {
-            raddle_exec::dry_run(build, &plan, self.quiet);
+            raddle_exec::dry_run(build, &plan, quiet);
             return Ok(Summary::default());
         }
         Ok(raddle_exec::execute(build, &plan, options)?)

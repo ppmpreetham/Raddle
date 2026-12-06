@@ -11,3 +11,7 @@ pub(crate) const WORKERS_PROPERTY: &str = "org.gradle.workers.max";
 pub(crate) const TRUE: &str = "true";
 pub(crate) const CACHING_PROPERTY: &str = "org.gradle.caching";
 pub(crate) const BUILD_CACHE: &str = "caches/raddle-build-cache-1";
+pub(crate) const LOG_LEVEL_PROPERTY: &str = "org.gradle.logging.level";
+pub(crate) const LOG_LEVEL_HINT: &str = "must be one of quiet, warn, lifecycle, info, or debug";
+pub(crate) const LOG_LEVEL_NAMES: [&str; 5] = ["debug", "info", "lifecycle", "warn", "quiet"];
+pub(crate) const LEVEL_FLAGS: [&str; 4] = ["quiet", "warn", "info", "debug"];

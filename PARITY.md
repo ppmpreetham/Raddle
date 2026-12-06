@@ -42,6 +42,7 @@
 - the `build<ConfigurationName>` rule is listed in the tasks report but creates no tasks, as there are no configurations
 - a wired input takes every output of the task; gradle can wire one output property or a mapped provider
 - input file paths are hashed relative to the build root; gradle normalizes each input property by its own path sensitivity
+- `--info` and `--debug` print the same as the default lifecycle level; gradle adds info and debug messages and, for `--debug`, stacktraces
 
 # P1
 

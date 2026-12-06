@@ -13,18 +13,24 @@ use raddle_exec::{BuildFailure, Summary};
 use raddle_model::{Builtin, Path as TaskPath};
 use raddle_text::{prefixed, terse};
 
-use super::config::{CAUSE_INDENT, DIVIDER};
+use super::{
+    config::{CAUSE_INDENT, DIVIDER},
+    logging::LogLevel,
+};
 
-pub fn finish(outcome: Result<Option<Summary<'_>>>, quiet: bool, elapsed: Duration) -> ExitCode {
+pub fn finish(outcome: Result<Option<Summary<'_>>>, level: LogLevel, elapsed: Duration) -> ExitCode {
     let mut stderr = io::stderr().lock();
     let (succeeded, statistics) = match outcome {
         Ok(None) => (true, None),
         Ok(Some(summary)) => {
-            let statistics = (!quiet).then(|| summary.to_string()).filter(|line| !line.is_empty());
-            let warned = if quiet {
-                Ok(())
-            } else {
+            let statistics = level
+                .shows_lifecycle()
+                .then(|| summary.to_string())
+                .filter(|line| !line.is_empty());
+            let warned = if level.shows_warnings() {
                 write!(stderr, "{}", summary.warnings())
+            } else {
+                Ok(())
             };
             let failures = summary.into_failures();
             warned
@@ -44,10 +50,10 @@ pub fn finish(outcome: Result<Option<Summary<'_>>>, quiet: bool, elapsed: Durati
     };
     let status = if succeeded { "SUCCESSFUL" } else { "FAILED" };
     let result = fmt::from_fn(|f| write!(f, "\nBUILD {status} in {}", terse(elapsed)));
-    let written = match (succeeded, quiet) {
+    let written = match (succeeded, level.shows_lifecycle()) {
         (false, _) => writeln!(stderr, "{result}"),
-        (true, false) => writeln!(io::stdout().lock(), "{result}"),
-        (true, true) => Ok(()),
+        (true, true) => writeln!(io::stdout().lock(), "{result}"),
+        (true, false) => Ok(()),
     };
     written
         .and_then(|()| statistics.map_or(Ok(()), |line| writeln!(io::stdout().lock(), "{line}")))
@@ -59,9 +65,9 @@ pub fn finish(outcome: Result<Option<Summary<'_>>>, quiet: bool, elapsed: Durati
     }
 }
 
-pub fn missing_build(dir: &Path, quiet: bool) -> io::Result<()> {
+pub fn missing_build(dir: &Path, level: LogLevel) -> io::Result<()> {
     let mut stdout = io::stdout().lock();
-    if !quiet {
+    if level.shows_lifecycle() {
         writeln!(stdout, "> Task {}{}", TaskPath::ROOT, Builtin::Help.name())?;
     }
     write!(stdout, "{}", raddle_help::missing_build(dir))
