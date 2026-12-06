@@ -77,7 +77,7 @@ fn uniquify(proposed: &str, taken: &[String]) -> String {
     if !taken.iter().any(|name| name == proposed) {
         return proposed.to_owned();
     }
-    (2..)
+    (2..=taken.len() + 1)
         .map(|index| format!("{proposed}{index}"))
         .find(|name| !taken.contains(name))
         .unwrap_or_default()
@@ -106,7 +106,6 @@ impl RepositoryFile {
             Self::Maven(MavenFile::Url(url)) if REMOTE_SCHEMES.iter().any(|scheme| url.starts_with(scheme)) => {
                 Repository::Remote(url, None)
             }
-            Self::Maven(MavenFile::Url(url)) => Repository::Maven(dir.join(url)),
             Self::Maven(MavenFile::Table(MavenTable { url, credentials, .. }))
                 if REMOTE_SCHEMES.iter().any(|scheme| url.starts_with(scheme)) =>
             {
@@ -122,7 +121,9 @@ impl RepositoryFile {
                 });
                 Repository::Remote(url, credentials)
             }
-            Self::Maven(MavenFile::Table(MavenTable { url, .. })) => Repository::Maven(dir.join(url)),
+            Self::Maven(MavenFile::Url(url) | MavenFile::Table(MavenTable { url, .. })) => {
+                Repository::Maven(dir.join(url))
+            }
             Self::MavenLocal => Repository::MavenLocal,
             Self::MavenCentral => Repository::Remote(MAVEN_CENTRAL_URL.to_owned(), None),
             Self::Google => Repository::Remote(GOOGLE_URL.to_owned(), None),
