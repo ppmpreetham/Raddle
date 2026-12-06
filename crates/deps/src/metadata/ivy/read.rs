@@ -159,10 +159,10 @@ pub fn exclude<'d>(node: Node<'d, '_>) -> Scoped<'d, Exclude<'d>> {
     (exclude, scope(node))
 }
 
-fn mapping<'d>(node: Node<'d, '_>, context: &Context<'d>) -> Mapping<'d> {
+fn mapping<'d>(node: Node<'d, '_>, context: &Context<'d>) -> Result<Mapping<'d>, String> {
     let mut mapping = Mapping::new();
     if let Some(confs) = node.attribute("conf").filter(|confs| !confs.is_empty()) {
-        conf::parse(confs, context, &mut mapping);
+        conf::parse(confs, context, &mut mapping)?;
     }
     elements(node, "conf").for_each(|conf| {
         let Some(from) = conf.attribute("name") else {
@@ -175,27 +175,30 @@ fn mapping<'d>(node: Node<'d, '_>, context: &Context<'d>) -> Mapping<'d> {
             .for_each(|target| conf::add(&mut mapping, from, target));
     });
     if mapping.is_empty() {
-        conf::parse(context.default_conf(), context, &mut mapping);
+        conf::parse(context.default_conf(), context, &mut mapping)?;
     }
-    mapping
+    Ok(mapping)
 }
 
-pub fn dependency<'d>(node: Node<'d, '_>, context: &Context<'d>) -> Option<IvyDependency<'d>> {
-    let name = node.attribute("name")?;
+pub fn dependency<'d>(node: Node<'d, '_>, context: &Context<'d>) -> Result<Option<IvyDependency<'d>>, String> {
+    let Some(name) = node.attribute("name") else {
+        return Ok(None);
+    };
     let group = node.attribute("org").unwrap_or(context.organisation);
     let context = Context {
         organisation: group,
         module: name,
+        revision: node.attribute("rev"),
         ..*context
     };
-    Some(IvyDependency {
+    Ok(Some(IvyDependency {
         group,
         name,
         revision: node.attribute("rev").unwrap_or_default(),
         force: flag(node, "force", false),
         changing: flag(node, "changing", false),
         transitive: flag(node, "transitive", true),
-        mapping: mapping(node, &context),
+        mapping: mapping(node, &context)?,
         excludes: elements(node, "exclude").map(exclude).collect(),
         artifacts: elements(node, "artifact")
             .map(|artifact| {
@@ -204,5 +207,5 @@ pub fn dependency<'d>(node: Node<'d, '_>, context: &Context<'d>) -> Option<IvyDe
                 ((classifier(artifact), ext), scope(artifact))
             })
             .collect(),
-    })
+    }))
 }

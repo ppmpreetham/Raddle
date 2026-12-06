@@ -31,6 +31,7 @@ fn parse<'a>(
         mapping_override: configurations.mapping_override,
         organisation,
         module,
+        revision: None,
     };
     let names = configurations.confs.iter().map(|conf| conf.name).collect::<Vec<_>>();
     let section = read::element(root, "dependencies");
@@ -43,8 +44,8 @@ fn parse<'a>(
         version,
         published: read::published(root, module, &names),
         dependencies: rules("dependency")
-            .filter_map(|node| read::dependency(node, &context))
-            .collect(),
+            .filter_map(|node| read::dependency(node, &context).transpose())
+            .collect::<Result<_, _>>()?,
         excludes: rules("exclude").map(read::exclude).collect(),
         confs: &configurations.confs,
     };

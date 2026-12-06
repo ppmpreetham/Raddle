@@ -10,6 +10,7 @@
 - pom metadata is read for the legacy runtime view: `compile` and `runtime` scopes; with the `java` plugin gradle derives api and runtime variants from scopes
 - gradle module metadata is read only when the pom carries gradle's marker; repositories cannot change their metadata sources
 - ivy repositories read only `ivy.xml` descriptors: no gradle module metadata marker, no `extends` parent descriptor merge, no `include` configuration files, no `conflicts` or `override` sections, no `${...}` variable substitution, and exact matchers only
+- ivy mapping conditions know `organisation`, `module` and `revision` but not `branch` or extra attributes, a guessed `*` target drops its `!conf` exclusions, and the first invalid conf fails the parse where ivy reports them all
 - ivy dependencies keep the first `artifact` of the mapped configuration only, artifact-level `exclude` rules and `[type]` filters are ignored, and ivy configuration mappings are not applied when the target is gradle or maven metadata
 - ivy version listing reads directory listings of the pattern's `[revision]` segment only; `[revision]` patterns that span segments, `latest.status` statuses and ivy's `branch` token are not supported
 - the module metadata parser accepts any `formatVersion`, ignores component-level attributes and status, dependency `reason` and `requestedCapabilities`, constraint attributes and classifier tie-breaks between files

@@ -62,6 +62,27 @@ const IVY: &str = indoc! {r#"
       <info organisation="org" module="broken" revision="1.0"/>
       <dependencies><dependency org="org" name="helper" rev="1.0" conf="default->missing"/></dependencies>
     </ivy-module>
+    --- ivy-repo/org/guess/1.0/ivy-1.0.xml
+    <ivy-module version="2.0">
+      <info organisation="org" module="guess" revision="1.0"/>
+      <configurations defaultconfmapping="*->default;test->test">
+        <conf name="compile"/>
+        <conf name="default" extends="compile"/>
+        <conf name="test"/>
+      </configurations>
+      <dependencies>
+        <dependency org="org" name="helper" rev="1.0" conf="compile"/>
+        <dependency org="org" name="extras" rev="1.0" conf="compile->[revision=1.0]runtime(default)"/>
+        <dependency org="org" name="unwanted" rev="1.0" conf="compile->[revision=9]default"/>
+      </dependencies>
+    </ivy-module>
+    --- ivy-repo/org/guess/1.0/guess-1.0.jar
+    guess
+    --- ivy-repo/org/invalid/1.0/ivy-1.0.xml
+    <ivy-module version="2.0">
+      <info organisation="org" module="invalid" revision="1.0"/>
+      <dependencies><dependency org="org" name="helper" rev="1.0" conf="a->b->c"/></dependencies>
+    </ivy-module>
     --- pattern-repo/com/acme/thing/3/thing-3.ivy
     <ivy-module version="2.0"><info organisation="com.acme" module="thing" revision="3"/></ivy-module>
     --- pattern-repo/com/acme/thing/3/thing-3.jar
@@ -74,10 +95,14 @@ const IVY: &str = indoc! {r#"
     [configurations.runtime]
     [configurations.broken]
     [configurations.pattern]
+    [configurations.guess]
+    [configurations.invalid]
     [dependencies]
     runtime = ["org:lib:1.0"]
     broken = ["org:broken:1.0"]
     pattern = ["com.acme:thing:3"]
+    guess = ["org:guess:1.0"]
+    invalid = ["org:invalid:1.0"]
 "#};
 
 #[test]
@@ -110,5 +135,19 @@ fn ivy_repositories_resolve_like_gradle() {
         Projects::ROOT,
         &Invocation::Dependencies { configuration: None },
     );
+    let root = dunce::canonicalize(dir.path()).expect("fixture dir exists");
+    let files = files
+        .replace(&*root.to_string_lossy(), "<dir>")
+        .replace(&*dir.path().to_string_lossy(), "<dir>")
+        .lines()
+        .map(|line| {
+            if line.contains("<dir>") {
+                line.replace(std::path::MAIN_SEPARATOR, "/")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     assert_fixture_snapshot!(IVY, format!("{report}\n{files}\n"));
 }

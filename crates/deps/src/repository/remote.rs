@@ -192,11 +192,13 @@ impl Remote {
                 .then(|| response.headers().get(LOCATION))
                 .flatten()
                 .and_then(|location| location.to_str().ok());
-            let Some(target) = target else {
-                return Ok(response);
-            };
-            let Ok(next) = current.join(target) else {
-                return Ok(response);
+            let next = target.map(|target| current.join(target));
+            let Some(Ok(next)) = next else {
+                return if response.status().is_redirection() {
+                    Err(Error::StatusCode(response.status().as_u16()))
+                } else {
+                    Ok(response)
+                };
             };
             let same_origin = next.scheme() == current.scheme()
                 && next.host_str() == current.host_str()

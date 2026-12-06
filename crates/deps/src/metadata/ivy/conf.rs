@@ -1,6 +1,6 @@
 use super::config::{
-    IVY_ARROW, IVY_CONF_SEPARATOR, IVY_DEFAULT_MAPPING, IVY_LIST_SEPARATOR, IVY_PRIVATE_WILDCARD, IVY_PUBLIC_WILDCARD,
-    WILDCARD,
+    IVY_ALL_CONFS, IVY_ARROW, IVY_CONF_SEPARATOR, IVY_DEFAULT_MAPPING, IVY_LIST_SEPARATOR, IVY_PRIVATE_WILDCARD,
+    IVY_PUBLIC_WILDCARD, WILDCARD,
 };
 
 #[derive(Debug)]
@@ -21,6 +21,7 @@ pub struct Context<'d> {
     pub mapping_override: bool,
     pub organisation: &'d str,
     pub module: &'d str,
+    pub revision: Option<&'d str>,
 }
 
 impl<'d> Context<'d> {
@@ -36,76 +37,132 @@ pub fn add<'d>(mapping: &mut Mapping<'d>, from: &'d str, to: &'d str) {
     }
 }
 
-fn condition<'d>(conf: &'d str, context: &Context<'_>) -> Option<&'d str> {
+impl Context<'_> {
+    fn invalid(&self, conf: &str) -> String {
+        format!(
+            "invalid conf {conf} for {}#{};{}",
+            self.organisation,
+            self.module,
+            self.revision.unwrap_or_default()
+        )
+    }
+
+    fn attribute(&self, name: &str) -> Option<&str> {
+        match name {
+            "organisation" => Some(self.organisation),
+            "module" => Some(self.module),
+            "revision" => self.revision,
+            _ => None,
+        }
+    }
+}
+
+fn condition<'d>(conf: &'d str, context: &Context<'_>) -> Result<Option<&'d str>, String> {
     let Some(rest) = conf.strip_prefix('[') else {
-        return Some(conf);
+        return Ok(Some(conf));
     };
-    let end = rest.find(']')?;
-    let condition = &rest[..end];
+    let invalid = || context.invalid(conf);
+    let (condition, mapped) = rest.split_once(']').ok_or_else(invalid)?;
     let (left, right, negated) = if let Some((left, right)) = condition.split_once("!=") {
         (left, right, true)
     } else {
-        let (left, right) = condition.split_once('=')?;
+        let (left, right) = condition.split_once('=').ok_or_else(invalid)?;
         (left, right, false)
     };
-    let value = match left.trim() {
-        "org" | "organization" | "organisation" => context.organisation,
-        "module" => context.module,
-        _ => "",
+    let matched = context.attribute(left.trim()) == Some(right.trim());
+    Ok((matched != negated).then_some(mapped))
+}
+
+fn dependency_configurations<'d>(mapping: &Mapping<'d>, conf: &str) -> Vec<&'d str> {
+    let own = if mapping.iter().any(|(from, _)| *from == conf) {
+        conf
+    } else {
+        IVY_ALL_CONFS
     };
-    ((value == right.trim()) != negated).then(|| &rest[end + 1..])
+    let excluded = mapping
+        .iter()
+        .filter(|(from, _)| from.strip_prefix('!') == Some(conf))
+        .map(|&(_, to)| to)
+        .collect::<Vec<_>>();
+    let mut out = Vec::new();
+    [own, WILDCARD]
+        .iter()
+        .flat_map(|source| mapping.iter().filter(move |(from, _)| from == source))
+        .map(|&(_, target)| target)
+        .filter(|target| !excluded.contains(target))
+        .for_each(|target| {
+            if !out.contains(&target) {
+                out.push(target);
+            }
+        });
+    if out.contains(&WILDCARD) {
+        return vec![WILDCARD];
+    }
+    out
 }
 
-pub fn parse<'d>(spec: &'d str, context: &Context<'d>, mapping: &mut Mapping<'d>) {
-    parse_with(spec, context, context.default_mapping.is_some(), true, mapping);
+pub fn parse<'d>(spec: &'d str, context: &Context<'d>, mapping: &mut Mapping<'d>) -> Result<(), String> {
+    parse_with(spec, context, context.default_mapping.is_some(), true, mapping)
 }
 
-fn parse_with<'d>(spec: &'d str, context: &Context<'d>, guess: bool, conditions: bool, mapping: &mut Mapping<'d>) {
+fn parse_with<'d>(
+    spec: &'d str,
+    context: &Context<'d>,
+    guess: bool,
+    conditions: bool,
+    mapping: &mut Mapping<'d>,
+) -> Result<(), String> {
     let parts = spec.split(IVY_CONF_SEPARATOR).collect::<Vec<_>>();
-    parse_parts(&parts, context, guess, conditions, mapping);
+    parse_parts(&parts, context, guess, conditions, mapping)
 }
 
-fn parse_parts<'d>(parts: &[&'d str], context: &Context<'d>, guess: bool, conditions: bool, mapping: &mut Mapping<'d>) {
+fn parse_parts<'d>(
+    parts: &[&'d str],
+    context: &Context<'d>,
+    guess: bool,
+    conditions: bool,
+    mapping: &mut Mapping<'d>,
+) -> Result<(), String> {
     let resolve = |conf: &'d str| {
         if conditions {
             condition(conf, context)
         } else {
-            Some(conf)
+            Ok(Some(conf))
         }
     };
     let mut defaults = Mapping::new();
     if guess && let Some(default) = context.default_mapping {
-        parse_with(default, context, false, false, &mut defaults);
+        parse_with(default, context, false, false, &mut defaults)?;
     }
     for part in parts {
         let mut operands = part.split(IVY_ARROW);
         let (Some(left), right, None) = (operands.next(), operands.next(), operands.next()) else {
-            continue;
+            return Err(context.invalid(part));
         };
         for module in left.split(IVY_LIST_SEPARATOR).map(str::trim) {
             let targets = match right {
                 Some(right) => right.split(IVY_LIST_SEPARATOR).map(str::trim).collect::<Vec<_>>(),
-                None => defaults
-                    .iter()
-                    .filter(|(from, _)| *from == module)
-                    .map(|&(_, target)| target.trim())
-                    .collect(),
+                None => dependency_configurations(&defaults, module),
             };
             if right.is_none() && targets.is_empty() {
                 add(mapping, module, module);
             }
-            targets
-                .into_iter()
-                .filter_map(resolve)
-                .for_each(|target| add(mapping, module, target));
+            for target in targets {
+                if let Some(target) = resolve(target.trim())? {
+                    add(mapping, module, target);
+                }
+            }
         }
     }
     if context.mapping_override {
-        parts.iter().for_each(|part| extending(part, context, guess, mapping));
+        parts
+            .iter()
+            .try_for_each(|part| extending(part, context, guess, mapping))?;
     }
+    Ok(())
 }
 
-fn extending<'d>(conf: &str, context: &Context<'d>, guess: bool, mapping: &mut Mapping<'d>) {
+fn extending<'d>(conf: &str, context: &Context<'d>, guess: bool, mapping: &mut Mapping<'d>) -> Result<(), String> {
     let extended = context
         .confs
         .iter()
@@ -114,10 +171,11 @@ fn extending<'d>(conf: &str, context: &Context<'d>, guess: bool, mapping: &mut M
         .collect::<Vec<_>>();
     extended
         .iter()
-        .for_each(|name| extending(name, context, guess, mapping));
-    if !extended.is_empty() {
-        parse_parts(&extended, context, guess, true, mapping);
+        .try_for_each(|name| extending(name, context, guess, mapping))?;
+    if extended.is_empty() {
+        return Ok(());
     }
+    parse_parts(&extended, context, guess, true, mapping)
 }
 
 pub fn replace_wildcards(confs: &mut [Conf<'_>]) {
