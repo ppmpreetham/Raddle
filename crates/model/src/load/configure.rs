@@ -102,6 +102,7 @@ pub fn configurations(
         configurations: strategies,
         replacements,
         locking,
+        jvm_ecosystem: TiVec::new(),
     };
     Ok((configurations, strategies))
 }

@@ -3,10 +3,13 @@ use std::fmt::Write;
 use bumpalo::collections::Vec as ArenaVec;
 
 mod matching;
+mod schema;
 
 use matching::{is_matching, matches};
+use schema::Schema;
 
 use super::{
+    config,
     descriptor::{self, Attribute, Coordinates, Metadata, Variant},
     entities::{ComponentId, ComponentKey, EdgeId},
     state::ResolveState,
@@ -68,6 +71,11 @@ impl<'a> ResolveState<'a> {
         ArenaVec::from_iter_in(merged, self.arena).into_bump_slice()
     }
 
+    fn schema(&self) -> Schema {
+        let project = self.build.configurations().get(self.root).project();
+        Schema::new(self.build.strategies().has_jvm_ecosystem(project))
+    }
+
     pub fn select_variant(
         &self,
         edge: EdgeId,
@@ -94,7 +102,8 @@ impl<'a> ResolveState<'a> {
             .iter()
             .map(|&index| metadata.variants[index].attributes)
             .collect::<Vec<_>>();
-        let mut found = matches(&attributes, requested)
+        let schema = self.schema();
+        let mut found = matches(schema, &attributes, requested)
             .into_iter()
             .map(|index| providing[index])
             .collect::<Vec<_>>();
@@ -105,7 +114,7 @@ impl<'a> ResolveState<'a> {
                     .iter()
                     .map(|&index| metadata.variants[index].attributes)
                     .collect::<Vec<_>>();
-                found = matches(&attributes, requested)
+                found = matches(schema, &attributes, requested)
                     .into_iter()
                     .map(|index| found[index])
                     .collect();
@@ -149,7 +158,9 @@ impl<'a> ResolveState<'a> {
             let mut missing = Vec::new();
             requested.iter().for_each(|&(name, value)| {
                 match variant.attributes.iter().find(|(candidate, _)| *candidate == name) {
-                    Some(&(_, candidate)) if candidate == value => compatible.push((name, candidate)),
+                    Some(&(_, candidate)) if self.schema().match_value(name, value, candidate) => {
+                        compatible.push((name, candidate));
+                    }
                     Some(&(_, candidate)) => {
                         provided.push((name, candidate));
                         needed.push((name, value));
@@ -250,7 +261,11 @@ impl<'a> ResolveState<'a> {
             );
             section(&mut tree, "Unmatched attribute", other);
         });
-        debug_assert!(names.iter().all(|variant| is_matching(variant.attributes, requested)));
+        debug_assert!(
+            names
+                .iter()
+                .all(|variant| is_matching(self.schema(), variant.attributes, requested))
+        );
         tree.0
     }
 }

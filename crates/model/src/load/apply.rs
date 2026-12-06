@@ -19,6 +19,7 @@ struct Fragment {
 const fn fragment(plugin: Plugin) -> &'static str {
     match plugin {
         Plugin::Base => include_str!("plugins/base.toml"),
+        Plugin::JvmEcosystem => include_str!("plugins/jvm-ecosystem.toml"),
     }
 }
 
@@ -67,7 +68,7 @@ mod tests {
 
     #[test]
     fn built_in_plugins_parse() {
-        assert!(Plugin::iter().all(|plugin| !tasks(plugin).is_empty()));
+        assert!(Plugin::iter().all(|plugin| plugin == Plugin::JvmEcosystem || !tasks(plugin).is_empty()));
     }
 
     #[test]

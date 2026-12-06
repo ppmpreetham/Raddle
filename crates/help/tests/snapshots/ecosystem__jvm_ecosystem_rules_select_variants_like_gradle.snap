@@ -1,0 +1,23 @@
+---
+source: crates/help/tests/ecosystem.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/lib/1/lib-1.pom\n<project>\n  <!-- do_not_remove: published-with-gradle-metadata -->\n  <groupId>g</groupId><artifactId>lib</artifactId><version>1</version>\n</project>\n--- repo/g/lib/1/lib-1.module\n{\n  \"formatVersion\": \"1.1\",\n  \"component\": { \"group\": \"g\", \"module\": \"lib\", \"version\": \"1\" },\n  \"variants\": [\n    {\n      \"name\": \"apiElements\",\n      \"attributes\": {\n        \"org.gradle.category\": \"library\",\n        \"org.gradle.usage\": \"java-api\",\n        \"org.gradle.libraryelements\": \"jar\",\n        \"org.gradle.dependency.bundling\": \"external\",\n        \"org.gradle.jvm.version\": 8\n      },\n      \"files\": [{ \"name\": \"lib-1-api.jar\", \"url\": \"lib-1-api.jar\" }]\n    },\n    {\n      \"name\": \"runtimeElements\",\n      \"attributes\": {\n        \"org.gradle.category\": \"library\",\n        \"org.gradle.usage\": \"java-runtime\",\n        \"org.gradle.libraryelements\": \"jar\",\n        \"org.gradle.dependency.bundling\": \"external\",\n        \"org.gradle.jvm.version\": 8\n      },\n      \"files\": [{ \"name\": \"lib-1.jar\", \"url\": \"lib-1.jar\" }]\n    },\n    {\n      \"name\": \"jdk17RuntimeElements\",\n      \"attributes\": {\n        \"org.gradle.category\": \"library\",\n        \"org.gradle.usage\": \"java-runtime\",\n        \"org.gradle.libraryelements\": \"jar\",\n        \"org.gradle.dependency.bundling\": \"external\",\n        \"org.gradle.jvm.version\": 17\n      },\n      \"files\": [{ \"name\": \"lib-1-jdk17.jar\", \"url\": \"lib-1-jdk17.jar\" }]\n    }\n  ]\n}\n--- repo/g/lib/1/lib-1-api.jar\napi\n--- repo/g/lib/1/lib-1.jar\nruntime\n--- repo/g/lib/1/lib-1-jdk17.jar\njdk17\n--- build.toml\nplugins = [\"jvm-ecosystem\"]\nrepositories = [{ maven = \"repo\" }]\n[configurations.compile]\nattributes = { \"org.gradle.usage\" = \"java-api\", \"org.gradle.category\" = \"library\", \"org.gradle.jvm.version\" = 11 }\n[configurations.runtime]\nattributes = { \"org.gradle.usage\" = \"java-runtime\", \"org.gradle.jvm.version\" = 11 }\n[configurations.modern]\nattributes = { \"org.gradle.usage\" = \"java-runtime\", \"org.gradle.jvm.version\" = 21 }\n[configurations.classes]\nattributes = { \"org.gradle.usage\" = \"java-runtime\", \"org.gradle.libraryelements\" = \"classes\", \"org.gradle.jvm.version\" = 8 }\n[configurations.old]\nattributes = { \"org.gradle.usage\" = \"java-runtime\", \"org.gradle.jvm.version\" = 6 }\n[configurations.plain]\n[dependencies]\ncompile = [\"g:lib:1\"]\nruntime = [\"g:lib:1\"]\nmodern = [\"g:lib:1\"]\nclasses = [\"g:lib:1\"]\nold = [\"g:lib:1\"]\nplain = [\"g:lib:1\"]\n"
+---
+classes: lib-1.jar
+
+compile: lib-1-api.jar
+
+modern: lib-1-jdk17.jar
+
+Could not resolve all files for configuration ':old'.
+> Could not resolve g:lib:1.
+> No matching variant of g:lib:1 was found. The consumer was configured to find attribute 'org.gradle.jvm.version' with value '6', attribute 'org.gradle.usage' with value 'java-runtime' but:
+  - Variant 'apiElements':
+      - Incompatible because this component declares attribute 'org.gradle.jvm.version' with value '8', attribute 'org.gradle.usage' with value 'java-api' and the consumer needed attribute 'org.gradle.jvm.version' with value '6', attribute 'org.gradle.usage' with value 'java-runtime'
+  - Variant 'jdk17RuntimeElements' declares attribute 'org.gradle.usage' with value 'java-runtime':
+      - Incompatible because this component declares attribute 'org.gradle.jvm.version' with value '17' and the consumer needed attribute 'org.gradle.jvm.version' with value '6'
+  - Variant 'runtimeElements' declares attribute 'org.gradle.usage' with value 'java-runtime':
+      - Incompatible because this component declares attribute 'org.gradle.jvm.version' with value '8' and the consumer needed attribute 'org.gradle.jvm.version' with value '6'
+
+plain: lib-1-jdk17.jar
+
+runtime: lib-1.jar

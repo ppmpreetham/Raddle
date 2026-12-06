@@ -107,3 +107,24 @@ pub(crate) const LOCK_ENTRY_SEPARATOR: char = '=';
 pub(crate) const LOCK_ID_SEPARATOR: char = ',';
 pub(crate) const LOCK_COMMENT: char = '#';
 pub(crate) const LOCK_TASK: &str = "dependencies";
+pub(crate) const BUNDLING_ATTRIBUTE: &str = "org.gradle.dependency.bundling";
+pub(crate) const JVM_VERSION_ATTRIBUTE: &str = "org.gradle.jvm.version";
+pub(crate) const JVM_ENVIRONMENT_ATTRIBUTE: &str = "org.gradle.jvm.environment";
+pub(crate) const JVM_PRECEDENCE: [&str; 6] = [
+    CATEGORY_ATTRIBUTE,
+    USAGE_ATTRIBUTE,
+    JVM_VERSION_ATTRIBUTE,
+    LIBRARY_ELEMENTS_ATTRIBUTE,
+    BUNDLING_ATTRIBUTE,
+    JVM_ENVIRONMENT_ATTRIBUTE,
+];
+pub(crate) const JAVA_API: &str = "java-api";
+pub(crate) const JAVA_RUNTIME: &str = "java-runtime";
+pub(crate) const JAVA_API_JARS: &str = "java-api-jars";
+pub(crate) const JAVA_RUNTIME_JARS: &str = "java-runtime-jars";
+pub(crate) const JAR_ELEMENTS: &str = "jar";
+pub(crate) const CLASS_ELEMENTS: [&str; 3] = ["classes", "resources", "classes+resources"];
+pub(crate) const EXTERNAL_BUNDLING: &str = "external";
+pub(crate) const EMBEDDED_BUNDLING: &str = "embedded";
+pub(crate) const SHADOWED_BUNDLING: &str = "shadowed";
+pub(crate) const STANDARD_JVM: &str = "standard-jvm";

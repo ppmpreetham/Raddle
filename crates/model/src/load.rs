@@ -78,8 +78,12 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
     let projects = Projects::new(name, paths, dirs, default_tasks, rules, status);
     let catalog = catalog(projects.dir(Projects::ROOT))?;
     let declared = resolve::declare(&projects, tasks, &plugins)?;
-    let (configurations, strategies) =
+    let (configurations, mut strategies) =
         configure::configurations(&projects, dependencies, &declared, catalog, &mut sources)?;
+    strategies.jvm_ecosystem = plugins
+        .iter()
+        .map(|plugins| plugins.iter().any(|plugin| plugin.applies(Convention::JvmEcosystem)))
+        .collect();
     let tasks = declared.finish(&projects, &configurations, &mut sources)?;
     let properties = Properties::load(&projects, parameter)?;
     Ok((

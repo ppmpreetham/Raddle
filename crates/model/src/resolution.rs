@@ -208,12 +208,18 @@ pub struct Strategies {
     pub(crate) configurations: TiVec<ConfigurationId, ResolutionStrategy>,
     pub(crate) replacements: TiVec<ProjectId, Vec<Replacement>>,
     pub(crate) locking: TiVec<ProjectId, Locking>,
+    pub(crate) jvm_ecosystem: TiVec<ProjectId, bool>,
 }
 
 impl Strategies {
     #[must_use]
     pub fn strategy(&self, configuration: ConfigurationId) -> &ResolutionStrategy {
         &self.configurations[configuration]
+    }
+
+    #[must_use]
+    pub fn has_jvm_ecosystem(&self, project: ProjectId) -> bool {
+        self.jvm_ecosystem.get(project).copied().unwrap_or(false)
     }
 
     #[must_use]
