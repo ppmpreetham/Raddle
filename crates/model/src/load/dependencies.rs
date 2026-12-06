@@ -28,6 +28,7 @@ pub struct ConfigurationFile {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub enum RepositoryFile {
     Maven(String),
+    MavenLocal,
     FlatDir(Vec<String>),
 }
 
@@ -35,6 +36,7 @@ impl RepositoryFile {
     pub fn located(self, dir: &FsPath) -> Repository {
         match self {
             Self::Maven(url) => Repository::Maven(dir.join(url)),
+            Self::MavenLocal => Repository::MavenLocal,
             Self::FlatDir(dirs) => Repository::FlatDir(dirs.into_iter().map(|path| dir.join(path)).collect()),
         }
     }

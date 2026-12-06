@@ -1,0 +1,73 @@
+use std::{env, fs, path::PathBuf};
+
+use raddle_model::Build;
+use roxmltree::Document;
+
+use super::config::{
+    ENV_PREFIX, GLOBAL_SETTINGS, LOCAL_REPOSITORY, LOCAL_REPOSITORY_DIR, M2_HOME, PLACEHOLDER_END, PLACEHOLDER_START,
+    REPO_LOCAL, SYSTEM_REPO_LOCAL, USER_MAVEN_DIR, USER_SETTINGS,
+};
+
+pub fn location(build: &Build) -> Result<PathBuf, String> {
+    let property = |name: &str| build.properties().build_option(name);
+    if let Some(path) = property(REPO_LOCAL).or_else(|| property(SYSTEM_REPO_LOCAL)) {
+        return Ok(PathBuf::from(path));
+    }
+    let user = env::home_dir().map(|home| home.join(USER_MAVEN_DIR));
+    let configured = user
+        .as_ref()
+        .and_then(|dir| local_repository(dir.join(USER_SETTINGS)))
+        .or_else(|| env::var_os(M2_HOME).and_then(|home| local_repository(PathBuf::from(home).join(GLOBAL_SETTINGS))));
+    match configured {
+        Some(path) => placeholders(path.trim(), property).map(PathBuf::from),
+        None => Ok(user.unwrap_or_default().join(LOCAL_REPOSITORY_DIR)),
+    }
+}
+
+fn local_repository(settings: PathBuf) -> Option<String> {
+    let text = fs::read_to_string(settings).ok()?;
+    let document = Document::parse(&text).ok()?;
+    document
+        .root_element()
+        .children()
+        .find(|node| node.has_tag_name(LOCAL_REPOSITORY))
+        .map(|node| node.descendants().filter_map(|text| text.text()).collect())
+}
+
+fn placeholders<'p>(value: &str, property: impl Fn(&str) -> Option<&'p str>) -> Result<String, String> {
+    let mut out = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(start) = rest.find(PLACEHOLDER_START)
+        && let Some(end) = rest[start..].find(PLACEHOLDER_END).map(|end| start + end)
+    {
+        let name = &rest[start + PLACEHOLDER_START.len()..end];
+        let replacement = match name.strip_prefix(ENV_PREFIX) {
+            Some(variable) => env::var(variable).ok(),
+            None => property(name).map(str::to_owned),
+        };
+        let Some(replacement) = replacement else {
+            return Err(format!("Cannot resolve placeholder '{name}' in value '{value}'"));
+        };
+        out.push_str(&rest[..start]);
+        out.push_str(&replacement);
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::placeholders;
+
+    #[test]
+    fn placeholders_resolve_like_gradle() {
+        let property = |name: &str| (name == "repo").then_some("/m2");
+        assert_eq!(placeholders("${repo}/local", property), Ok("/m2/local".to_owned()));
+        assert_eq!(
+            placeholders("${missing}/local", property),
+            Err("Cannot resolve placeholder 'missing' in value '${missing}/local'".to_owned())
+        );
+        assert!(placeholders("${env.RADDLE_UNSET_VARIABLE}", property).is_err());
+    }
+}

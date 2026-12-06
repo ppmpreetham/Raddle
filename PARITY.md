@@ -2,6 +2,7 @@
 
 - `onlyIf` is missing: gradle takes a closure, there is no declarative form yet
 - repositories are local directories; gradle also fetches over http and keeps a module cache
+- `maven-local` reads `localRepository` from the user `settings.xml`, else from `$M2_HOME/conf/settings.xml`; maven merges both files and gradle makes a drive-relative windows path absolute
 - pom metadata is read for the legacy runtime view: `compile` and `runtime` scopes; gradle selects variants by attributes and maps scopes to api and runtime variants
 - `dependencyManagement` entries are not applied as constraints; gradle adds them as `(c)` constraints on transitive modules
 - conflict resolution keeps every version ever requested for a module across graph walks, so a version requested only by an evicted module still counts; gradle retracts the requests of evicted modules

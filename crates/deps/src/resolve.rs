@@ -5,7 +5,8 @@ use super::{
     conflict::{self, Selected},
     error::Failure,
     graph::{Component, Edge, Graph, NodeId, Request, Requested, Resolution, Store, Version},
-    metadata, repository,
+    metadata,
+    repository::{self, Repositories},
     version::{Selector, compare},
     walk::Walk,
 };
@@ -23,7 +24,7 @@ impl<'b> Resolver<'b> {
         Self {
             store: Store {
                 build,
-                repositories: build.configurations().repositories(project),
+                repositories: Repositories::new(build, build.configurations().repositories(project)),
                 metadata: Vec::new(),
                 listed: Vec::new(),
                 failures: Vec::new(),
@@ -220,8 +221,8 @@ impl<'b> Resolver<'b> {
         let locations = self
             .store
             .repositories
-            .iter()
-            .filter_map(|repository| repository::versions(repository, view.group, view.name, &mut versions))
+            .roots()
+            .filter_map(|(_, root)| repository::versions(root.ok()?, view.group, view.name, &mut versions))
             .collect::<Vec<_>>();
         if versions.is_empty() {
             return Err(Failure::NoVersions {
@@ -261,7 +262,7 @@ impl<'b> Resolver<'b> {
         }
         let view = self.store.view(request);
         let located = metadata::located(
-            self.store.repositories,
+            &self.store.repositories,
             view.group,
             view.name,
             self.store.version(version),

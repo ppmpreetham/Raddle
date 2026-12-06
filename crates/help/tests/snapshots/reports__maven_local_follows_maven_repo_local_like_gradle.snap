@@ -1,0 +1,12 @@
+---
+source: crates/help/tests/reports.rs
+description: "--- settings.toml\nname = \"demo\"\n--- m2/g/local/1/local-1.pom\n<project><groupId>g</groupId><artifactId>local</artifactId><version>1</version></project>\n--- build.toml\nrepositories = [\"maven-local\"]\n[configurations.runtime]\n[dependencies]\nruntime = [\"g:local:1\", \"g:absent:1\"]\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+runtime
++--- g:local:1
+\--- g:absent:1 FAILED

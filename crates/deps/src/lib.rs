@@ -3,6 +3,7 @@ mod conflict;
 mod error;
 mod files;
 mod graph;
+mod local;
 mod metadata;
 mod pom;
 mod repository;

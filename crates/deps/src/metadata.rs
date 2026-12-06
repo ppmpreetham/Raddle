@@ -1,7 +1,5 @@
 use std::{fs, path::PathBuf};
 
-use raddle_model::Repository;
-
 use super::{
     config::{
         JAR_EXTENSION, JAR_TYPES, KNOWN_SCOPES, MAVEN_SELECTORS, MODULE_SEPARATOR, PARENT_DEPTH, POM_EXTENSION,
@@ -10,20 +8,21 @@ use super::{
     error::Failure,
     graph::{Dependency, Metadata},
     pom::{Chain, Pom, PomDependency, first_wins, with_defaults},
-    repository,
+    repository::{self, Repositories},
 };
 
-pub fn located(repositories: &[Repository], group: &str, name: &str, version: &str) -> Result<Metadata, Failure> {
+pub fn located(repositories: &Repositories<'_>, group: &str, name: &str, version: &str) -> Result<Metadata, Failure> {
     let mut locations = Vec::new();
-    for (index, repository) in repositories.iter().enumerate() {
-        if let Some(path) = repository::pom(repository, group, name, version) {
+    for (index, root) in repositories.roots() {
+        let root = root?;
+        if let Some(path) = repository::pom(root, group, name, version) {
             if path.is_file() {
                 return pom(repositories, index, path, 0);
             }
             locations.push(path);
             continue;
         }
-        let candidates = repository::artifacts(repository, group, name, version, None, JAR_EXTENSION);
+        let candidates = repository::artifacts(root, group, name, version, None, JAR_EXTENSION);
         if candidates.iter().any(|candidate| candidate.is_file()) {
             return Ok(Metadata {
                 repository: index,
@@ -39,7 +38,7 @@ pub fn located(repositories: &[Repository], group: &str, name: &str, version: &s
     })
 }
 
-fn pom(repositories: &[Repository], repository: usize, path: PathBuf, depth: usize) -> Result<Metadata, Failure> {
+fn pom(repositories: &Repositories<'_>, repository: usize, path: PathBuf, depth: usize) -> Result<Metadata, Failure> {
     if depth >= PARENT_DEPTH {
         return Err(Failure::Cycle { path });
     }
@@ -92,7 +91,7 @@ fn pom(repositories: &[Repository], repository: usize, path: PathBuf, depth: usi
     })
 }
 
-fn read_chain(repositories: &[Repository], path: PathBuf) -> Result<Vec<Pom>, Failure> {
+fn read_chain(repositories: &Repositories<'_>, path: PathBuf) -> Result<Vec<Pom>, Failure> {
     let mut poms = vec![parse(path)?];
     while poms.len() < PARENT_DEPTH {
         let path = match Chain::new(&poms).parent() {
@@ -105,7 +104,7 @@ fn read_chain(repositories: &[Repository], path: PathBuf) -> Result<Vec<Pom>, Fa
 }
 
 fn imports(
-    repositories: &[Repository],
+    repositories: &Repositories<'_>,
     chain: &Chain<'_>,
     level: usize,
     depth: usize,
@@ -124,10 +123,13 @@ fn imports(
     })
 }
 
-fn find_pom(repositories: &[Repository], group: &str, artifact: &str, version: &str) -> Result<PathBuf, Failure> {
+fn find_pom(repositories: &Repositories<'_>, group: &str, artifact: &str, version: &str) -> Result<PathBuf, Failure> {
     let mut candidates = repositories
-        .iter()
-        .filter_map(|repository| repository::pom(repository, group, artifact, version))
+        .roots()
+        .filter_map(|(_, root)| {
+            root.ok()
+                .and_then(|root| repository::pom(root, group, artifact, version))
+        })
         .collect::<Vec<_>>();
     match candidates.iter().position(|candidate| candidate.is_file()) {
         Some(found) => Ok(candidates.swap_remove(found)),

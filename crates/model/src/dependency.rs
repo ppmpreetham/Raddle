@@ -48,6 +48,7 @@ pub(crate) enum Dependency {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Repository {
     Maven(PathBuf),
+    MavenLocal,
     FlatDir(Vec<PathBuf>),
 }
 

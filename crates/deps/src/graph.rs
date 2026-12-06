@@ -1,10 +1,11 @@
 use std::{fmt, ptr};
 
-use raddle_model::{Build, ConfigurationId, Exclude, Module, ModuleDependency, Repository};
+use raddle_model::{Build, ConfigurationId, Exclude, Module, ModuleDependency};
 
 use super::{
     config::{MODULE_SEPARATOR, WILDCARD},
     error::Failure,
+    repository::Repositories,
 };
 
 pub type NodeId = usize;
@@ -95,7 +96,7 @@ pub struct View<'a> {
 
 pub struct Store<'b> {
     pub(crate) build: &'b Build,
-    pub(crate) repositories: &'b [Repository],
+    pub(crate) repositories: Repositories<'b>,
     pub(crate) metadata: Vec<Metadata>,
     pub(crate) listed: Vec<String>,
     pub(crate) failures: Vec<Failure>,

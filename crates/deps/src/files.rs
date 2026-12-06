@@ -85,7 +85,7 @@ impl<'b> Resolution<'b> {
         let Some(metadata) = self.graph.loaded[node].map(|index| &self.store.metadata[index]) else {
             return Ok(());
         };
-        let repository = &self.store.repositories[metadata.repository];
+        let root = self.store.repositories.root(metadata.repository)?;
         let requested = &self.graph.artifacts[node];
         let artifacts = requested
             .iter()
@@ -97,7 +97,7 @@ impl<'b> Resolution<'b> {
         artifacts.into_iter().try_for_each(|(classifier, extension)| {
             let optional = classifier.is_none() && extension.is_none() && metadata.packaging == POM_EXTENSION;
             let candidates = repository::artifacts(
-                repository,
+                root,
                 module.group,
                 module.name,
                 version,

@@ -218,3 +218,35 @@ fn dependency_graphs_follow_gradle_rules() {
         )
     );
 }
+
+const MAVEN_LOCAL: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- m2/g/local/1/local-1.pom
+    <project><groupId>g</groupId><artifactId>local</artifactId><version>1</version></project>
+    --- build.toml
+    repositories = ["maven-local"]
+    [configurations.runtime]
+    [dependencies]
+    runtime = ["g:local:1", "g:absent:1"]
+"#};
+
+#[test]
+fn maven_local_follows_maven_repo_local_like_gradle() {
+    let dir = unpack(MAVEN_LOCAL).expect("fixture unpacks");
+    let repository = dir.path().join("m2").to_string_lossy().replace('\\', "/");
+    std::fs::write(
+        dir.path().join("gradle.properties"),
+        format!("systemProp.maven.repo.local={repository}\n"),
+    )
+    .expect("properties are writable");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    assert_fixture_snapshot!(
+        MAVEN_LOCAL,
+        raddle_help::render(
+            &build,
+            Projects::ROOT,
+            &Invocation::Dependencies { configuration: None }
+        )
+    );
+}

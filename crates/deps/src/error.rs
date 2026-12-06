@@ -18,6 +18,8 @@ impl fmt::Display for Locations<'_> {
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum Failure {
+    #[error("{0}")]
+    Local(String),
     #[error("Could not find {notation}.{}", Locations(.locations))]
     NotFound { notation: String, locations: Vec<PathBuf> },
     #[error("Could not find any matches for {notation} as no versions of {module} are available.{}", Locations(.locations))]
