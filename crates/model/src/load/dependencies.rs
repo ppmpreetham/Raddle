@@ -10,6 +10,7 @@ use toml::Spanned;
 use super::{
     Exclude, ModuleDependency, NotationError, Repository, RichVersion,
     name::{Configuration as ConfigurationNoun, Name},
+    resolution::FailOn,
 };
 
 #[derive(Debug, Default, Deserialize)]
@@ -49,6 +50,15 @@ pub struct DependencyFile {
     pub configurations: BTreeMap<Name<ConfigurationNoun>, ConfigurationFile>,
     pub dependencies: BTreeMap<Spanned<String>, Vec<DependencyNotation>>,
     pub constraints: BTreeMap<Spanned<String>, Vec<DependencyNotation>>,
+    pub modules: BTreeMap<Spanned<String>, ModuleFile>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct ModuleFile {
+    pub replaced_by: Spanned<String>,
+    #[serde(rename = "because")]
+    pub _because: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,15 +192,6 @@ impl<'de> Deserialize<'de> for DependencyNotation {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum FailOn {
-    VersionConflict,
-    DynamicVersions,
-    ChangingVersions,
-    NonReproducibleResolution,
-}
-
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct StrategyFile {
@@ -198,8 +199,6 @@ pub struct StrategyFile {
     pub force: Vec<Spanned<String>>,
     #[serde(default)]
     pub fail_on: Vec<FailOn>,
-    #[serde(default)]
-    pub prefer_project_modules: bool,
     #[serde(default)]
     pub substitute: Vec<SubstitutionFile>,
 }
@@ -211,7 +210,8 @@ pub struct SubstitutionTable {
     pub project: Option<Spanned<String>>,
     pub using: Option<Spanned<String>>,
     pub using_project: Option<Spanned<String>>,
-    pub because: Option<String>,
+    #[serde(rename = "because")]
+    pub _because: Option<String>,
 }
 
 #[derive(Debug)]
@@ -225,7 +225,6 @@ pub enum SelectorFile {
 pub struct SubstitutionFile {
     pub substituted: SelectorFile,
     pub target: SelectorFile,
-    pub because: Option<String>,
 }
 
 #[derive(Debug, Error)]
@@ -248,7 +247,6 @@ impl TryFrom<SubstitutionTable> for SubstitutionFile {
         Ok(Self {
             substituted: selector(table.module, table.project, SubstitutionProblem::Substituted)?,
             target: selector(table.using, table.using_project, SubstitutionProblem::Target)?,
-            because: table.because,
         })
     }
 }

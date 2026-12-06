@@ -35,7 +35,8 @@ pub fn files(build: &Build, configuration: ConfigurationId) -> Result<Vec<File<'
         return Err(ResolveError::Unresolvable {
             configuration: build
                 .configurations()
-                .display(build.projects(), configuration)
+                .get(configuration)
+                .display(build.projects())
                 .to_string(),
         });
     }
@@ -50,8 +51,12 @@ pub fn declared(build: &Build, configuration: ConfigurationId) -> impl Iterator<
         .filter(|dependency| !matches!(dependency, Declared::Files(_)))
         .map(move |dependency| {
             fmt::from_fn(move |f| match dependency {
-                Declared::Module(module) => write!(f, "{module}"),
-                Declared::Library { module, version, .. } | Declared::Constraint { module, version } => {
+                Declared::Module { module, version, .. } | Declared::Constraint { module, version }
+                    if version.is_empty() =>
+                {
+                    write!(f, "{module}")
+                }
+                Declared::Module { module, version, .. } | Declared::Constraint { module, version } => {
                     write!(f, "{module}{MODULE_SEPARATOR}{version}")
                 }
                 Declared::Project(target) => {

@@ -1,7 +1,6 @@
 use derive_more::{From, Into};
 
 mod action;
-mod builtin;
 mod config;
 mod dependency;
 mod error;
@@ -10,20 +9,20 @@ mod name;
 mod option;
 mod path;
 mod project;
+mod resolution;
 mod task;
 
 pub use action::{Action, Command, FilePattern, FileSource, MissingValue};
-pub use builtin::Builtin;
 pub use config::SEPARATOR;
 pub use dependency::{
-    ComponentSelector, Configuration, Configurations, ConflictResolution, Declared, Exclude, Module, ModuleDependency,
-    Repository, ResolutionStrategy, Substitute, Substitution, VersionConstraint,
+    Configuration, Configurations, Declared, Exclude, Module, ModuleDependency, Repository, VersionConstraint,
 };
 pub use error::{CatalogError, LoadError, LoadErrorKind, NotationError, ReferenceError};
 pub use load::load;
-pub use option::{Argument, OptionError, TaskOption, Token};
+pub use option::{Argument, Builtin, OptionError, TaskOption, Token};
 pub use path::{Path, compare_ignoring_case, compare_names, compare_paths};
 pub use project::{Projects, Properties, Property, StartParameter, project_properties, project_property};
+pub use resolution::{ComponentRequest, FailOn, ResolutionStrategy, Strategies, Substitute};
 pub use task::{Relation, Role, TaskSpec, Tasks, Work};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
@@ -40,6 +39,7 @@ pub struct Build {
     projects: Projects,
     tasks: Tasks,
     configurations: Configurations,
+    strategies: Strategies,
     properties: Properties,
 }
 
@@ -57,6 +57,11 @@ impl Build {
     #[must_use]
     pub const fn configurations(&self) -> &Configurations {
         &self.configurations
+    }
+
+    #[must_use]
+    pub const fn strategies(&self) -> &Strategies {
+        &self.strategies
     }
 
     #[must_use]

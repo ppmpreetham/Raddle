@@ -29,12 +29,10 @@ use super::{
     LoadError, LoadErrorKind, Module, ModuleDependency, NotationError, Path, ProjectId, Projects, Properties,
     ReferenceError, Relation, Repository, StartParameter, TaskId, TaskSpec, Tasks, action,
     config::{self, BUILD_FILE, BUILD_SRC, CATALOG_FILE, DEFAULT_STATUS, INTEGRATION_STATUS, SETTINGS_FILE},
-    dependency::{
-        self, Catalog, CatalogVersion, Dependency, Library, Options, ResolutionStrategy, RichVersion, VersionConstraint,
-    },
+    dependency::{self, Catalog, CatalogVersion, Dependency, Library, Options, RichVersion, VersionConstraint},
     error::{self, Source},
     name::{self, Name, Project},
-    project, task,
+    project, resolution, task,
 };
 
 struct Layout {
@@ -80,7 +78,8 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
     let projects = Projects::new(name, paths, dirs, default_tasks, rules, status);
     let catalog = catalog(projects.dir(Projects::ROOT))?;
     let declared = resolve::declare(&projects, tasks, &plugins)?;
-    let configurations = configure::configurations(&projects, dependencies, &declared, catalog, &mut sources)?;
+    let (configurations, strategies) =
+        configure::configurations(&projects, dependencies, &declared, catalog, &mut sources)?;
     let tasks = declared.finish(&projects, &configurations, &mut sources)?;
     let properties = Properties::load(&projects, parameter)?;
     Ok((
@@ -88,6 +87,7 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
             projects,
             tasks,
             configurations,
+            strategies,
             properties,
         },
         current,
@@ -162,12 +162,14 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
         configurations,
         dependencies,
         constraints,
+        modules,
     } = file;
     let dependencies = DependencyFile {
         repositories,
         configurations,
         dependencies,
         constraints,
+        modules,
     };
     let plugins = plugins
         .into_iter()

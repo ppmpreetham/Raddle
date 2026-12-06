@@ -91,30 +91,20 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
     let dependencies = configurations
         .dependencies(configuration)
         .filter_map(|dependency| match dependency {
-            Declared::Module(dependency) => Some(Dependency {
-                target: module(dependency.module(), dependency.version()),
-                configuration: None,
-                artifact: (dependency.classifier().is_some() || dependency.extension().is_some()).then(|| Artifact {
-                    classifier: dependency.classifier(),
-                    extension: dependency.extension(),
-                }),
-                transitive: dependency.is_transitive(),
-                constraint: false,
-                changing: dependency.is_changing(),
-                excludes: excludes(dependency.excludes()),
-            }),
-            Declared::Library {
+            Declared::Module {
                 module: coordinates,
                 version,
+                artifact,
                 transitive,
+                changing,
                 excludes: declared,
             } => Some(Dependency {
                 target: module(coordinates, version),
                 configuration: None,
-                artifact: None,
+                artifact: artifact.map(|(classifier, extension)| Artifact { classifier, extension }),
                 transitive,
                 constraint: false,
-                changing: false,
+                changing,
                 excludes: excludes(declared),
             }),
             Declared::Project(target) => Some(Dependency {

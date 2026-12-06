@@ -136,6 +136,10 @@ pub enum ReferenceError {
     Notation(#[from] NotationError),
     #[error("Must specify version for target of dependency substitution")]
     Unversioned,
+    #[error("Cannot declare module replacement that replaces self: {0}")]
+    SelfReplacement(String),
+    #[error("Cannot declare module replacement {0}")]
+    ReplacementCycle(String),
 }
 
 #[derive(Debug, Error)]

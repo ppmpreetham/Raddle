@@ -7,8 +7,8 @@ use typed_index_collections::TiVec;
 use super::{
     descriptor::{Dependency, Target, declared},
     entities::{
-        ComponentId, ComponentKey, ComponentState, EdgeId, EdgeState, ModuleId, ModuleKey, ModuleState, NodeId,
-        NodeState, ROOT, Resolved, Reuse, SelectorId, SelectorState, Selectors, Variant, Visited,
+        ComponentId, ComponentKey, ComponentState, Conflicts, EdgeId, EdgeState, ModuleId, ModuleKey, ModuleState,
+        NodeId, NodeState, ROOT, Replacement, Resolved, Reuse, SelectorId, SelectorState, Selectors, Variant, Visited,
     },
     error::Failure,
     exclude::Exclusions,
@@ -30,6 +30,7 @@ pub struct ResolveState<'a> {
     pub(super) failures: Vec<Failure>,
     pub(super) queue: VecDeque<NodeId>,
     pub(super) strict_resets: VecDeque<NodeId>,
+    pub(super) conflicts: Conflicts,
     pub(super) order: Vec<NodeId>,
 }
 
@@ -51,6 +52,7 @@ impl<'a> ResolveState<'a> {
             failures: Vec::new(),
             queue: VecDeque::new(),
             strict_resets: VecDeque::new(),
+            conflicts: Conflicts::default(),
             order: Vec::new(),
         };
         let module = state.module(ModuleKey::Project(project));
@@ -72,6 +74,8 @@ impl<'a> ResolveState<'a> {
                     selectors: Selectors::default(),
                     selected: None,
                     changes: 0,
+                    in_conflict: false,
+                    replacement: Replacement::Own,
                     hard_edges: 0,
                     providers: Vec::new(),
                 })
@@ -217,7 +221,21 @@ impl<'a> ResolveState<'a> {
 
     pub fn select(&mut self, module: ModuleId, selected: ComponentId) {
         self.modules[module].selected = Some(selected);
+        self.unreplace(module);
         self.evict_other_components(module, selected);
+    }
+
+    pub fn unreplace(&mut self, module: ModuleId) {
+        if self.modules[module].replacement == Replacement::Replaced {
+            self.modules[module].replacement = Replacement::Overridden;
+        }
+    }
+
+    pub fn pending_module(&self, module: ModuleId) -> ModuleId {
+        match (self.modules[module].replacement, self.modules[module].selected) {
+            (Replacement::Replaced, Some(selected)) => self.components[selected].module,
+            _ => module,
+        }
     }
 
     pub fn evict_other_components(&mut self, module: ModuleId, selected: ComponentId) {
@@ -226,6 +244,11 @@ impl<'a> ResolveState<'a> {
             .versions
             .iter()
             .for_each(|&version| components[version].evicted = version != selected);
+    }
+
+    pub fn should_build_subgraph(&self, node: NodeId) -> bool {
+        let module = self.components[self.nodes[node].component].module;
+        self.is_selected(node) && !(self.modules[module].in_conflict && node != ROOT)
     }
 
     pub fn is_selected(&self, node: NodeId) -> bool {

@@ -113,7 +113,8 @@ impl VersionConstraint {
         self.is_required_only() && self.required.is_empty()
     }
 
-    fn is_required_only(&self) -> bool {
+    #[must_use]
+    pub fn is_required_only(&self) -> bool {
         (self.preferred.is_empty() || self.required == self.preferred)
             && self.strict.is_empty()
             && self.rejected.is_empty()

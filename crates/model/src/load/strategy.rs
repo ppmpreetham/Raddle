@@ -1,29 +1,23 @@
+use std::collections::BTreeMap;
+
 use super::{
     ModuleDependency, NotationError, Path, ProjectId, Projects, ReferenceError,
     config::MODULE_SEPARATOR,
-    dependencies::{FailOn, SelectorFile, StrategyFile, SubstitutionFile},
-    dependency::{ComponentSelector, ConflictResolution, Module, ResolutionStrategy, Substitute, Substitution},
+    dependencies::{ModuleFile, SelectorFile, StrategyFile, SubstitutionFile},
+    dependency::{Module, VersionConstraint},
     file::{Reference, Unresolved},
+    resolution::{ComponentSelector, Replacement, ResolutionStrategy, Substitute, Substitution},
 };
 
 pub fn resolve(file: StrategyFile, projects: &Projects, owner: ProjectId) -> Result<ResolutionStrategy, Unresolved> {
     let StrategyFile {
         force,
         fail_on,
-        prefer_project_modules,
         substitute,
     } = file;
-    let fails = |failure| fail_on.contains(&failure) || fail_on.contains(&FailOn::NonReproducibleResolution);
-    let conflict = match (fail_on.contains(&FailOn::VersionConflict), prefer_project_modules) {
-        (true, _) => ConflictResolution::Strict,
-        (false, true) => ConflictResolution::PreferProjectModules,
-        (false, false) => ConflictResolution::Latest,
-    };
     Ok(ResolutionStrategy {
         forced: force.iter().map(versioned).collect::<Result<_, _>>()?,
-        conflict,
-        fail_on_dynamic: fails(FailOn::DynamicVersions),
-        fail_on_changing: fails(FailOn::ChangingVersions),
+        fail_on,
         substitutions: substitute
             .into_iter()
             .map(|file| substitution(file, projects, owner))
@@ -36,10 +30,7 @@ fn substitution(file: SubstitutionFile, projects: &Projects, owner: ProjectId) -
         SelectorFile::Module(reference) | SelectorFile::Project(reference) => reference.span(),
     };
     let target = match selector(projects, owner, file.target)? {
-        ComponentSelector::Version(dependency) => {
-            let (module, version) = dependency.into_target();
-            Substitute::Module { module, version }
-        }
+        ComponentSelector::Version { module, version } => Substitute::Module { module, version },
         ComponentSelector::Project(project) => Substitute::Project(project),
         ComponentSelector::Module(_) => {
             return Err(Unresolved {
@@ -51,7 +42,6 @@ fn substitution(file: SubstitutionFile, projects: &Projects, owner: ProjectId) -
     Ok(Substitution {
         substituted: selector(projects, owner, file.substituted)?,
         target,
-        because: file.because,
     })
 }
 
@@ -63,7 +53,7 @@ fn selector(projects: &Projects, owner: ProjectId, file: SelectorFile) -> Result
                 (Some(group), Some(name), None) if !group.is_empty() && !name.is_empty() => Ok(
                     ComponentSelector::Module(Module::new(group.to_owned(), name.to_owned())),
                 ),
-                _ => versioned(&module).map(ComponentSelector::Version),
+                _ => versioned(&module).map(|(module, version)| ComponentSelector::Version { module, version }),
             }
         }
         SelectorFile::Project(project) => {
@@ -81,9 +71,55 @@ fn selector(projects: &Projects, owner: ProjectId, file: SelectorFile) -> Result
     }
 }
 
-fn versioned(reference: &Reference) -> Result<ModuleDependency, Unresolved> {
-    reference.get_ref().parse().map_err(|error: NotationError| Unresolved {
-        reason: error.into(),
-        span: reference.span().into(),
-    })
+fn versioned(reference: &Reference) -> Result<(Module, VersionConstraint), Unresolved> {
+    reference
+        .get_ref()
+        .parse()
+        .map(ModuleDependency::into_target)
+        .map_err(|error: NotationError| Unresolved {
+            reason: error.into(),
+            span: reference.span().into(),
+        })
+}
+
+pub fn replacements(modules: BTreeMap<Reference, ModuleFile>) -> Result<Vec<Replacement>, Unresolved> {
+    modules
+        .into_iter()
+        .try_fold(Vec::new(), |mut replacements, (source, file)| {
+            let module = |reference: &Reference| {
+                let mut parts = reference.get_ref().split(MODULE_SEPARATOR);
+                match (parts.next(), parts.next(), parts.next()) {
+                    (Some(group), Some(name), None) if !group.is_empty() && !name.is_empty() => {
+                        Ok(Module::new(group.to_owned(), name.to_owned()))
+                    }
+                    _ => Err(Unresolved {
+                        reason: NotationError(reference.get_ref().to_owned()).into(),
+                        span: reference.span().into(),
+                    }),
+                }
+            };
+            let (target, span) = (module(&file.replaced_by)?, file.replaced_by.span());
+            let source = module(&source)?;
+            let failed = |reason| Unresolved {
+                reason,
+                span: span.into(),
+            };
+            if source == target {
+                return Err(failed(ReferenceError::SelfReplacement(format!("{source}->{target}"))));
+            }
+            let mut visited = vec![&source, &target];
+            let mut next = replacements.iter().find(|known: &&Replacement| known.source == target);
+            while let Some(known) = next {
+                if visited.contains(&&known.target) {
+                    let path = visited.iter().map(ToString::to_string).collect::<Vec<_>>().join("->");
+                    return Err(failed(ReferenceError::ReplacementCycle(format!(
+                        "{source}->{target} because it introduces a cycle: {path}->{source}"
+                    ))));
+                }
+                visited.push(&known.target);
+                next = replacements.iter().find(|candidate| candidate.source == known.target);
+            }
+            replacements.push(Replacement { source, target });
+            Ok(replacements)
+        })
 }

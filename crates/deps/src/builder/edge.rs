@@ -8,7 +8,10 @@ use super::{
 impl<'a> ResolveState<'a> {
     pub fn target_component(&self, edge: EdgeId) -> Option<ComponentId> {
         let selector = &self.selectors[self.edges[edge].selector?];
-        if selector.requires_selection || matches!(selector.result, Some(Err(_))) {
+        if selector.requires_selection
+            || matches!(selector.result, Some(Err(_)))
+            || self.modules[selector.module].in_conflict
+        {
             return None;
         }
         self.modules[selector.module].selected

@@ -1,15 +1,18 @@
+use std::collections::BTreeMap;
+
 use raddle_rows::Rows;
 use typed_index_collections::{TiSlice, TiVec};
 
 use super::{
     Catalog, Configuration, ConfigurationId, Configurations, Dependency, FilePattern, LoadError, LoadErrorKind,
-    Options, Path, ProjectId, Projects, ReferenceError, ResolutionStrategy,
+    Options, Path, ProjectId, Projects, ReferenceError, Repository,
     config::DEFAULT_CONFIGURATION,
     dependencies::StrategyFile,
-    dependencies::{CatalogEntry, ConfigurationFile, DependencyFile, DependencyNotation},
+    dependencies::{CatalogEntry, ConfigurationFile, DependencyFile, DependencyNotation, ModuleFile},
     dependency::position,
     error::Source,
     file::{Reference, Unresolved},
+    resolution::{Replacement, Strategies},
     resolve::Declared,
     strategy,
 };
@@ -22,7 +25,7 @@ pub fn configurations(
     declared: &Declared,
     catalog: Catalog,
     sources: &mut TiVec<ProjectId, Option<Source>>,
-) -> Result<Configurations, LoadError> {
+) -> Result<(Configurations, Strategies), LoadError> {
     let mut configurations = TiVec::<ConfigurationId, Configuration>::new();
     let mut links = TiVec::<ConfigurationId, Link>::new();
     let mut repositories = Vec::with_capacity(files.len());
@@ -33,13 +36,15 @@ pub fn configurations(
             configurations: configuration_files,
             dependencies,
             constraints,
+            modules,
         } = file;
-        repositories.push(
+        repositories.push((
             declared
                 .into_iter()
                 .map(|repository| repository.located(projects.dir(project)))
                 .collect::<Vec<_>>(),
-        );
+            modules,
+        ));
         configuration_files.into_iter().for_each(|(name, file)| {
             let (configuration, link) = configuration(project, name.into_string(), file);
             configurations.push(configuration);
@@ -94,20 +99,18 @@ pub fn configurations(
             })
             .map(|()| (built, pairs))
     });
-    let (built, pairs) = dependencies.map_err(|(project, Unresolved { reason, span })| {
+    let dependencies = dependencies.and_then(|(built, pairs)| Ok((built, pairs, project_dependencies(repositories)?)));
+    let (built, pairs, declared) = dependencies.map_err(|(project, Unresolved { reason, span })| {
         let src = sources[project].take().expect("dependencies come from a build file");
         LoadError::from(LoadErrorKind::Reference { reason, src, span })
     })?;
     let count = configurations.len();
-    let links = built
+    let (links, strategies): (Vec<_>, TiVec<ConfigurationId, _>) = built
         .into_iter()
-        .zip(configurations.iter_mut())
-        .map(|((parents, tasks, strategy), configuration)| {
-            configuration.strategy = strategy;
-            (parents, tasks)
-        })
-        .collect::<Vec<_>>();
-    Configurations::new(
+        .map(|(parents, tasks, strategy)| ((parents, tasks), strategy))
+        .unzip();
+    let (repositories, replacements): (Vec<_>, TiVec<ProjectId, _>) = declared.into_iter().unzip();
+    let configurations = Configurations::new(
         projects,
         configurations,
         links.iter().map(|(parents, _)| parents.iter().copied()).collect(),
@@ -115,8 +118,29 @@ pub fn configurations(
         Rows::grouped(count, pairs),
         repositories.into_iter().collect(),
         catalog,
-    )
+    )?;
+    let strategies = Strategies {
+        configurations: strategies,
+        replacements,
+    };
+    Ok((configurations, strategies))
 }
+
+fn project_dependencies(
+    declared: Vec<(Vec<Repository>, BTreeMap<Reference, ModuleFile>)>,
+) -> Result<Vec<ProjectModules>, Failure> {
+    declared
+        .into_iter()
+        .enumerate()
+        .map(|(project, (repositories, modules))| {
+            strategy::replacements(modules)
+                .map(|replacements| (repositories, replacements))
+                .map_err(|error| (ProjectId::from(project), error))
+        })
+        .collect()
+}
+
+type ProjectModules = (Vec<Repository>, Vec<Replacement>);
 
 type Link = (Vec<Reference>, Vec<Reference>, StrategyFile);
 
@@ -135,7 +159,6 @@ fn configuration(project: ProjectId, name: String, file: ConfigurationFile) -> (
         description,
         transitive: transitive.unwrap_or(true),
         resolvable: can_be_resolved.unwrap_or(true),
-        strategy: ResolutionStrategy::default(),
     };
     (
         configuration,
@@ -169,7 +192,10 @@ impl Scope<'_> {
             span: reference.span().into(),
         };
         match notation {
-            DependencyNotation::Module(module) => Ok(Dependency::Constraint(module)),
+            DependencyNotation::Module(module) => {
+                let (module, version) = module.into_target();
+                Ok(Dependency::Constraint(module, version))
+            }
             DependencyNotation::Catalog {
                 entry: CatalogEntry::Library,
                 alias,

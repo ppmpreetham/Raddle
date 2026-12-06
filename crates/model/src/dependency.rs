@@ -1,6 +1,5 @@
 mod catalog;
 mod module;
-mod strategy;
 mod version;
 
 use std::{fmt, iter, path::PathBuf, slice};
@@ -14,7 +13,6 @@ use typed_index_collections::{TiSlice, TiVec};
 pub(crate) use catalog::normalized;
 pub(crate) use catalog::{Catalog, CatalogVersion, Library};
 pub use module::{Exclude, Module, ModuleDependency};
-pub use strategy::{ComponentSelector, ConflictResolution, ResolutionStrategy, Substitute, Substitution};
 pub use version::{RichVersion, VersionConstraint};
 
 use super::{
@@ -29,11 +27,12 @@ pub(crate) struct Options {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Declared<'a> {
-    Module(&'a ModuleDependency),
-    Library {
+    Module {
         module: &'a Module,
         version: &'a VersionConstraint,
+        artifact: Option<(Option<&'a str>, Option<&'a str>)>,
         transitive: bool,
+        changing: bool,
         excludes: &'a [Exclude],
     },
     Project(ConfigurationId),
@@ -51,7 +50,7 @@ pub(crate) enum Dependency {
     Bundle { bundle: usize, options: Options },
     Project(ConfigurationId),
     Files(Vec<FilePattern>),
-    Constraint(ModuleDependency),
+    Constraint(Module, VersionConstraint),
     LibraryConstraint(usize),
 }
 
@@ -69,7 +68,6 @@ pub struct Configuration {
     pub(crate) description: Option<String>,
     pub(crate) transitive: bool,
     pub(crate) resolvable: bool,
-    pub(crate) strategy: ResolutionStrategy,
 }
 
 #[derive(Debug)]
@@ -103,8 +101,8 @@ impl Configurations {
         match configurations.cycle() {
             None => Ok(configurations),
             Some((child, parent)) => Err(LoadErrorKind::CyclicConfiguration {
-                child: configurations.display(projects, child).to_string(),
-                parent: configurations.display(projects, parent).to_string(),
+                child: configurations.get(child).display(projects).to_string(),
+                parent: configurations.get(parent).display(projects).to_string(),
             }
             .into()),
         }
@@ -166,14 +164,11 @@ impl Configurations {
 
     fn declared<'a>(&'a self, dependency: &'a Dependency) -> impl Iterator<Item = Declared<'a>> {
         let (members, options): (&[usize], _) = match dependency {
-            Dependency::Module(module) => return Either::Left(iter::once(Declared::Module(module))),
+            Dependency::Module(module) => return Either::Left(iter::once(module.declared())),
             Dependency::Project(target) => return Either::Left(iter::once(Declared::Project(*target))),
             Dependency::Files(patterns) => return Either::Left(iter::once(Declared::Files(patterns))),
-            Dependency::Constraint(constraint) => {
-                return Either::Left(iter::once(Declared::Constraint {
-                    module: constraint.module(),
-                    version: constraint.version(),
-                }));
+            Dependency::Constraint(module, version) => {
+                return Either::Left(iter::once(Declared::Constraint { module, version }));
             }
             Dependency::LibraryConstraint(library) => {
                 let (module, version) = self.catalog.library(*library);
@@ -184,10 +179,12 @@ impl Configurations {
         };
         Either::Right(members.iter().map(move |&library| {
             let (module, version) = self.catalog.library(library);
-            Declared::Library {
+            Declared::Module {
                 module,
                 version,
+                artifact: None,
                 transitive: options.transitive.unwrap_or(true),
+                changing: false,
                 excludes: &options.excludes,
             }
         }))
@@ -203,35 +200,14 @@ impl Configurations {
     pub fn repositories(&self, project: ProjectId) -> &[Repository] {
         self.repositories.get(project)
     }
-
-    #[must_use]
-    pub fn display<'a>(&'a self, projects: &'a Projects, id: ConfigurationId) -> impl fmt::Display {
-        let Configuration { project, name, .. } = &self.declared[id];
-        fmt::from_fn(move |f| write!(f, "configuration '{}'", projects.path(*project).child(name)))
-    }
-
-    pub(crate) fn build_dependencies(&self, id: ConfigurationId) -> Vec<TaskId> {
-        let mut seen = FixedBitSet::with_capacity(self.declared.len());
-        let mut pending = vec![id];
-        let mut tasks = Vec::new();
-        while let Some(next) = pending.pop() {
-            if seen.put(next.into()) {
-                continue;
-            }
-            self.dependencies(next).for_each(|dependency| {
-                if let Declared::Project(target) = dependency {
-                    tasks.extend(self.artifacts(target));
-                    if self.declared[target].transitive {
-                        pending.push(target);
-                    }
-                }
-            });
-        }
-        tasks
-    }
 }
 
 impl Configuration {
+    #[must_use]
+    pub fn display<'a>(&'a self, projects: &'a Projects) -> impl fmt::Display {
+        fmt::from_fn(move |f| write!(f, "configuration '{}'", projects.path(self.project).child(&self.name)))
+    }
+
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
@@ -255,11 +231,6 @@ impl Configuration {
     #[must_use]
     pub const fn is_resolvable(&self) -> bool {
         self.resolvable
-    }
-
-    #[must_use]
-    pub const fn strategy(&self) -> &ResolutionStrategy {
-        &self.strategy
     }
 }
 

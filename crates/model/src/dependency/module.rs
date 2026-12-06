@@ -3,7 +3,7 @@ use std::{fmt, str::FromStr};
 use serde::Deserialize;
 
 use super::{
-    NotationError, RichVersion, VersionConstraint,
+    Declared, NotationError, RichVersion, VersionConstraint,
     config::{ARTIFACT_SEPARATOR, MODULE_SEPARATOR},
 };
 
@@ -45,11 +45,6 @@ pub struct Exclude {
 
 impl Exclude {
     #[must_use]
-    pub const fn new(group: Option<String>, module: Option<String>) -> Self {
-        Self { group, module }
-    }
-
-    #[must_use]
     pub fn group(&self) -> Option<&str> {
         self.group.as_deref()
     }
@@ -72,39 +67,16 @@ pub struct ModuleDependency {
 }
 
 impl ModuleDependency {
-    #[must_use]
-    pub const fn module(&self) -> &Module {
-        &self.module
-    }
-
-    #[must_use]
-    pub const fn version(&self) -> &VersionConstraint {
-        &self.version
-    }
-
-    #[must_use]
-    pub fn classifier(&self) -> Option<&str> {
-        self.classifier.as_deref()
-    }
-
-    #[must_use]
-    pub fn extension(&self) -> Option<&str> {
-        self.extension.as_deref()
-    }
-
-    #[must_use]
-    pub const fn is_transitive(&self) -> bool {
-        self.transitive
-    }
-
-    #[must_use]
-    pub const fn is_changing(&self) -> bool {
-        self.changing
-    }
-
-    #[must_use]
-    pub fn excludes(&self) -> &[Exclude] {
-        &self.excludes
+    pub(crate) fn declared(&self) -> Declared<'_> {
+        Declared::Module {
+            module: &self.module,
+            version: &self.version,
+            artifact: (self.classifier.is_some() || self.extension.is_some())
+                .then_some((self.classifier.as_deref(), self.extension.as_deref())),
+            transitive: self.transitive,
+            changing: self.changing,
+            excludes: &self.excludes,
+        }
     }
 
     pub(crate) fn into_target(self) -> (Module, VersionConstraint) {
@@ -124,16 +96,6 @@ impl ModuleDependency {
             self.version = self.version.configured(rich);
         }
         self
-    }
-}
-
-impl fmt::Display for ModuleDependency {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.module)?;
-        if self.version.is_empty() {
-            return Ok(());
-        }
-        write!(f, "{MODULE_SEPARATOR}{}", self.version)
     }
 }
 

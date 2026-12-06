@@ -383,3 +383,40 @@ fn resolution_strategies_apply_like_gradle() {
     );
     assert_fixture_snapshot!(STRATEGIES, format!("{report}\n{failures}\n"));
 }
+
+const REPLACEMENTS: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/old/1/old-1.pom
+    <project><groupId>g</groupId><artifactId>old</artifactId><version>1</version></project>
+    --- repo/g/new/2/new-2.pom
+    <project><groupId>g</groupId><artifactId>new</artifactId><version>2</version></project>
+    --- repo/g/uses/1/uses-1.pom
+    <project><groupId>g</groupId><artifactId>uses</artifactId><version>1</version>
+      <dependencies><dependency><groupId>g</groupId><artifactId>old</artifactId><version>1</version></dependency></dependencies>
+    </project>
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [modules."g:old"]
+    replaced-by = "g:new"
+    because = "renamed"
+    [configurations.both]
+    [configurations.alone]
+    [dependencies]
+    both = ["g:uses:1", "g:new:2"]
+    alone = ["g:old:1"]
+"#};
+
+#[test]
+fn module_replacements_resolve_like_gradle() {
+    let dir = unpack(REPLACEMENTS).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    assert_fixture_snapshot!(
+        REPLACEMENTS,
+        raddle_help::render(
+            &build,
+            Projects::ROOT,
+            &Invocation::Dependencies { configuration: None }
+        )
+    );
+}

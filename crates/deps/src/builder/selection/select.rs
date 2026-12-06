@@ -188,12 +188,16 @@ impl<'a> ResolveState<'a> {
             .copied()
             .find(|&candidate| Some(self.components[candidate].key.version()) == best)
             .unwrap_or(candidates[0]);
-        candidates.iter().for_each(|&candidate| {
-            let conflict = &mut self.components[selected].conflict;
-            if !conflict.contains(&candidate) {
-                conflict.push(candidate);
-            }
-        });
+        let conflict = &mut self.components[selected].conflict;
+        if conflict.is_empty() {
+            conflict.extend_from_slice(candidates);
+        } else {
+            candidates.iter().for_each(|&candidate| {
+                if !conflict.contains(&candidate) {
+                    conflict.push(candidate);
+                }
+            });
+        }
         selected
     }
 }

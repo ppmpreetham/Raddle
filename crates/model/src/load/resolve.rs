@@ -13,6 +13,7 @@ use super::{
     Builtin, ConfigurationId, Configurations, Convention, FileSource, LoadError, LoadErrorKind, Path, Plugin,
     ProjectId, Projects, ReferenceError, Relation, TaskId, TaskSpec, Tasks,
     apply::{self, TaskFiles},
+    dependency,
     error::Source,
     file::{self, Invalid, Reference, Relations, Resolve, TaskFile, UnknownProperty, Unresolved},
 };
@@ -107,7 +108,7 @@ fn wired(spec: &TaskSpec, configurations: &Configurations) -> impl Iterator<Item
             FileSource::Pattern(_) => Either::Left(None.into_iter()),
             FileSource::Outputs(task) => Either::Left(Some(*task).into_iter()),
             FileSource::Configuration(configuration) => {
-                Either::Right(configurations.build_dependencies(*configuration).into_iter())
+                Either::Right(build_dependencies(configurations, *configuration).into_iter())
             }
         })
 }
@@ -251,4 +252,25 @@ fn located(invalid: Invalid, task: &Path, src: Source) -> LoadError {
         Invalid::Reference(Unresolved { reason, span }) => LoadErrorKind::Reference { reason, src, span },
     }
     .into()
+}
+
+fn build_dependencies(configurations: &Configurations, id: ConfigurationId) -> Vec<TaskId> {
+    let mut seen = Vec::new();
+    let mut pending = vec![id];
+    let mut tasks = Vec::new();
+    while let Some(next) = pending.pop() {
+        if seen.contains(&next) {
+            continue;
+        }
+        seen.push(next);
+        configurations.dependencies(next).for_each(|dependency| {
+            if let dependency::Declared::Project(target) = dependency {
+                tasks.extend(configurations.artifacts(target));
+                if configurations.get(target).is_transitive() {
+                    pending.push(target);
+                }
+            }
+        });
+    }
+    tasks
 }

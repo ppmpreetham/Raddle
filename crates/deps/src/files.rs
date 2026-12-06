@@ -23,7 +23,8 @@ pub fn into_files<'b>(
     let failed = |failure| ResolveError::Failed {
         configuration: build
             .configurations()
-            .display(build.projects(), configuration)
+            .get(configuration)
+            .display(build.projects())
             .to_string(),
         failure,
     };
@@ -102,9 +103,7 @@ fn declared_files<'b>(build: &'b Build, configuration: ConfigurationId, files: &
             .dependencies(configuration)
             .filter_map(|dependency| match dependency {
                 Declared::Files(patterns) => Some(patterns),
-                Declared::Module(_) | Declared::Library { .. } | Declared::Project(_) | Declared::Constraint { .. } => {
-                    None
-                }
+                Declared::Module { .. } | Declared::Project(_) | Declared::Constraint { .. } => None,
             })
             .flatten()
             .map(|pattern| File::Pattern(dir, pattern)),

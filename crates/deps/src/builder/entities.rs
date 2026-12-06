@@ -95,6 +95,13 @@ pub struct Selectors {
     pub(super) forced: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Replacement {
+    Own,
+    Replaced,
+    Overridden,
+}
+
 #[derive(Debug)]
 pub struct ModuleState<'a> {
     pub(super) key: ModuleKey<'a>,
@@ -104,6 +111,8 @@ pub struct ModuleState<'a> {
     pub(super) selectors: Selectors,
     pub(super) selected: Option<ComponentId>,
     pub(super) changes: usize,
+    pub(super) in_conflict: bool,
+    pub(super) replacement: Replacement,
     pub(super) hard_edges: usize,
     pub(super) providers: Vec<NodeId>,
 }
@@ -209,4 +218,11 @@ pub struct SelectorState<'a> {
     pub(super) forcing: usize,
     pub(super) result: Option<IdResult<'a>>,
     pub(super) prefer: Option<IdResult<'a>>,
+}
+
+#[derive(Debug, Default)]
+pub struct Conflicts {
+    pub(super) pending: VecDeque<Vec<ModuleId>>,
+    pub(super) seen: Vec<ModuleId>,
+    pub(super) replaced: Vec<(ModuleId, ModuleId)>,
 }

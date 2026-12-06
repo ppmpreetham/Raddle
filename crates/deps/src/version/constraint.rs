@@ -53,9 +53,16 @@ impl Requested<'_> {
         }
     }
 
+    pub fn is_required_only(self) -> bool {
+        match self {
+            Self::Declared(constraint) => constraint.is_required_only(),
+            Self::Required(_) => true,
+        }
+    }
+
     pub fn is_empty(self) -> bool {
         match self {
-            Self::Declared(constraint) => constraint.is_empty(),
+            Self::Declared(constraint) => constraint.is_required_only() && constraint.required().is_empty(),
             Self::Required(version) => version.is_empty(),
         }
     }

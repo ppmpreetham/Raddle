@@ -1,0 +1,18 @@
+---
+source: crates/help/tests/reports.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/old/1/old-1.pom\n<project><groupId>g</groupId><artifactId>old</artifactId><version>1</version></project>\n--- repo/g/new/2/new-2.pom\n<project><groupId>g</groupId><artifactId>new</artifactId><version>2</version></project>\n--- repo/g/uses/1/uses-1.pom\n<project><groupId>g</groupId><artifactId>uses</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>old</artifactId><version>1</version></dependency></dependencies>\n</project>\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[modules.\"g:old\"]\nreplaced-by = \"g:new\"\nbecause = \"renamed\"\n[configurations.both]\n[configurations.alone]\n[dependencies]\nboth = [\"g:uses:1\", \"g:new:2\"]\nalone = [\"g:old:1\"]\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+alone
+\--- g:old:1
+
+both
++--- g:uses:1
+|    \--- g:old:1 -> g:new:2
+\--- g:new:2
+
+(*) - Indicates repeated occurrences of a transitive dependency subtree. Gradle expands transitive dependency subtrees only once per project; repeat occurrences only display the root of the subtree, followed by this annotation.

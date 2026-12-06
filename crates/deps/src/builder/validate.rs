@@ -1,4 +1,4 @@
-use raddle_model::ConflictResolution;
+use raddle_model::FailOn;
 
 use super::{
     entities::{ComponentId, EdgeId, ModuleId, Resolved, SelectorId},
@@ -9,7 +9,7 @@ use super::{
 
 impl ResolveState<'_> {
     pub fn validate(&mut self) {
-        let strategy = self.build.configurations().get(self.root).strategy();
+        let strategy = self.build.strategies().strategy(self.root);
         (0..self.modules.len()).map(ModuleId::from).for_each(|module| {
             let Some(selected) = self.modules[module].selected else {
                 return;
@@ -26,13 +26,13 @@ impl ResolveState<'_> {
                 });
                 return;
             }
-            if strategy.fails_on_dynamic() {
+            if strategy.fails_on(FailOn::DynamicVersions) {
                 self.validate_dynamic_selectors(module, selected);
             }
-            if strategy.fails_on_changing() {
+            if strategy.fails_on(FailOn::ChangingVersions) {
                 self.validate_changing_versions(selected);
             }
-            if strategy.conflict() == ConflictResolution::Strict {
+            if strategy.fails_on(FailOn::VersionConflict) {
                 self.validate_version_conflicts(module, selected);
             }
         });

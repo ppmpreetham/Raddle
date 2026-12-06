@@ -135,7 +135,7 @@ impl<'a> ResolveState<'a> {
                         version: actual,
                     },
                 ) if module == chosen => {
-                    if version.required() == actual {
+                    if version.is_required_only() && version.required() == actual {
                         Ok(())
                     } else {
                         write!(f, " -> {actual}")

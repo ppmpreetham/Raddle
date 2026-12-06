@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 
 use super::{
     descriptor::Target,
-    entities::{ComponentId, EdgeId, ModuleId, Reuse, SelectorId, StrictVersions},
+    entities::{ComponentId, EdgeId, ModuleId, Replacement, Reuse, SelectorId, StrictVersions},
     state::ResolveState,
     version::{Constraint, Selector, compare},
 };
@@ -136,6 +136,11 @@ impl<'a> ResolveState<'a> {
         };
         state.list.insert(index, selector);
         state.forced |= selectors[selector].forcing > 0;
+        if let (Replacement::Replaced | Replacement::Overridden, Some(selected)) =
+            (self.modules[module].replacement, self.modules[module].selected)
+        {
+            self.override_selection(selector, selected);
+        }
     }
 
     pub fn remove_selector(&mut self, module: ModuleId, selector: SelectorId) {

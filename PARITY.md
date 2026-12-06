@@ -11,12 +11,12 @@
 - maven repositories list versions from `maven-metadata.xml` only and have no unique snapshot versions; flat dir repositories list no versions; parent and bom versions are exact paths, not maven selectors
 - pom entities beyond xml's own are rejected, a `${...}` cycle is left unexpanded instead of failing, and optional and managed dependencies are not kept as variants or constraints
 - `latest.release` and `latest.integration` decide status by the `-SNAPSHOT` suffix; project components have no status
-- the graph builder has no capability conflicts, virtual platforms, module replacements or endorsed strict versions yet, and every external module has one legacy `runtime` variant
+- the graph builder has no capability conflicts, virtual platforms or endorsed strict versions yet, and every external module has one legacy `runtime` variant
 - a rich version is declared with a `version` table on a `module` dependency; gradle's `version { }` block also applies to catalog libraries and project dependencies, and constraints only take modules and libraries
 - project components are keyed by project, not by their `group:name` coordinates, so a project never conflicts with an external module and excludes never match projects
 - configurations have no excludes of their own and the root configuration may be selected as a variant; gradle fails when a resolvable root is also consumed
-- a resolution strategy is declared per configuration with `force`, `fail-on`, `prefer-project-modules` and `substitute`; gradle also takes `eachDependency`, `all { }` substitution and component selection rules, artifact selectors such as `withClassifier`, and `configurations.all`
-- `prefer-project-modules` changes nothing yet, since projects are not keyed by coordinates
+- a resolution strategy is declared per configuration with `force`, `fail-on` and `substitute`, and module replacements per project with `[modules."group:name"] replaced-by`; `because` is accepted but no selection reason is reported; gradle also takes `eachDependency`, `all { }` substitution and component selection rules, artifact selectors such as `withClassifier`, and `configurations.all`
+- `preferProjectModules` is missing, since projects are not keyed by coordinates
 - a version conflict failure leaves out gradle's suggestion to run `dependencyInsight`
 - a module whose selection keeps changing stops after 50 changes without gradle's warning
 - the cyclic `extendsFrom` error leaves out gradle's "See existing hierarchy" suffix

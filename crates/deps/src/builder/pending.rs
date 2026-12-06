@@ -9,6 +9,7 @@ impl ResolveState<'_> {
     }
 
     pub fn add_incoming_hard_edge(&mut self, module: ModuleId) -> bool {
+        let module = self.pending_module(module);
         self.modules[module].hard_edges += 1;
         let providers = std::mem::take(&mut self.modules[module].providers);
         let has_providers = !providers.is_empty();

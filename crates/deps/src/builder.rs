@@ -1,4 +1,4 @@
-mod chooser;
+mod conflict;
 mod edge;
 mod entities;
 mod filter;
@@ -7,11 +7,9 @@ mod module;
 mod node;
 mod pending;
 mod result;
-mod select;
-mod selector;
+mod selection;
 mod state;
 mod strict;
-mod substitute;
 mod validate;
 
 use std::marker::PhantomData;
@@ -54,9 +52,13 @@ impl<'a> DependencyGraphBuilder<'a, Traversing> {
                 continue;
             }
             let Some(node) = state.pop() else {
-                break;
+                if !state.has_conflicts() {
+                    break;
+                }
+                state.resolve_next_conflict();
+                continue;
             };
-            if !state.is_selected(node) {
+            if !state.should_build_subgraph(node) {
                 state.remove_outgoing_edges(node);
                 continue;
             }

@@ -79,7 +79,7 @@ impl<'a> ResolveState<'a> {
                     return;
                 }
                 if self.is_pending(module) {
-                    self.register_constraint_provider(module, node);
+                    self.register_constraint_provider(self.pending_module(module), node);
                     return;
                 }
                 (0..self.nodes[node].activated.len()).for_each(|index| {
