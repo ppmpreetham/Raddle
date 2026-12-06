@@ -8,7 +8,7 @@ use glob::{Pattern, PatternError};
 use serde::Deserialize;
 use strum::{Display, IntoStaticStr};
 
-use super::TaskId;
+use super::{ConfigurationId, TaskId};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "Vec<String>")]
@@ -95,6 +95,7 @@ impl TryFrom<String> for FilePattern {
 pub enum FileSource {
     Pattern(FilePattern),
     Outputs(TaskId),
+    Configuration(ConfigurationId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -248,6 +249,7 @@ fn sources(state: &mut impl Hasher, sources: &[FileSource]) {
             words(state, [pattern]);
         }
         FileSource::Outputs(_) => state.write_u8(1),
+        FileSource::Configuration(_) => state.write_u8(2),
     });
 }
 

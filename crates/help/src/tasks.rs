@@ -101,11 +101,7 @@ pub fn report(out: &mut impl Write, build: &Build, project: ProjectId, all: bool
     if groups.is_empty() {
         out.write_str("No tasks\n")?;
     }
-    let mut rules = projects
-        .plugins(project)
-        .iter()
-        .flat_map(|plugin| plugin.rules())
-        .peekable();
+    let mut rules = projects.rules(project).iter().peekable();
     if rules.peek().is_some() {
         write!(out, "\n{}", subheading("Rules"))?;
     }

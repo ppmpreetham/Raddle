@@ -9,10 +9,7 @@ use strum::{EnumIter, EnumString, IntoEnumIterator, IntoStaticStr};
 
 use super::{
     Build, ProjectId, Projects,
-    config::{
-        BUILD_FILE, DEFAULT_STATUS, DEFAULT_VERSION, ELIDED, GROUP_SEPARATOR, HASH_MULTIPLIER, INITIAL_CAPACITY,
-        INTEGRATION_STATUS, NULL,
-    },
+    config::{BUILD_FILE, DEFAULT_VERSION, ELIDED, GROUP_SEPARATOR, HASH_MULTIPLIER, INITIAL_CAPACITY, NULL},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, EnumString, IntoStaticStr)]
@@ -104,17 +101,7 @@ fn value(build: &Build, project: ProjectId, property: ProjectProperty) -> Value<
         ProjectProperty::Properties => Value::Elided,
         ProjectProperty::RootDir => Value::Directory(projects.dir(Projects::ROOT)),
         ProjectProperty::RootProject => Value::Project(Projects::ROOT),
-        ProjectProperty::Status => assigned(Value::Text(
-            if projects
-                .plugins(project)
-                .iter()
-                .any(|plugin| plugin.has_integration_status())
-            {
-                INTEGRATION_STATUS
-            } else {
-                DEFAULT_STATUS
-            },
-        )),
+        ProjectProperty::Status => assigned(Value::Text(projects.status(project))),
         ProjectProperty::Subprojects => Value::Projects {
             of: project,
             inclusive: false,

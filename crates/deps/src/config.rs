@@ -1,0 +1,47 @@
+pub(crate) const VERSION_SEPARATORS: [u8; 4] = *b"._-+";
+pub(crate) const SPECIAL_MEANINGS: [(&str, i32); 7] = [
+    ("dev", -1),
+    ("rc", 1),
+    ("snapshot", 2),
+    ("final", 3),
+    ("ga", 4),
+    ("release", 5),
+    ("sp", 6),
+];
+pub(crate) const SUB_VERSION: char = '+';
+pub(crate) const LATEST_PREFIX: &str = "latest.";
+pub(crate) const INTEGRATION_STATUS: &str = "integration";
+pub(crate) const SNAPSHOT_SUFFIX: &str = "-SNAPSHOT";
+pub(crate) const RANGE_OPEN: [char; 3] = ['[', ']', '('];
+pub(crate) const RANGE_CLOSE: [char; 3] = [']', '[', ')'];
+pub(crate) const INCLUSIVE_OPEN: char = '[';
+pub(crate) const INCLUSIVE_CLOSE: char = ']';
+pub(crate) const RANGE_LOWER_INFINITE: char = '(';
+pub(crate) const RANGE_UPPER_INFINITE: char = ')';
+pub(crate) const RANGE_SEPARATOR: char = ',';
+pub(crate) const POM_EXTENSION: &str = "pom";
+pub(crate) const JAR_EXTENSION: &str = "jar";
+pub(crate) const METADATA_FILE: &str = "maven-metadata.xml";
+pub(crate) const RUNTIME_SCOPES: [&str; 2] = ["compile", "runtime"];
+pub(crate) const KNOWN_SCOPES: [&str; 5] = ["compile", "runtime", "provided", "test", "system"];
+pub(crate) const POM_ROOTS: [&str; 2] = ["project", "model"];
+pub(crate) const TRUE: &str = "true";
+pub(crate) const ABSENT_PROPERTY: char = '!';
+pub(crate) const JAR_TYPES: [&str; 6] = [
+    "test-jar",
+    "ejb-client",
+    "ejb",
+    "bundle",
+    "maven-plugin",
+    "eclipse-plugin",
+];
+pub(crate) const TYPE_CLASSIFIERS: [(&str, &str); 2] = [("test-jar", "tests"), ("ejb-client", "client")];
+pub(crate) const MAVEN_SELECTORS: [(&str, &str); 2] = [("RELEASE", "latest.release"), ("LATEST", "latest.integration")];
+pub(crate) const IMPORT_SCOPE: &str = "import";
+pub(crate) const PARENT_DEPTH: usize = 16;
+pub(crate) const INTERPOLATION_DEPTH: usize = 8;
+pub(crate) const FIXPOINT_ROUNDS: usize = 32;
+pub(crate) const GROUP_SEPARATOR: char = '.';
+pub(crate) const PATH_SEPARATOR: &str = "/";
+pub(crate) const WILDCARD: &str = "*";
+pub(crate) const MODULE_SEPARATOR: char = ':';

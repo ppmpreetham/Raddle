@@ -1,4 +1,5 @@
 mod config;
+mod dependencies;
 mod general;
 mod projects;
 mod properties;
@@ -14,6 +15,7 @@ pub use general::missing_build;
 pub fn render(build: &Build, project: ProjectId, invocation: &Invocation) -> String {
     let mut out = String::new();
     let written = match invocation {
+        Invocation::Dependencies { configuration } => dependencies::report(&mut out, build, project, *configuration),
         Invocation::Help(None) => general::help(&mut out),
         Invocation::Help(Some(help)) => task::help(&mut out, build, help),
         Invocation::Projects => projects::report(&mut out, build, project),

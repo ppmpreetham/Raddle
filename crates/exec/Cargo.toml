@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 raddle-model.workspace = true
+raddle-deps.workspace = true
 raddle-plan.workspace = true
 raddle-help.workspace = true
 raddle-text.workspace = true
@@ -34,6 +35,7 @@ tempfile.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+dunce.workspace = true
 proptest.workspace = true
 raddle-testing.workspace = true
 insta.workspace = true

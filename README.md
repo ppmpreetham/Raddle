@@ -67,7 +67,8 @@ raddle build -x test --parallel --continue
 - [ ] plugin resolution and plugin development
 - [ ] lazy properties and providers: `Property`, `Provider`, `map`, `flatMap`
 - [ ] init scripts
-- [ ] dependency management: configurations, repositories, resolution, pom, ivy and module metadata, version catalogs
+- [x] dependency management: configurations with `extends-from`, `transitive`, `can-be-resolved` and `artifacts`, module, project, file and version catalog dependencies, `exclude`, file maven and flat dir repositories, pom metadata with parents, properties, profiles, dependency management, bom imports and relocation, latest version conflict resolution, dynamic versions and ranges, configurations as task inputs, the `dependencies` report
+- [ ] dependency management: remote repositories and the module cache, ivy and gradle module metadata, variants and attributes, constraints and platforms, rich versions, substitution, locking, verification, `dependencyInsight`
 - [ ] publishing: `maven-publish`, `ivy-publish`
 - [ ] `java` plugin and java compilation, including incremental compile
 - [ ] `test`: test execution, junit and testng, reports
@@ -78,7 +79,6 @@ raddle build -x test --parallel --continue
 - [ ] daemon, file watching, continuous build
 - [ ] rich console, log levels `-i`, `-d`, `-w`
 - [ ] wrapper and tooling api
-- [ ] built-in task `dependencies`
 - [ ] `onlyIf`
 - [ ] kotlin dsl (opt-in)
 - [ ] groovy dsl (opt-in)

@@ -1086,6 +1086,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "raddle-deps"
+version = "0.1.0"
+dependencies = [
+ "dunce",
+ "indoc",
+ "insta",
+ "itertools",
+ "raddle-model",
+ "raddle-testing",
+ "roxmltree",
+ "thiserror",
+]
+
+[[package]]
 name = "raddle-exec"
 version = "0.1.0"
 dependencies = [
@@ -1093,6 +1107,7 @@ dependencies = [
  "command-group",
  "crossbeam-channel",
  "derive_more",
+ "dunce",
  "fixedbitset",
  "flate2",
  "glob",
@@ -1102,6 +1117,7 @@ dependencies = [
  "parking_lot",
  "postcard",
  "proptest",
+ "raddle-deps",
  "raddle-help",
  "raddle-model",
  "raddle-plan",
@@ -1126,6 +1142,7 @@ dependencies = [
  "dunce",
  "insta",
  "itertools",
+ "raddle-deps",
  "raddle-model",
  "raddle-plan",
  "raddle-testing",
@@ -1140,6 +1157,7 @@ dependencies = [
  "derive_more",
  "dunce",
  "enum-map",
+ "fixedbitset",
  "glob",
  "humantime-serde",
  "insta",
@@ -1148,7 +1166,6 @@ dependencies = [
  "miette",
  "raddle-rows",
  "raddle-testing",
- "rustc-hash",
  "serde",
  "strum",
  "thiserror",
@@ -1267,6 +1284,15 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
+
+[[package]]
+name = "roxmltree"
+version = "0.21.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9da7f59328b09405b181fee1018925fad50f157afb43c0c0f5c522c256dd5907"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "rustc-demangle"

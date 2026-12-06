@@ -2,6 +2,7 @@ use std::{error::Error, fmt, io, path::PathBuf};
 
 use derive_more::From;
 use miette::Diagnostic;
+use raddle_deps::ResolveError;
 use raddle_model::{MissingValue, Path};
 use thiserror::Error;
 
@@ -32,6 +33,8 @@ pub enum ActionError {
     },
     #[error("The task action panicked.")]
     Panic,
+    #[error(transparent)]
+    Resolve(#[from] ResolveError),
     #[error("Timeout has been exceeded")]
     Timeout,
     #[error("Unable to delete {} '{}'", if *.directory { "directory" } else { "file" }, .path.display())]

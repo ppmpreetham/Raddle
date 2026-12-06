@@ -21,6 +21,7 @@ pub use error::{PlanError, Purpose};
 pub use execution::{ExecutionPlan, Progress};
 use graph::Graph;
 pub use invocation::{Invocation, TaskHelp};
+pub use matcher::{Mismatch, NameMatcher};
 use request::{Requested, Selection};
 use selection::{Selector, select_all};
 pub use waits::{NodeId, Wait};

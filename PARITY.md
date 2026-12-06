@@ -1,7 +1,21 @@
 # P0
 
 - `onlyIf` is missing: gradle takes a closure, there is no declarative form yet
-- the built-in `dependencies` report is missing
+- repositories are local directories; gradle also fetches over http and keeps a module cache
+- pom metadata is read for the legacy runtime view: `compile` and `runtime` scopes; gradle selects variants by attributes and maps scopes to api and runtime variants
+- `dependencyManagement` entries are not applied as constraints; gradle adds them as `(c)` constraints on transitive modules
+- conflict resolution keeps every version ever requested for a module across graph walks, so a version requested only by an evicted module still counts; gradle retracts the requests of evicted modules
+- catalog rich versions keep `strictly`, `require` or `prefer` as a plain version; `reject` and `rejectAll` are ignored
+- `--configuration` that matches nothing prints the matcher text in the report instead of failing the task
+- the `dependencies` report leaves out gradle's closing line about `--scan`
+- maven repositories list versions from `maven-metadata.xml` only and have no unique snapshot versions; flat dir repositories list no versions; parent and bom versions are exact paths, not maven selectors
+- pom entities beyond xml's own are rejected, a `${...}` cycle is left unexpanded instead of failing, and optional and managed dependencies are not kept as variants or constraints
+- `latest.release` and `latest.integration` decide status by the `-SNAPSHOT` suffix; project components have no status
+- when exclusions of several paths are intersected, two declared excludes are the same rule only if they come from one declaration, and a declared exclude never matches a pom exclusion
+- the cyclic `extendsFrom` error leaves out gradle's "See existing hierarchy" suffix
+- version catalog `[plugins]` are ignored
+- a failed resolution reports its first failure only, without gradle's "Required by" lines
+- the `base` plugin adds no `default` or `archives` configurations
 - a task whose name starts with `-` can't be selected after `--`: the plan still reads it as an unknown option
 - file hashes are reused when length and modified time match; gradle's virtual file system also invalidates through file watching, so an edit that keeps both is missed here
 - a timeout kills the whole process tree; gradle interrupts the worker thread of in-process work

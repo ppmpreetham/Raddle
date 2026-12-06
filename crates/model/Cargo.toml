@@ -8,10 +8,10 @@ license.workspace = true
 
 [dependencies]
 raddle-rows.workspace = true
-rustc-hash.workspace = true
 derive_more.workspace = true
 dunce.workspace = true
 enum-map.workspace = true
+fixedbitset.workspace = true
 glob.workspace = true
 miette.workspace = true
 serde.workspace = true

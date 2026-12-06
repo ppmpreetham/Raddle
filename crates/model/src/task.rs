@@ -6,9 +6,8 @@ use strum::{EnumCount, EnumIter};
 use typed_index_collections::TiVec;
 
 use super::{
-    Path, ProjectId, TaskId,
+    Builtin, Path, ProjectId, TaskId,
     action::{Action, FilePattern, FileSource, MissingValue, TaskType},
-    builtin::Builtin,
     config::HELP_GROUP,
     option::{self, Argument, OptionError, TaskOption},
 };
@@ -168,16 +167,6 @@ impl TaskSpec {
 
     pub fn sources(&self) -> impl Iterator<Item = &FileSource> + Clone {
         self.sources.iter().chain(self.action().map_or_default(Action::sources))
-    }
-
-    pub(crate) fn wired(&self) -> impl Iterator<Item = TaskId> {
-        self.inputs
-            .iter()
-            .chain(self.sources())
-            .filter_map(|source| match source {
-                FileSource::Outputs(task) => Some(*task),
-                FileSource::Pattern(_) => None,
-            })
     }
 
     #[must_use]

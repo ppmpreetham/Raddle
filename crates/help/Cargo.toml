@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 raddle-model.workspace = true
+raddle-deps.workspace = true
 raddle-plan.workspace = true
 raddle-text.workspace = true
 itertools.workspace = true

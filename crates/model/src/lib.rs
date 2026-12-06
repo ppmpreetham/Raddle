@@ -1,32 +1,42 @@
+use derive_more::{From, Into};
+
 mod action;
 mod builtin;
 mod config;
+mod dependency;
 mod error;
-mod id;
 mod load;
 mod name;
 mod option;
 mod path;
-mod plugin;
 mod project;
 mod task;
 
 pub use action::{Action, Command, FilePattern, FileSource, MissingValue};
 pub use builtin::Builtin;
 pub use config::SEPARATOR;
-pub use error::{LoadError, LoadErrorKind, ReferenceError};
-pub use id::{ProjectId, TaskId};
+pub use dependency::{Configuration, Configurations, Declared, Exclude, Module, ModuleDependency, Repository};
+pub use error::{CatalogError, LoadError, LoadErrorKind, NotationError, ReferenceError};
 pub use load::load;
 pub use option::{Argument, OptionError, TaskOption, Token};
 pub use path::{Path, compare_ignoring_case, compare_names, compare_paths};
-pub use plugin::Plugin;
 pub use project::{Projects, Properties, Property, StartParameter, project_properties, project_property};
 pub use task::{Relation, Role, TaskSpec, Tasks, Work};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
+pub struct ProjectId(pub(crate) usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
+pub struct TaskId(usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
+pub struct ConfigurationId(usize);
 
 #[derive(Debug)]
 pub struct Build {
     projects: Projects,
     tasks: Tasks,
+    configurations: Configurations,
     properties: Properties,
 }
 
@@ -39,6 +49,11 @@ impl Build {
     #[must_use]
     pub const fn tasks(&self) -> &Tasks {
         &self.tasks
+    }
+
+    #[must_use]
+    pub const fn configurations(&self) -> &Configurations {
+        &self.configurations
     }
 
     #[must_use]

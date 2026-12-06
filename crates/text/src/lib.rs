@@ -37,39 +37,64 @@ where
     I: IntoIterator<Item = T>,
 {
     let mut out = String::new();
-    let mut seen = FxHashSet::default();
-    let mut prefix = String::new();
-    let mut pending: Vec<(T, usize, bool)> = vec![(root, 0, true)];
-    while let Some((node, depth, last)) = pending.pop() {
-        prefix.truncate(depth.saturating_sub(1) * CHILD_INDENT.len());
-        if depth > 0 {
-            out.push_str(&prefix);
-            out.push_str(if last { LAST_CHILD } else { CHILD });
-        }
-        if label(&mut out, node).is_err() {
-            break;
-        }
-        if !seen.insert(node) {
-            out.push_str(SEEN);
-            out.push('\n');
-            continue;
-        }
-        out.push('\n');
-        if depth > 0 {
-            prefix.push_str(if last { LAST_CHILD_INDENT } else { CHILD_INDENT });
-        }
-        let children = children(node).into_iter().collect::<SmallVec<[T; 16]>>();
-        let count = children.len();
-        let children = children
-            .into_iter()
-            .enumerate()
-            .map(|(index, child)| (child, depth + 1, index + 1 == count));
-        pending.extend(children.rev());
+    if label(&mut out, root).is_err() {
+        return out;
     }
-    if out.contains(SEEN) {
+    out.push('\n');
+    let (rest, repeated) = forest(children(root), [root], Some, children, |out, node, repeated| {
+        label(out, node)?;
+        if repeated {
+            out.push_str(SEEN);
+        }
+        Ok(())
+    });
+    out.push_str(&rest);
+    if repeated {
         out.push_str(OMITTED);
     }
     out
+}
+
+pub fn forest<T, K, I>(
+    roots: I,
+    seen: impl IntoIterator<Item = K>,
+    key: impl Fn(T) -> Option<K>,
+    children: impl Fn(T) -> I,
+    label: impl Fn(&mut String, T, bool) -> fmt::Result,
+) -> (String, bool)
+where
+    T: Copy,
+    K: Eq + Hash,
+    I: IntoIterator<Item = T>,
+{
+    let (mut out, mut prefix, mut any) = (String::new(), String::new(), false);
+    let mut seen = seen.into_iter().collect::<FxHashSet<_>>();
+    let level = |nodes: I, depth: usize| {
+        let nodes = nodes.into_iter().collect::<SmallVec<[T; 16]>>();
+        let count = nodes.len();
+        nodes
+            .into_iter()
+            .enumerate()
+            .rev()
+            .map(move |(index, node)| (node, depth, index + 1 == count))
+    };
+    let mut pending = level(roots, 1).collect::<Vec<_>>();
+    while let Some((node, depth, last)) = pending.pop() {
+        prefix.truncate((depth - 1) * CHILD_INDENT.len());
+        out.push_str(&prefix);
+        out.push_str(if last { LAST_CHILD } else { CHILD });
+        let repeated = key(node).is_some_and(|key| !seen.insert(key));
+        if label(&mut out, node, repeated).is_err() {
+            break;
+        }
+        out.push('\n');
+        any |= repeated;
+        if !repeated {
+            prefix.push_str(if last { LAST_CHILD_INDENT } else { CHILD_INDENT });
+            pending.extend(level(children(node), depth + 1));
+        }
+    }
+    (out, any)
 }
 
 fn width(value: &impl Display) -> usize {

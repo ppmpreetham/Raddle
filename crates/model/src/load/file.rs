@@ -1,8 +1,10 @@
-use std::{borrow::Cow, collections::BTreeMap, convert, fmt, marker::PhantomData, time::Duration};
+mod split;
 
-use derive_more::From;
+pub use split::{Invalid, UnknownProperty, Unresolved, split};
+
+use std::{collections::BTreeMap, fmt, marker::PhantomData, time::Duration};
+
 use enum_map::EnumMap;
-use miette::SourceSpan;
 use serde::{
     Deserialize, Deserializer,
     de::{self, MapAccess, Visitor, value::MapAccessDeserializer},
@@ -10,9 +12,10 @@ use serde::{
 use toml::Spanned;
 
 use super::{
-    ReferenceError, Relation, TaskId, TaskSpec,
+    ConfigurationId, ReferenceError, Relation, TaskId, TaskSpec,
     action::{Action, Command, FilePattern, FileSource, MissingValue, TaskProperty, TaskType},
-    name::{Include, Name, Project, Task},
+    dependencies::{ConfigurationFile, DependencyNotation, RepositoryFile},
+    name::{Configuration as ConfigurationNoun, Include, Name, Project, Task},
     task::Implementation,
 };
 
@@ -44,18 +47,31 @@ pub struct BuildFile {
     pub default_tasks: Vec<String>,
     #[serde(default)]
     pub tasks: BTreeMap<Name<Task>, TaskFile>,
+    #[serde(default)]
+    pub repositories: Vec<RepositoryFile>,
+    #[serde(default)]
+    pub configurations: BTreeMap<Name<ConfigurationNoun>, ConfigurationFile>,
+    #[serde(default)]
+    pub dependencies: BTreeMap<Spanned<String>, Vec<DependencyNotation>>,
+}
+
+pub trait Resolve {
+    fn task(&self, reference: &Reference) -> Result<TaskId, Unresolved>;
+
+    fn configuration(&self, reference: &Reference) -> Result<ConfigurationId, Unresolved>;
 }
 
 #[derive(Debug)]
 pub enum FileNotation<T> {
     Pattern(T),
-    Outputs(Reference),
+    Wired(Wiring),
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Outputs {
-    outputs: Reference,
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Wiring {
+    Outputs(Reference),
+    Configuration(Reference),
 }
 
 struct NotationVisitor<T>(PhantomData<T>);
@@ -64,7 +80,7 @@ impl<'de, T: TryFrom<String, Error: fmt::Display>> Visitor<'de> for NotationVisi
     type Value = FileNotation<T>;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("a file pattern or a table with `outputs`")
+        f.write_str("a file pattern, or a table with `outputs` or `configuration`")
     }
 
     fn visit_str<E: de::Error>(self, text: &str) -> Result<Self::Value, E> {
@@ -76,7 +92,7 @@ impl<'de, T: TryFrom<String, Error: fmt::Display>> Visitor<'de> for NotationVisi
     }
 
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-        Outputs::deserialize(MapAccessDeserializer::new(map)).map(|Outputs { outputs }| FileNotation::Outputs(outputs))
+        Wiring::deserialize(MapAccessDeserializer::new(map)).map(FileNotation::Wired)
     }
 }
 
@@ -87,14 +103,13 @@ impl<'de, T: TryFrom<String, Error: fmt::Display>> Deserialize<'de> for FileNota
 }
 
 impl<T> FileNotation<T> {
-    fn source(
-        self,
-        pattern: impl FnOnce(T) -> FilePattern,
-        resolve: impl Fn(&Reference) -> Result<TaskId, Unresolved>,
-    ) -> Result<FileSource, Unresolved> {
+    fn source(self, pattern: impl FnOnce(T) -> FilePattern, resolver: &impl Resolve) -> Result<FileSource, Unresolved> {
         match self {
             Self::Pattern(text) => Ok(FileSource::Pattern(pattern(text))),
-            Self::Outputs(outputs) => resolve(&outputs).map(FileSource::Outputs),
+            Self::Wired(Wiring::Outputs(task)) => resolver.task(&task).map(FileSource::Outputs),
+            Self::Wired(Wiring::Configuration(configuration)) => {
+                resolver.configuration(&configuration).map(FileSource::Configuration)
+            }
         }
     }
 }
@@ -191,161 +206,4 @@ fn extended<T>(base: Option<Vec<T>>, more: Option<Vec<T>>) -> Option<Vec<T>> {
         }
         (base, more) => base.or(more),
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct UnknownProperty {
-    pub property: TaskProperty,
-    pub task_type: TaskType,
-}
-
-#[derive(Debug)]
-pub struct Unresolved {
-    pub reason: ReferenceError,
-    pub span: SourceSpan,
-}
-
-#[derive(Debug, From)]
-pub enum Invalid {
-    Property(UnknownProperty),
-    Reference(Unresolved),
-}
-
-struct TypedProperties {
-    command: Option<Command>,
-    delete: Option<Vec<String>>,
-    from: Option<Vec<FileNotation<String>>>,
-    into: Option<String>,
-    archive: Option<String>,
-}
-
-impl TypedProperties {
-    fn given(&self) -> impl Iterator<Item = TaskProperty> {
-        [
-            (TaskProperty::Command, self.command.is_some()),
-            (TaskProperty::Delete, self.delete.is_some()),
-            (TaskProperty::From, self.from.is_some()),
-            (TaskProperty::Into, self.into.is_some()),
-            (TaskProperty::Archive, self.archive.is_some()),
-        ]
-        .into_iter()
-        .filter_map(|(property, given)| given.then_some(property))
-    }
-
-    fn into_implementation(
-        self,
-        task_type: Option<TaskType>,
-        resolve: impl Fn(&Reference) -> Result<TaskId, Unresolved>,
-    ) -> Result<Option<Implementation>, Invalid> {
-        let task_type = task_type.unwrap_or_else(|| {
-            if self.command.is_some() {
-                TaskType::Exec
-            } else {
-                TaskType::DefaultTask
-            }
-        });
-        if let Some(property) = self.given().find(|property| !task_type.properties().contains(property)) {
-            return Err(UnknownProperty { property, task_type }.into());
-        }
-        let Self {
-            command,
-            delete,
-            from,
-            into,
-            archive,
-        } = self;
-        let missing = |property| Implementation::Invalid(MissingValue::new(task_type, property));
-        let from = from
-            .into_iter()
-            .flatten()
-            .map(|notation| notation.source(FilePattern::path, &resolve))
-            .collect::<Result<Vec<_>, _>>()?;
-        let action = |action| Implementation::Action(action);
-        Ok(match task_type {
-            TaskType::DefaultTask => None,
-            TaskType::Exec => Some(command.map_or_else(
-                || missing(TaskProperty::Command),
-                |command| action(Action::Exec(command)),
-            )),
-            TaskType::Delete => Some(action(Action::Delete(
-                delete.into_iter().flatten().map(FilePattern::path).collect(),
-            ))),
-            TaskType::Copy => Some(match into {
-                None => missing(TaskProperty::Into),
-                Some(into) => action(Action::Copy {
-                    from,
-                    into: FilePattern::path(into),
-                }),
-            }),
-            TaskType::Zip => Some(match archive {
-                None => missing(TaskProperty::Archive),
-                Some(archive) => action(Action::Zip {
-                    from,
-                    archive: FilePattern::path(archive),
-                }),
-            }),
-        })
-    }
-}
-
-pub fn split(
-    task: TaskFile,
-    resolve: impl Fn(&Reference) -> Result<TaskId, Unresolved>,
-) -> Result<(TaskSpec, Relations), Invalid> {
-    let TaskFile {
-        description,
-        group,
-        task_type,
-        command,
-        delete,
-        from,
-        into,
-        archive,
-        inputs,
-        sources,
-        outputs,
-        destroys,
-        enabled,
-        cacheable,
-        timeout,
-        depends_on,
-        must_run_after,
-        should_run_after,
-        finalized_by,
-    } = task;
-    let typed = TypedProperties {
-        command,
-        delete,
-        from,
-        into,
-        archive,
-    };
-    let files = |notations: Vec<FileNotation<FilePattern>>| {
-        notations
-            .into_iter()
-            .map(|notation| notation.source(convert::identity, &resolve))
-            .collect::<Result<_, _>>()
-    };
-    let spec = TaskSpec {
-        description: description.map(Cow::Owned),
-        group: group.map(Cow::Owned),
-        implementation: typed.into_implementation(task_type, &resolve)?,
-        inputs: files(inputs)?,
-        sources: files(sources)?,
-        outputs,
-        destroys,
-        enabled: enabled.unwrap_or(true),
-        cacheable,
-        timeout,
-    };
-    let references: EnumMap<Relation, Vec<Reference>> =
-        EnumMap::from_array([depends_on, must_run_after, should_run_after, finalized_by]);
-    let mut relations: Relations =
-        EnumMap::try_from_fn(|relation| references[relation].iter().map(&resolve).collect())?;
-    relations[Relation::DependsOn].extend(spec.wired());
-    relations.values_mut().for_each(|related| {
-        related.sort_unstable();
-        related.dedup();
-    });
-    Ok((spec, relations))
 }

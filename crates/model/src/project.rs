@@ -13,7 +13,7 @@ mod properties;
 pub use project_property::{project_properties, project_property};
 pub use properties::{Properties, Property, StartParameter};
 
-use super::{Build, LoadError, LoadErrorKind, Path, Plugin, ProjectId, config};
+use super::{Build, LoadError, LoadErrorKind, Path, ProjectId, config};
 
 #[derive(Debug)]
 pub struct Projects {
@@ -23,7 +23,8 @@ pub struct Projects {
     parent: TiVec<ProjectId, Option<ProjectId>>,
     children: Rows<ProjectId, ProjectId>,
     default_tasks: Rows<ProjectId, String>,
-    plugins: Rows<ProjectId, Plugin>,
+    rules: Rows<ProjectId, &'static str>,
+    status: TiVec<ProjectId, &'static str>,
 }
 
 impl Projects {
@@ -34,7 +35,8 @@ impl Projects {
         path: TiVec<ProjectId, Path>,
         dir: TiVec<ProjectId, PathBuf>,
         default_tasks: TiVec<ProjectId, Vec<String>>,
-        plugins: TiVec<ProjectId, Vec<Plugin>>,
+        rules: TiVec<ProjectId, Vec<&'static str>>,
+        status: TiVec<ProjectId, &'static str>,
     ) -> Self {
         debug_assert!(path.len() == dir.len() && path.len() == default_tasks.len());
         debug_assert_eq!(path.first(), Some(&Path::ROOT));
@@ -55,7 +57,8 @@ impl Projects {
             parent,
             children,
             default_tasks: default_tasks.into_iter().collect(),
-            plugins: plugins.into_iter().collect(),
+            rules: rules.into_iter().collect(),
+            status,
         }
     }
 
@@ -89,8 +92,12 @@ impl Projects {
     }
 
     #[must_use]
-    pub fn plugins(&self, id: ProjectId) -> &[Plugin] {
-        self.plugins.get(id)
+    pub fn rules(&self, id: ProjectId) -> &[&'static str] {
+        self.rules.get(id)
+    }
+
+    pub(crate) fn status(&self, id: ProjectId) -> &'static str {
+        self.status[id]
     }
 
     pub(crate) fn parent(&self, id: ProjectId) -> Option<ProjectId> {

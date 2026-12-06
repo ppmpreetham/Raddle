@@ -6,11 +6,13 @@ current: :
 : (root project 'demo')
 :core (project ':core')
 :check DependsOn=:pack
+:dependencies
 :help
 :pack DependsOn=:core:gen
 :projects
 :properties
 :tasks
+:core:dependencies
 :core:gen
 :core:help
 :core:projects
@@ -18,5 +20,5 @@ current: :
 :core:tasks
 
 error: Task with name 'missing' not found in root project 'demo'.
-error: unknown field `extra`, expected `outputs`
+error: unknown variant `extra`, expected `outputs` or `configuration`
 error: Task with name 'nope' not found in root project 'demo'.

@@ -24,3 +24,10 @@ pub(crate) const CLEAN_RULE_PREFIX: &str = "clean";
 pub(crate) const CLEAN_RULE_DESCRIPTION: &str = "Pattern: clean<TaskName>: Cleans the output files of a task.";
 pub(crate) const BUILD_RULE_DESCRIPTION: &str =
     "Pattern: build<ConfigurationName>: Assembles the artifacts of a configuration.";
+pub(crate) const MODULE_SEPARATOR: char = ':';
+pub(crate) const ARTIFACT_SEPARATOR: char = '@';
+pub(crate) const DEFAULT_CONFIGURATION: &str = "default";
+pub(crate) const CATALOG_FILE: &str = "gradle/libs.versions.toml";
+pub(crate) const CATALOG_SEPARATORS: [char; 2] = ['_', '.'];
+pub(crate) const CATALOG_SEPARATOR: char = '-';
+pub(crate) const STRICT_MARKER: &str = "!!";

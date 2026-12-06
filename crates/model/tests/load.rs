@@ -302,3 +302,47 @@ fn task_outputs_wired_into_inputs_imply_dependencies_like_gradle() {
     let out = fixtures.map(|fixture| render(fixture, "")).join("\n");
     assert_fixture_snapshot!(fixtures.join("\n"), out);
 }
+
+#[test]
+fn dependency_declarations_are_validated_like_gradle() {
+    let fixtures = [
+        indoc! {r#"
+            --- build.toml
+            [dependencies]
+            implementation = ["org.example:a:1.0"]
+        "#},
+        indoc! {r#"
+            --- build.toml
+            [configurations.implementation]
+            [dependencies]
+            implementation = [{ library = "missing-lib" }]
+        "#},
+        indoc! {r#"
+            --- settings.toml
+            name = "demo"
+            --- build.toml
+            [configurations.a]
+            extends-from = ["b"]
+            [configurations.b]
+            extends-from = ["a"]
+        "#},
+        indoc! {r#"
+            --- build.toml
+            [configurations.implementation]
+            [dependencies]
+            implementation = ["org.example"]
+        "#},
+        indoc! {r#"
+            --- gradle/libs.versions.toml
+            [versions]
+            lib = "1.0"
+            [libraries]
+            my-lib = { module = "org.example:lib", version.ref = "lib" }
+            [bundles]
+            all = ["my_lib", "missing"]
+            --- build.toml
+        "#},
+    ];
+    let out = fixtures.map(|fixture| render(fixture, "")).join("\n");
+    assert_fixture_snapshot!(fixtures.join("\n"), out);
+}

@@ -20,12 +20,19 @@ pub enum Task {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Project {}
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Configuration {}
+
 impl Noun for Task {
     const DESCRIPTION: &'static str = "task name";
 }
 
 impl Noun for Project {
     const DESCRIPTION: &'static str = "project name";
+}
+
+impl Noun for Configuration {
+    const DESCRIPTION: &'static str = "configuration name";
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize)]

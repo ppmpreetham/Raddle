@@ -743,3 +743,99 @@ fn wired_glob_outputs_are_copied_like_gradle() {
     ];
     assert_fixture_snapshot!(WIRED_GLOB, out.join("\n"));
 }
+
+const CLASSPATH: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["core"]
+    --- repo/org/example/parent/1/parent-1.pom
+    <project>
+      <groupId>org.example</groupId>
+      <artifactId>parent</artifactId>
+      <version>1</version>
+      <properties><c.version>1.0</c.version></properties>
+      <dependencyManagement><dependencies>
+        <dependency><groupId>org.example</groupId><artifactId>c</artifactId><version>${c.version}</version></dependency>
+      </dependencies></dependencyManagement>
+    </project>
+    --- repo/org/example/a/1.0/a-1.0.pom
+    <project>
+      <parent><groupId>org.example</groupId><artifactId>parent</artifactId><version>1</version></parent>
+      <artifactId>a</artifactId>
+      <dependencies>
+        <dependency><groupId>${project.groupId}</groupId><artifactId>b</artifactId><version>1.0</version></dependency>
+        <dependency><groupId>org.example</groupId><artifactId>c</artifactId></dependency>
+        <dependency><groupId>org.example</groupId><artifactId>junit</artifactId><version>4</version><scope>test</scope></dependency>
+        <dependency><groupId>org.example</groupId><artifactId>extra</artifactId><version>1</version><optional>true</optional></dependency>
+      </dependencies>
+    </project>
+    --- repo/org/example/a/1.0/a-1.0.jar
+    a
+    --- repo/org/example/b/1.0/b-1.0.pom
+    <project><groupId>org.example</groupId><artifactId>b</artifactId><version>1.0</version></project>
+    --- repo/org/example/b/2.0/b-2.0.pom
+    <project>
+      <groupId>org.example</groupId><artifactId>b</artifactId><version>2.0</version>
+      <dependencies><dependency><groupId>org.example</groupId><artifactId>c</artifactId><version>1.0</version></dependency></dependencies>
+    </project>
+    --- repo/org/example/b/1.0/b-1.0.jar
+    b1
+    --- repo/org/example/b/2.0/b-2.0.jar
+    b2
+    --- repo/org/example/c/1.0/c-1.0.pom
+    <project><groupId>org.example</groupId><artifactId>c</artifactId><version>1.0</version></project>
+    --- repo/org/example/c/1.0/c-1.0.jar
+    c1
+    --- repo/org/example/c/1.1/c-1.1.pom
+    <project><groupId>org.example</groupId><artifactId>c</artifactId><version>1.1</version></project>
+    --- repo/org/example/c/1.1/c-1.1.jar
+    c11
+    --- repo/org/example/c/2.0/c-2.0.pom
+    <project><groupId>org.example</groupId><artifactId>c</artifactId><version>2.0</version></project>
+    --- core/src/core.txt
+    core
+    --- core/build.toml
+    [configurations.default]
+    artifacts = ["jar"]
+    [tasks.jar]
+    type = "Copy"
+    from = ["src"]
+    into = "build/libs"
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.runtimeClasspath]
+    [configurations.broken]
+    [dependencies]
+    runtimeClasspath = ["org.example:a:1.0", "org.example:b:2.0", { project = ":core" }]
+    broken = ["org.example:missing:1.0"]
+    [tasks.dist]
+    type = "Copy"
+    from = [{ configuration = "runtimeClasspath" }]
+    into = "build/dist"
+    [tasks.fails]
+    type = "Copy"
+    from = [{ configuration = "broken" }]
+    into = "build/broken"
+"#};
+
+#[test]
+fn configurations_feed_inputs_and_build_project_artifacts_like_gradle() {
+    let dir = unpack(CLASSPATH).expect("fixture unpacks");
+    let dist = summary(dir.path(), &["dist"], OPTIONS);
+    let mut copied = fs::read_dir(dir.path().join("build/dist")).map_or_else(
+        |_| Vec::new(),
+        |entries| {
+            entries
+                .flatten()
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect()
+        },
+    );
+    copied.sort();
+    let root = dunce::canonicalize(dir.path()).expect("fixture dir exists");
+    let fails = summary(dir.path(), &["fails"], OPTIONS)
+        .replace(&*root.to_string_lossy(), "<dir>")
+        .replace('\\', "/");
+    let out = [dist, copied.join(" "), fails];
+    assert_fixture_snapshot!(CLASSPATH, out.join("\n"));
+}

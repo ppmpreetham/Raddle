@@ -6,6 +6,7 @@ use std::{
 };
 
 use itertools::{Either, Itertools};
+use raddle_deps::File as Root;
 use raddle_model::FilePattern;
 use rustc_hash::FxHashSet;
 use walkdir::WalkDir;
@@ -14,7 +15,7 @@ use zip::{CompressionMethod, DateTime, ZipWriter, write::SimpleFileOptions};
 use super::{
     ActionError,
     config::{ARCHIVE_DATE, ARCHIVE_DIRECTORY_MODE, ARCHIVE_FILE_MODE},
-    fingerprint::{self, Root},
+    fingerprint,
 };
 
 struct Entry {
@@ -26,7 +27,7 @@ struct Entry {
 pub fn delete<'a>(dir: &Path, patterns: impl IntoIterator<Item = &'a FilePattern>) -> Result<bool, ActionError> {
     patterns.into_iter().try_fold(false, |deleted, pattern| {
         if !pattern.is_path() {
-            return fingerprint::files([(dir, pattern)])?
+            return fingerprint::files([Root::Pattern(dir, pattern)])?
                 .into_iter()
                 .try_fold(deleted, |_, path| remove(path, false));
         }
@@ -172,11 +173,15 @@ fn visit<'a, E: From<ActionError>>(
 
 fn entries<'a>(from: impl IntoIterator<Item = Root<'a>>) -> impl Iterator<Item = Result<Entry, ActionError>> {
     from.into_iter()
-        .flat_map(|(dir, pattern)| {
-            if pattern.is_path() {
-                return Either::Left(iter::once(Ok(dir.join(pattern.as_ref()))));
-            }
-            Either::Right(match fingerprint::files([(dir, pattern)]) {
+        .flat_map(|root| {
+            let (dir, pattern) = match root {
+                Root::Path(path) => return Either::Left(iter::once(Ok(path))),
+                Root::Pattern(dir, pattern) if pattern.is_path() => {
+                    return Either::Left(iter::once(Ok(dir.join(pattern.as_ref()))));
+                }
+                Root::Pattern(dir, pattern) => (dir, pattern),
+            };
+            Either::Right(match fingerprint::files([Root::Pattern(dir, pattern)]) {
                 Ok(files) => Either::Left(files.into_iter().map(Ok)),
                 Err(error) => Either::Right(iter::once(Err(error))),
             })

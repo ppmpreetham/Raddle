@@ -2,15 +2,14 @@ use std::{
     fs::{self, File},
     hash::{self, Hash as _},
     io::{self, ErrorKind},
-    iter,
     path::{Component, Path, PathBuf},
 };
 
 use blake3::{Hash, Hasher};
 use glob::Pattern;
-use itertools::Either;
 use parking_lot::Mutex;
-use raddle_model::{Action, Build, FilePattern, FileSource, Projects, TaskSpec};
+use raddle_deps::File as Root;
+use raddle_model::{Action, Build, FileSource, Projects, TaskSpec};
 use walkdir::WalkDir;
 
 use super::{
@@ -19,20 +18,22 @@ use super::{
     history::{FileHash, Files, Record},
 };
 
-pub type Root<'a> = (&'a Path, &'a FilePattern);
-
 pub fn roots<'a>(
     build: &'a Build,
     dir: &'a Path,
     sources: impl IntoIterator<Item = &'a FileSource>,
-) -> impl Iterator<Item = Root<'a>> {
-    sources.into_iter().flat_map(move |source| match source {
-        FileSource::Pattern(pattern) => Either::Left(iter::once((dir, pattern))),
-        FileSource::Outputs(task) => {
-            let tasks = build.tasks();
-            let dir = build.projects().dir(tasks.project(*task));
-            Either::Right(tasks.spec(*task).outputs().map(move |pattern| (dir, pattern)))
+) -> Result<Vec<Root<'a>>, ActionError> {
+    sources.into_iter().try_fold(Vec::new(), |mut roots, source| {
+        match source {
+            FileSource::Pattern(pattern) => roots.push(Root::Pattern(dir, pattern)),
+            FileSource::Outputs(task) => {
+                let tasks = build.tasks();
+                let dir = build.projects().dir(tasks.project(*task));
+                roots.extend(tasks.spec(*task).outputs().map(|pattern| Root::Pattern(dir, pattern)));
+            }
+            FileSource::Configuration(configuration) => roots.extend(raddle_deps::files(build, *configuration)?),
         }
+        Ok(roots)
     })
 }
 
@@ -48,8 +49,8 @@ pub fn inputs(
     hasher.update(&u64::try_from(spec.outputs().count()).unwrap_or(u64::MAX).to_le_bytes());
     spec.outputs().for_each(|pattern| word(&mut hasher, pattern.as_ref()));
     let base = build.projects().dir(Projects::ROOT);
-    hash_files(&mut hasher, base, roots(build, dir, spec.inputs()), cache)?;
-    hash_files(&mut hasher, base, roots(build, dir, spec.sources()), cache)?;
+    hash_files(&mut hasher, base, roots(build, dir, spec.inputs())?, cache)?;
+    hash_files(&mut hasher, base, roots(build, dir, spec.sources())?, cache)?;
     Ok(hasher.finalize())
 }
 
@@ -88,7 +89,12 @@ pub struct Outputs {
 
 pub fn outputs(dir: &Path, spec: &TaskSpec, cache: &Mutex<Files>) -> Result<Outputs, ActionError> {
     let mut hasher = Hasher::new();
-    let files = hash_files(&mut hasher, dir, spec.outputs().map(|pattern| (dir, pattern)), cache)?;
+    let files = hash_files(
+        &mut hasher,
+        dir,
+        spec.outputs().map(|pattern| Root::Pattern(dir, pattern)),
+        cache,
+    )?;
     Ok(Outputs {
         hash: hasher.finalize(),
         files,
@@ -130,7 +136,16 @@ fn snapshot(file: &Path, cache: &Mutex<Files>) -> io::Result<[u8; 32]> {
 
 pub fn files<'a>(roots: impl IntoIterator<Item = Root<'a>>) -> Result<Vec<PathBuf>, ActionError> {
     let mut base: Option<(&Path, String)> = None;
-    let mut files = roots.into_iter().try_fold(Vec::new(), |mut files, (dir, pattern)| {
+    let mut files = roots.into_iter().try_fold(Vec::new(), |mut files, root| {
+        let (dir, pattern) = match root {
+            Root::Pattern(dir, pattern) => (dir, pattern),
+            Root::Path(path) => {
+                if path.is_file() {
+                    files.push(path);
+                }
+                return Ok::<_, ActionError>(files);
+            }
+        };
         if base.as_ref().is_none_or(|(last, _)| *last != dir) {
             base = Some((dir, Pattern::escape(&dir.to_string_lossy())));
         }

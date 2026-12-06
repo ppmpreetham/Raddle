@@ -5,84 +5,185 @@ use std::{
 };
 
 use enum_map::EnumMap;
-use itertools::Itertools;
-use rustc_hash::FxHashMap;
+use itertools::{Either, Itertools};
 use strum::IntoEnumIterator;
-use typed_index_collections::TiVec;
+use typed_index_collections::{TiSlice, TiVec};
 
 use super::{
-    Builtin, LoadError, LoadErrorKind, Path, ProjectId, Projects, ReferenceError, TaskId, TaskSpec, Tasks,
+    Builtin, ConfigurationId, Configurations, Convention, FileSource, LoadError, LoadErrorKind, Path, Plugin,
+    ProjectId, Projects, ReferenceError, Relation, TaskId, TaskSpec, Tasks,
     apply::{self, TaskFiles},
     error::Source,
-    file::{self, Invalid, Reference, Relations, TaskFile, UnknownProperty, Unresolved},
+    file::{self, Invalid, Reference, Relations, Resolve, TaskFile, UnknownProperty, Unresolved},
 };
 
 type Column<T> = TiVec<TaskId, T>;
-
-pub struct Document {
-    pub source: Source,
-    pub tasks: TaskFiles,
-}
 
 enum Draft {
     File(TaskFile),
     Ready(TaskSpec),
 }
 
-pub fn tasks(projects: &Projects, documents: TiVec<ProjectId, Option<Document>>) -> Result<Tasks, LoadError> {
-    let mut sources: TiVec<ProjectId, Option<Source>> = TiVec::with_capacity(documents.len());
+pub struct Declared {
+    project: Column<ProjectId>,
+    path: Column<Path>,
+    drafts: Column<Draft>,
+}
+
+pub fn declare(
+    projects: &Projects,
+    tasks: TiVec<ProjectId, TaskFiles>,
+    plugins: &TiSlice<ProjectId, Vec<Plugin>>,
+) -> Result<Declared, LoadError> {
     let mut first = 0;
-    let (project, path, drafts): (Column<_>, Column<_>, Column<_>) = documents
+    let (project, path, drafts) = tasks
         .into_iter_enumerated()
-        .map(|(id, document)| {
-            let (source, tasks) = document.map_or_default(|Document { source, tasks }| (Some(source), tasks));
-            sources.push(source);
-            let declared = declare(projects, id, tasks, first)?;
+        .map(|(id, tasks)| {
+            let declared = declare_project(projects, id, tasks, &plugins[id], first)?;
             first += declared.len();
             Ok::<_, LoadError>(declared.into_iter().map(move |(path, draft)| (id, path, draft)))
         })
         .flatten_ok()
         .process_results(|declared| declared.multiunzip())?;
-    let resolver = Resolver {
-        projects,
-        index: project
-            .iter()
-            .copied()
-            .zip(path.iter().map(|path| path.name().unwrap_or_default()))
-            .zip(project.keys())
-            .collect(),
-    };
-    let (spec, mut relations): (Column<_>, Column<Relations>) = drafts
-        .into_iter_enumerated()
-        .map(|(task, draft)| {
-            let owner = project[task];
-            match draft {
-                Draft::Ready(spec) => Ok((spec, EnumMap::default())),
-                Draft::File(file) => {
-                    file::split(file, |reference| resolver.resolve(owner, reference)).map_err(|invalid| {
-                        let source = sources[owner].take().expect("task files come from a build file");
-                        located(invalid, &path[task], source)
-                    })
-                }
-            }
-        })
-        .process_results(|specs| specs.unzip())?;
-    let relations = EnumMap::from_fn(|relation| {
-        relations
-            .iter_mut()
-            .map(|related| mem::take(&mut related[relation]))
-            .collect()
-    });
-    Ok(Tasks::new(path, project, spec, relations))
+    Ok(Declared { project, path, drafts })
 }
 
-fn declare(
+impl Declared {
+    pub fn task(&self, projects: &Projects, project: ProjectId, reference: &Reference) -> Result<TaskId, Unresolved> {
+        located_reference(
+            reference,
+            task(projects, &self.project, &self.path, project, reference.get_ref()),
+        )
+    }
+
+    pub fn finish(
+        self,
+        projects: &Projects,
+        configurations: &Configurations,
+        sources: &mut TiVec<ProjectId, Option<Source>>,
+    ) -> Result<Tasks, LoadError> {
+        let Self { project, path, drafts } = self;
+        let (spec, mut relations): (Column<_>, Column<Relations>) = drafts
+            .into_iter_enumerated()
+            .map(|(task, draft)| {
+                let owner = project[task];
+                let context = Context {
+                    projects,
+                    project: &project,
+                    path: &path,
+                    configurations,
+                    owner,
+                };
+                let (spec, mut relations) = match draft {
+                    Draft::Ready(spec) => (spec, EnumMap::default()),
+                    Draft::File(file) => file::split(file, &context).map_err(|invalid| {
+                        let source = sources[owner].take().expect("task files come from a build file");
+                        located(invalid, &path[task], source)
+                    })?,
+                };
+                relations[Relation::DependsOn].extend(wired(&spec, configurations));
+                relations.values_mut().for_each(|related| {
+                    related.sort_unstable();
+                    related.dedup();
+                });
+                Ok::<_, LoadError>((spec, relations))
+            })
+            .process_results(|specs| specs.unzip())?;
+        let relations = EnumMap::from_fn(|relation| {
+            relations
+                .iter_mut()
+                .map(|related| mem::take(&mut related[relation]))
+                .collect()
+        });
+        Ok(Tasks::new(path, project, spec, relations))
+    }
+}
+
+fn wired(spec: &TaskSpec, configurations: &Configurations) -> impl Iterator<Item = TaskId> {
+    spec.inputs()
+        .iter()
+        .chain(spec.sources())
+        .flat_map(|source| match source {
+            FileSource::Pattern(_) => Either::Left(None.into_iter()),
+            FileSource::Outputs(task) => Either::Left(Some(*task).into_iter()),
+            FileSource::Configuration(configuration) => {
+                Either::Right(configurations.build_dependencies(*configuration).into_iter())
+            }
+        })
+}
+
+struct Context<'a> {
+    projects: &'a Projects,
+    project: &'a TiSlice<TaskId, ProjectId>,
+    path: &'a TiSlice<TaskId, Path>,
+    configurations: &'a Configurations,
+    owner: ProjectId,
+}
+
+impl Resolve for Context<'_> {
+    fn task(&self, reference: &Reference) -> Result<TaskId, Unresolved> {
+        located_reference(
+            reference,
+            task(self.projects, self.project, self.path, self.owner, reference.get_ref()),
+        )
+    }
+
+    fn configuration(&self, reference: &Reference) -> Result<ConfigurationId, Unresolved> {
+        let name = reference.get_ref();
+        located_reference(
+            reference,
+            self.configurations
+                .of(self.owner)
+                .find(|&id| self.configurations.get(id).name() == name)
+                .ok_or_else(|| ReferenceError::Configuration(name.to_owned())),
+        )
+    }
+}
+
+fn located_reference<T>(reference: &Reference, found: Result<T, ReferenceError>) -> Result<T, Unresolved> {
+    found.map_err(|reason| Unresolved {
+        reason,
+        span: reference.span().into(),
+    })
+}
+
+fn task(
+    projects: &Projects,
+    project: &TiSlice<TaskId, ProjectId>,
+    path: &TiSlice<TaskId, Path>,
+    from: ProjectId,
+    text: &str,
+) -> Result<TaskId, ReferenceError> {
+    let parsed = Path::parse(text).ok_or(ReferenceError::Empty)?;
+    let name = parsed.name().ok_or(ReferenceError::Root)?;
+    let owner = match parsed.parent() {
+        None => from,
+        Some(parent) => {
+            let parent = projects.path(from).absolute(parent);
+            projects.find(&parent).ok_or(ReferenceError::Project(parent))?
+        }
+    };
+    let (start, end): (usize, usize) = (
+        project.partition_point(|&id| id < owner).into(),
+        project.partition_point(|&id| id <= owner).into(),
+    );
+    path.raw[start..end]
+        .binary_search_by(|path| path.name().unwrap_or_default().cmp(name))
+        .map(|index| TaskId::from(start + index))
+        .map_err(|_| ReferenceError::Task {
+            name: name.to_owned(),
+            project: projects.display(owner).to_string(),
+        })
+}
+
+fn declare_project(
     projects: &Projects,
     project: ProjectId,
     tasks: TaskFiles,
+    plugins: &[Plugin],
     first: usize,
 ) -> Result<Vec<(Path, Draft)>, LoadError> {
-    let mut declared = apply::apply(projects.plugins(project), tasks)
+    let mut declared = apply::apply(plugins, tasks)
         .map_err(|name| LoadError::from(LoadErrorKind::DuplicateTask(Cow::Owned(name.into_string()))))?
         .into_iter()
         .map(|(name, task)| (Cow::Owned(name.into_string()), Draft::File(task)))
@@ -99,7 +200,7 @@ fn declare(
         }
     })?;
     let declared = declared.into_iter().collect::<Vec<_>>();
-    let rules = if projects.plugins(project).iter().any(|plugin| plugin.has_clean_rule()) {
+    let rules = if plugins.iter().any(|plugin| plugin.applies(Convention::CleanRule)) {
         rules(&declared, first)
     } else {
         Vec::new()
@@ -150,37 +251,4 @@ fn located(invalid: Invalid, task: &Path, src: Source) -> LoadError {
         Invalid::Reference(Unresolved { reason, span }) => LoadErrorKind::Reference { reason, src, span },
     }
     .into()
-}
-
-struct Resolver<'a> {
-    projects: &'a Projects,
-    index: FxHashMap<(ProjectId, &'a str), TaskId>,
-}
-
-impl Resolver<'_> {
-    fn resolve(&self, project: ProjectId, reference: &Reference) -> Result<TaskId, Unresolved> {
-        self.task(project, reference.get_ref()).map_err(|reason| Unresolved {
-            reason,
-            span: reference.span().into(),
-        })
-    }
-
-    fn task(&self, project: ProjectId, text: &str) -> Result<TaskId, ReferenceError> {
-        let path = Path::parse(text).ok_or(ReferenceError::Empty)?;
-        let name = path.name().ok_or(ReferenceError::Root)?;
-        let owner = match path.parent() {
-            None => project,
-            Some(parent) => {
-                let parent = self.projects.path(project).absolute(parent);
-                self.projects.find(&parent).ok_or(ReferenceError::Project(parent))?
-            }
-        };
-        self.index
-            .get(&(owner, name))
-            .copied()
-            .ok_or_else(|| ReferenceError::Task {
-                name: name.to_owned(),
-                project: self.projects.display(owner).to_string(),
-            })
-    }
 }

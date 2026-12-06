@@ -67,3 +67,154 @@ fn base_plugin_sets_integration_status_like_gradle() {
         )
     );
 }
+
+const DEPENDENCIES: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["core"]
+    --- repo/org/example/parent/1/parent-1.pom
+    <project>
+      <groupId>org.example</groupId>
+      <artifactId>parent</artifactId>
+      <version>1</version>
+      <properties><c.version>1.0</c.version></properties>
+      <dependencyManagement><dependencies>
+        <dependency><groupId>org.example</groupId><artifactId>c</artifactId><version>${c.version}</version></dependency>
+      </dependencies></dependencyManagement>
+    </project>
+    --- repo/org/example/a/1.0/a-1.0.pom
+    <project>
+      <parent><groupId>org.example</groupId><artifactId>parent</artifactId><version>1</version></parent>
+      <artifactId>a</artifactId>
+      <dependencies>
+        <dependency><groupId>${project.groupId}</groupId><artifactId>b</artifactId><version>1.0</version></dependency>
+        <dependency><groupId>org.example</groupId><artifactId>c</artifactId></dependency>
+        <dependency><groupId>org.example</groupId><artifactId>junit</artifactId><version>4</version><scope>test</scope></dependency>
+        <dependency><groupId>org.example</groupId><artifactId>extra</artifactId><version>1</version><optional>true</optional></dependency>
+      </dependencies>
+    </project>
+    --- repo/org/example/a/1.0/a-1.0.jar
+    a
+    --- repo/org/example/b/1.0/b-1.0.pom
+    <project><groupId>org.example</groupId><artifactId>b</artifactId><version>1.0</version></project>
+    --- repo/org/example/b/2.0/b-2.0.pom
+    <project>
+      <groupId>org.example</groupId><artifactId>b</artifactId><version>2.0</version>
+      <dependencies><dependency><groupId>org.example</groupId><artifactId>c</artifactId><version>1.0</version></dependency></dependencies>
+    </project>
+    --- repo/org/example/b/1.0/b-1.0.jar
+    b1
+    --- repo/org/example/b/2.0/b-2.0.jar
+    b2
+    --- repo/org/example/c/maven-metadata.xml
+    <metadata><versioning><versions><version>1.0</version><version>1.1</version><version>2.0</version></versions></versioning></metadata>
+    --- repo/org/example/c/1.0/c-1.0.pom
+    <project><groupId>org.example</groupId><artifactId>c</artifactId><version>1.0</version></project>
+    --- repo/org/example/c/1.0/c-1.0.jar
+    c1
+    --- repo/org/example/c/1.1/c-1.1.pom
+    <project><groupId>org.example</groupId><artifactId>c</artifactId><version>1.1</version></project>
+    --- repo/org/example/c/1.1/c-1.1.jar
+    c11
+    --- repo/org/example/c/2.0/c-2.0.pom
+    <project><groupId>org.example</groupId><artifactId>c</artifactId><version>2.0</version></project>
+    --- gradle/libs.versions.toml
+    [versions]
+    b = "2.0"
+    [libraries]
+    lib-b = { module = "org.example:b", version.ref = "b" }
+    lib_c = "org.example:c:1.0"
+    [bundles]
+    all = ["lib-b", "lib.c"]
+    --- core/build.toml
+    [configurations.default]
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.catalogued]
+    [configurations.api]
+    can-be-resolved = false
+    [configurations.implementation]
+    description = "Implementation only dependencies."
+    [configurations.runtimeClasspath]
+    extends-from = ["implementation"]
+    [configurations.empty]
+    [dependencies]
+    api = ["org.example:a:1.0", { project = ":core" }]
+    catalogued = [{ library = "lib.b" }, { bundle = "all", exclude = [{ module = "c" }] }]
+    implementation = [
+        "org.example:a:1.0",
+        "org.example:b:2.0",
+        "org.example:c:1.+",
+        "org.example:missing:1.0",
+        { module = "org.example:b:1.0", exclude = [{ module = "c" }] },
+        { project = ":core" },
+    ]
+"#};
+
+#[test]
+fn dependencies_report_resolves_like_gradle() {
+    let dir = unpack(DEPENDENCIES).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let out = [None, Some("api"), Some("rC"), Some("nope")]
+        .map(|configuration| raddle_help::render(&build, Projects::ROOT, &Invocation::Dependencies { configuration }))
+        .concat();
+    assert_fixture_snapshot!(DEPENDENCIES, out);
+}
+
+const GRAPH_RULES: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/parent/1/parent-1.pom
+    <project><groupId>g</groupId><artifactId>parent</artifactId><version>1</version></project>
+    --- repo/g/r/1/r-1.pom
+    <project>
+      <parent><groupId>g</groupId><artifactId>parent</artifactId><version>${revision}</version></parent>
+      <artifactId>r</artifactId><version>1</version>
+      <properties><revision>1</revision></properties>
+    </project>
+    --- repo/g/x/1/x-1.pom
+    <project><groupId>g</groupId><artifactId>x</artifactId><version>1</version>
+      <dependencies><dependency><groupId>g</groupId><artifactId>y</artifactId><version>1</version></dependency></dependencies>
+    </project>
+    --- repo/g/w/1/w-1.pom
+    <project><groupId>g</groupId><artifactId>w</artifactId><version>1</version>
+      <dependencies><dependency><groupId>g</groupId><artifactId>x</artifactId><version>1</version></dependency></dependencies>
+    </project>
+    --- repo/g/y/1/y-1.pom
+    <project><groupId>g</groupId><artifactId>y</artifactId><version>1</version>
+      <dependencies><dependency><groupId>g</groupId><artifactId>z</artifactId><version>1</version></dependency></dependencies>
+    </project>
+    --- repo/g/z/1/z-1.pom
+    <project><groupId>g</groupId><artifactId>z</artifactId><version>1</version></project>
+    --- repo/g/p/1/p-1.pom
+    <project><groupId>g</groupId><artifactId>p</artifactId><version>1</version>
+      <dependencies><dependency><groupId>g</groupId><artifactId>y</artifactId><version>1</version></dependency></dependencies>
+    </project>
+    --- repo/g/q/1/q-1.pom
+    <project><groupId>g</groupId><artifactId>q</artifactId><version>1</version>
+      <dependencies><dependency><groupId>g</groupId><artifactId>y</artifactId><version>1</version></dependency></dependencies>
+    </project>
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.excluded]
+    [configurations.intransitive]
+    [configurations.parented]
+    [dependencies]
+    intransitive = [{ module = "g:x:1", transitive = false }, "g:w:1"]
+    excluded = [{ module = "g:p:1", exclude = [{ module = "z" }] }, "g:q:1"]
+    parented = ["g:r:1"]
+"#};
+
+#[test]
+fn dependency_graphs_follow_gradle_rules() {
+    let dir = unpack(GRAPH_RULES).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    assert_fixture_snapshot!(
+        GRAPH_RULES,
+        raddle_help::render(
+            &build,
+            Projects::ROOT,
+            &Invocation::Dependencies { configuration: None }
+        )
+    );
+}

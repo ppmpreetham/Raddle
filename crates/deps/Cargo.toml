@@ -1,0 +1,22 @@
+[package]
+name = "raddle-deps"
+description = "dependency resolution of a raddle build: versions, maven metadata, repositories and conflict resolution"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+raddle-model.workspace = true
+itertools.workspace = true
+roxmltree.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+raddle-testing.workspace = true
+insta.workspace = true
+indoc.workspace = true
+dunce.workspace = true
+
+[lints]
+workspace = true

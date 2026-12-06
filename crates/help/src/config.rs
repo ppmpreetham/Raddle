@@ -4,3 +4,7 @@ pub(crate) const INDENT: &str = "     ";
 pub(crate) const TYPE_SEPARATOR: &str = "----------------------";
 pub(crate) const OTHER_GROUP: &str = "other";
 pub(crate) const UNGROUPED: &str = "";
+pub(crate) const REPEATED_LEGEND: &str = "(*) - Indicates repeated occurrences of a transitive dependency subtree. Gradle expands transitive dependency subtrees only once per project; repeat occurrences only display the root of the subtree, followed by this annotation.";
+pub(crate) const UNRESOLVABLE_LEGEND: &str = "(n) - A dependency or dependency configuration that cannot be resolved.";
+pub(crate) const CONFIGURATION: &str = "configuration";
+pub(crate) const CONFIGURATIONS: &str = "configuration container";

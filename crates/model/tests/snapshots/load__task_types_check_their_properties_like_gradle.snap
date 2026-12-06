@@ -6,6 +6,7 @@ error: Could not set unknown property 'into' for task ':clean' of type raddle.De
 current: :
 : (root project 'demo')
 :copy
+:dependencies
 :help
 :projects
 :properties

@@ -7,6 +7,7 @@ use super::{
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Invocation<'a> {
+    Dependencies { configuration: Option<&'a str> },
     Help(Option<TaskHelp<'a>>),
     Projects,
     Properties { property: Option<&'a str> },
@@ -35,6 +36,7 @@ impl Invocation<'_> {
     #[must_use]
     pub const fn default_for(builtin: Builtin) -> Self {
         match builtin {
+            Builtin::Dependencies => Self::Dependencies { configuration: None },
             Builtin::Help => Self::Help(None),
             Builtin::Projects => Self::Projects,
             Builtin::Properties => Self::Properties { property: None },
@@ -55,6 +57,9 @@ pub fn invocation<'t>(
             .map(|(_, value)| *value)
     };
     match builtin {
+        Builtin::Dependencies => Ok(Invocation::Dependencies {
+            configuration: value(TaskOption::Configuration).flatten(),
+        }),
         Builtin::Help => value(TaskOption::Task)
             .flatten()
             .map(|path| {

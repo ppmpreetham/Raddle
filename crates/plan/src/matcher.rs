@@ -36,6 +36,7 @@ pub enum Mismatch<'a> {
 }
 
 impl Mismatch<'_> {
+    #[must_use]
     pub fn describe(&self, item: &str, pattern: &str, container: &str) -> String {
         match self {
             Self::Ambiguous(names) => format!(

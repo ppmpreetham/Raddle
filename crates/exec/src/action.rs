@@ -137,7 +137,7 @@ fn check(run: &TaskRun, previous: Option<&Record>, files: &Mutex<Files>) -> Resu
         build,
         ..
     } = *run;
-    if spec.sources().next().is_some() && fingerprint::is_empty(fingerprint::roots(build, dir, spec.sources()))? {
+    if spec.sources().next().is_some() && fingerprint::is_empty(fingerprint::roots(build, dir, spec.sources())?)? {
         return Ok(Check::NoSource);
     }
     let inputs = fingerprint::inputs(build, dir, spec, action, files)?;
@@ -171,8 +171,8 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
         Action::Exec(command) => succeeded(command, spawn(dir, command, spec.timeout(), run.node, shared)?)?,
         Action::Delete(paths) => operations::delete(dir, paths)?,
         Action::Clean(target) => operations::delete(dir, build.tasks().spec(*target).outputs())?,
-        Action::Copy { from, into } => operations::copy(dir, fingerprint::roots(build, dir, from), into)?,
-        Action::Zip { from, archive } => operations::zip(dir, fingerprint::roots(build, dir, from), archive)?,
+        Action::Copy { from, into } => operations::copy(dir, fingerprint::roots(build, dir, from)?, into)?,
+        Action::Zip { from, archive } => operations::zip(dir, fingerprint::roots(build, dir, from)?, archive)?,
     };
     let outcome = if did_work { Outcome::Executed } else { Outcome::UpToDate };
     let execution = record(run, inputs, outcome, shared.files)?;

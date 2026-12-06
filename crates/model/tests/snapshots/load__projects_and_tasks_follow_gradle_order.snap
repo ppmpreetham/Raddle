@@ -10,29 +10,35 @@ current: :
 :a:c (project ':a:c')
 :a-b:c (project ':a-b:c')
 :Alpha
+:dependencies
 :help
 :projects
 :properties
 :tasks
 :zeta
+:a:dependencies
 :a:help
 :a:projects
 :a:properties
 :a:tasks
 :a:x
+:a-b:dependencies
 :a-b:help
 :a-b:projects
 :a-b:properties
 :a-b:tasks
+:B:dependencies
 :B:help
 :B:projects
 :B:properties
 :B:tasks
+:a:c:dependencies
 :a:c:help
 :a:c:projects
 :a:c:properties
 :a:c:tasks
 :a:c:x MustRunAfter=:a:x FinalizedBy=:zeta
+:a-b:c:dependencies
 :a-b:c:help
 :a-b:c:projects
 :a-b:c:properties

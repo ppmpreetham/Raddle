@@ -12,6 +12,7 @@ use super::config::{PREFIX, SHORT, VALUE};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, EnumIter)]
 pub enum TaskOption {
     All,
+    Configuration,
     Property,
     Rerun,
     Task,
@@ -27,6 +28,7 @@ impl TaskOption {
     const fn name(self) -> &'static str {
         match self {
             Self::All => "all",
+            Self::Configuration => "configuration",
             Self::Property => "property",
             Self::Rerun => "rerun",
             Self::Task => "task",
@@ -37,6 +39,7 @@ impl TaskOption {
     pub const fn description(self) -> &'static str {
         match self {
             Self::All => "Show additional tasks and detail.",
+            Self::Configuration => "The configuration to generate the report for.",
             Self::Property => "A specific property to output",
             Self::Rerun => "Causes the task to be re-run even if up-to-date.",
             Self::Task => "The task to show help for.",
@@ -44,7 +47,7 @@ impl TaskOption {
     }
 
     const fn takes_value(self) -> bool {
-        matches!(self, Self::Property | Self::Task)
+        matches!(self, Self::Configuration | Self::Property | Self::Task)
     }
 }
 

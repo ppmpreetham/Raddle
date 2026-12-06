@@ -1,0 +1,55 @@
+use super::{
+    Module,
+    config::{CATALOG_SEPARATOR, CATALOG_SEPARATORS},
+};
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CatalogVersion {
+    Declared(String),
+    Reference(usize),
+}
+
+#[derive(Debug)]
+pub(crate) struct Library {
+    pub(crate) module: Module,
+    pub(crate) version: CatalogVersion,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Catalog {
+    pub(crate) versions: Vec<String>,
+    pub(crate) libraries: Vec<(String, Library)>,
+    pub(crate) bundles: Vec<(String, Vec<usize>)>,
+}
+
+impl Catalog {
+    pub(super) fn library(&self, id: usize) -> (&Module, &str) {
+        let (_, Library { module, version }) = &self.libraries[id];
+        let version = match version {
+            CatalogVersion::Declared(version) => version,
+            CatalogVersion::Reference(index) => &self.versions[*index],
+        };
+        (module, version)
+    }
+
+    pub(super) fn bundle(&self, id: usize) -> &[usize] {
+        &self.bundles[id].1
+    }
+
+    pub(crate) fn find_library(&self, alias: &str) -> Option<usize> {
+        position(&self.libraries, alias)
+    }
+
+    pub(crate) fn find_bundle(&self, alias: &str) -> Option<usize> {
+        position(&self.bundles, alias)
+    }
+}
+
+fn position<T>(entries: &[(String, T)], alias: &str) -> Option<usize> {
+    let alias = normalized(alias);
+    entries.binary_search_by(|(known, _)| known.cmp(&alias)).ok()
+}
+
+pub(crate) fn normalized(alias: &str) -> String {
+    alias.replace(CATALOG_SEPARATORS, CATALOG_SEPARATOR.encode_utf8(&mut [0; 4]))
+}

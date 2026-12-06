@@ -1,0 +1,80 @@
+---
+source: crates/help/tests/reports.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"core\"]\n--- repo/org/example/parent/1/parent-1.pom\n<project>\n  <groupId>org.example</groupId>\n  <artifactId>parent</artifactId>\n  <version>1</version>\n  <properties><c.version>1.0</c.version></properties>\n  <dependencyManagement><dependencies>\n    <dependency><groupId>org.example</groupId><artifactId>c</artifactId><version>${c.version}</version></dependency>\n  </dependencies></dependencyManagement>\n</project>\n--- repo/org/example/a/1.0/a-1.0.pom\n<project>\n  <parent><groupId>org.example</groupId><artifactId>parent</artifactId><version>1</version></parent>\n  <artifactId>a</artifactId>\n  <dependencies>\n    <dependency><groupId>${project.groupId}</groupId><artifactId>b</artifactId><version>1.0</version></dependency>\n    <dependency><groupId>org.example</groupId><artifactId>c</artifactId></dependency>\n    <dependency><groupId>org.example</groupId><artifactId>junit</artifactId><version>4</version><scope>test</scope></dependency>\n    <dependency><groupId>org.example</groupId><artifactId>extra</artifactId><version>1</version><optional>true</optional></dependency>\n  </dependencies>\n</project>\n--- repo/org/example/a/1.0/a-1.0.jar\na\n--- repo/org/example/b/1.0/b-1.0.pom\n<project><groupId>org.example</groupId><artifactId>b</artifactId><version>1.0</version></project>\n--- repo/org/example/b/2.0/b-2.0.pom\n<project>\n  <groupId>org.example</groupId><artifactId>b</artifactId><version>2.0</version>\n  <dependencies><dependency><groupId>org.example</groupId><artifactId>c</artifactId><version>1.0</version></dependency></dependencies>\n</project>\n--- repo/org/example/b/1.0/b-1.0.jar\nb1\n--- repo/org/example/b/2.0/b-2.0.jar\nb2\n--- repo/org/example/c/maven-metadata.xml\n<metadata><versioning><versions><version>1.0</version><version>1.1</version><version>2.0</version></versions></versioning></metadata>\n--- repo/org/example/c/1.0/c-1.0.pom\n<project><groupId>org.example</groupId><artifactId>c</artifactId><version>1.0</version></project>\n--- repo/org/example/c/1.0/c-1.0.jar\nc1\n--- repo/org/example/c/1.1/c-1.1.pom\n<project><groupId>org.example</groupId><artifactId>c</artifactId><version>1.1</version></project>\n--- repo/org/example/c/1.1/c-1.1.jar\nc11\n--- repo/org/example/c/2.0/c-2.0.pom\n<project><groupId>org.example</groupId><artifactId>c</artifactId><version>2.0</version></project>\n--- gradle/libs.versions.toml\n[versions]\nb = \"2.0\"\n[libraries]\nlib-b = { module = \"org.example:b\", version.ref = \"b\" }\nlib_c = \"org.example:c:1.0\"\n[bundles]\nall = [\"lib-b\", \"lib.c\"]\n--- core/build.toml\n[configurations.default]\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.catalogued]\n[configurations.api]\ncan-be-resolved = false\n[configurations.implementation]\ndescription = \"Implementation only dependencies.\"\n[configurations.runtimeClasspath]\nextends-from = [\"implementation\"]\n[configurations.empty]\n[dependencies]\napi = [\"org.example:a:1.0\", { project = \":core\" }]\ncatalogued = [{ library = \"lib.b\" }, { bundle = \"all\", exclude = [{ module = \"c\" }] }]\nimplementation = [\n    \"org.example:a:1.0\",\n    \"org.example:b:2.0\",\n    \"org.example:c:1.+\",\n    \"org.example:missing:1.0\",\n    { module = \"org.example:b:1.0\", exclude = [{ module = \"c\" }] },\n    { project = \":core\" },\n]\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+api (n)
++--- org.example:a:1.0 (n)
+\--- project :core (n)
+
+catalogued
++--- org.example:b:2.0
+|    \--- org.example:c:1.0
++--- org.example:b:2.0 (*)
+\--- org.example:c:1.0
+
+empty
+No dependencies
+
+implementation - Implementation only dependencies.
++--- org.example:a:1.0
+|    +--- org.example:b:1.0 -> 2.0
+|    |    \--- org.example:c:1.0 -> 1.1
+|    \--- org.example:c:1.0 -> 1.1
++--- org.example:b:2.0 (*)
++--- org.example:c:1.+ -> 1.1
++--- org.example:missing:1.0 FAILED
++--- org.example:b:1.0 -> 2.0 (*)
+\--- project :core
+
+runtimeClasspath
++--- org.example:a:1.0
+|    +--- org.example:b:1.0 -> 2.0
+|    |    \--- org.example:c:1.0 -> 1.1
+|    \--- org.example:c:1.0 -> 1.1
++--- org.example:b:2.0 (*)
++--- org.example:c:1.+ -> 1.1
++--- org.example:missing:1.0 FAILED
++--- org.example:b:1.0 -> 2.0 (*)
+\--- project :core
+
+(*) - Indicates repeated occurrences of a transitive dependency subtree. Gradle expands transitive dependency subtrees only once per project; repeat occurrences only display the root of the subtree, followed by this annotation.
+
+(n) - A dependency or dependency configuration that cannot be resolved.
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+api (n)
++--- org.example:a:1.0 (n)
+\--- project :core (n)
+
+(n) - A dependency or dependency configuration that cannot be resolved.
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+runtimeClasspath
++--- org.example:a:1.0
+|    +--- org.example:b:1.0 -> 2.0
+|    |    \--- org.example:c:1.0 -> 1.1
+|    \--- org.example:c:1.0 -> 1.1
++--- org.example:b:2.0 (*)
++--- org.example:c:1.+ -> 1.1
++--- org.example:missing:1.0 FAILED
++--- org.example:b:1.0 -> 2.0 (*)
+\--- project :core
+
+(*) - Indicates repeated occurrences of a transitive dependency subtree. Gradle expands transitive dependency subtrees only once per project; repeat occurrences only display the root of the subtree, followed by this annotation.
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+configuration 'nope' not found in configuration container.

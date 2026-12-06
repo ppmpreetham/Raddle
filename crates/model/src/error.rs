@@ -76,6 +76,12 @@ pub enum LoadErrorKind {
     #[error("Cannot add task '{0}' as a task with that name already exists.")]
     #[diagnostic(code(raddle::duplicate_task))]
     DuplicateTask(Cow<'static, str>),
+    #[error("Cyclic extendsFrom from {child} and {parent} is not allowed.")]
+    #[diagnostic(code(raddle::cyclic_configuration))]
+    CyclicConfiguration { child: String, parent: String },
+    #[error(transparent)]
+    #[diagnostic(code(raddle::catalog))]
+    Catalog(#[from] CatalogError),
     #[error("'buildSrc' cannot be used as a project name as it is a reserved name")]
     #[diagnostic(code(raddle::reserved_name))]
     ReservedName,
@@ -118,4 +124,38 @@ pub enum ReferenceError {
     Project(Path),
     #[error("Task with name '{name}' not found in {project}.")]
     Task { name: String, project: String },
+    #[error("Configuration with name '{0}' not found.")]
+    Configuration(String),
+    #[error("Library '{0}' not found in version catalog 'libs'.")]
+    Library(String),
+    #[error("Bundle '{0}' not found in version catalog 'libs'.")]
+    Bundle(String),
+}
+
+#[derive(Debug, Error)]
+#[error(
+    "Supplied String module notation '{0}' is invalid. Example notations: 'org.gradle:gradle-core:2.2', 'org.mockito:mockito-core:1.9.5:javadoc'."
+)]
+pub struct NotationError(pub String);
+
+#[derive(Debug, Error)]
+pub enum CatalogError {
+    #[error("Invalid catalog definition: In version catalog libs, version reference '{0}' doesn't exist.")]
+    Version(String),
+    #[error(
+        "Invalid catalog definition: Alias definition '{alias}' is invalid: {element} for alias '{alias}' wasn't set."
+    )]
+    Alias { alias: String, element: &'static str },
+    #[error(
+        "Invalid catalog definition: In version catalog libs, on alias '{alias}' notation '{notation}' is not a valid dependency notation."
+    )]
+    Notation { alias: String, notation: String },
+    #[error(
+        "Invalid catalog definition: In version catalog libs, on alias '{alias}' module '{module}' is not a valid module notation."
+    )]
+    ModuleNotation { alias: String, module: String },
+    #[error(
+        "Invalid catalog definition: In version catalog libs, a bundle with name '{bundle}' declares a dependency on '{library}' which doesn't exist."
+    )]
+    Bundle { bundle: String, library: String },
 }

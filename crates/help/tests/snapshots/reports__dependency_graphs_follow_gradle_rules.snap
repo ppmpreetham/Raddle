@@ -1,0 +1,27 @@
+---
+source: crates/help/tests/reports.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/parent/1/parent-1.pom\n<project><groupId>g</groupId><artifactId>parent</artifactId><version>1</version></project>\n--- repo/g/r/1/r-1.pom\n<project>\n  <parent><groupId>g</groupId><artifactId>parent</artifactId><version>${revision}</version></parent>\n  <artifactId>r</artifactId><version>1</version>\n  <properties><revision>1</revision></properties>\n</project>\n--- repo/g/x/1/x-1.pom\n<project><groupId>g</groupId><artifactId>x</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>y</artifactId><version>1</version></dependency></dependencies>\n</project>\n--- repo/g/w/1/w-1.pom\n<project><groupId>g</groupId><artifactId>w</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>x</artifactId><version>1</version></dependency></dependencies>\n</project>\n--- repo/g/y/1/y-1.pom\n<project><groupId>g</groupId><artifactId>y</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>z</artifactId><version>1</version></dependency></dependencies>\n</project>\n--- repo/g/z/1/z-1.pom\n<project><groupId>g</groupId><artifactId>z</artifactId><version>1</version></project>\n--- repo/g/p/1/p-1.pom\n<project><groupId>g</groupId><artifactId>p</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>y</artifactId><version>1</version></dependency></dependencies>\n</project>\n--- repo/g/q/1/q-1.pom\n<project><groupId>g</groupId><artifactId>q</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>y</artifactId><version>1</version></dependency></dependencies>\n</project>\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.excluded]\n[configurations.intransitive]\n[configurations.parented]\n[dependencies]\nintransitive = [{ module = \"g:x:1\", transitive = false }, \"g:w:1\"]\nexcluded = [{ module = \"g:p:1\", exclude = [{ module = \"z\" }] }, \"g:q:1\"]\nparented = [\"g:r:1\"]\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+excluded
++--- g:p:1
+|    \--- g:y:1
+|         \--- g:z:1
+\--- g:q:1
+     \--- g:y:1 (*)
+
+intransitive
++--- g:x:1
+|    \--- g:y:1
+|         \--- g:z:1
+\--- g:w:1
+     \--- g:x:1 (*)
+
+parented
+\--- g:r:1
+
+(*) - Indicates repeated occurrences of a transitive dependency subtree. Gradle expands transitive dependency subtrees only once per project; repeat occurrences only display the root of the subtree, followed by this annotation.
