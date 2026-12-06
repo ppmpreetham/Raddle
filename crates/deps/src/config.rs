@@ -64,3 +64,18 @@ pub(crate) const CONSTRAINT_PATH: &str = "Constraint path";
 pub(crate) const PATH_ARROW: &str = " --> ";
 pub(crate) const RUNTIME_VARIANT: &str = "runtime";
 pub(crate) const DEFAULT_CONFIGURATION: &str = "default";
+pub(crate) const MODULE_EXTENSION: &str = "module";
+pub(crate) const FORMAT_VERSION: &str = "1.1";
+pub(crate) const GRADLE_METADATA_MARKERS: [&str; 2] = [
+    "do-not-remove: published-with-gradle-metadata",
+    "do_not_remove: published-with-gradle-metadata",
+];
+pub(crate) const USAGE_ATTRIBUTE: &str = "org.gradle.usage";
+pub(crate) const LIBRARY_ELEMENTS_ATTRIBUTE: &str = "org.gradle.libraryelements";
+pub(crate) const LEGACY_USAGES: [(&str, &str); 3] =
+    [("-jars", "jar"), ("-classes", "classes"), ("-resources", "resources")];
+pub(crate) const CATEGORY_ATTRIBUTE: &str = "org.gradle.category";
+pub(crate) const REGULAR_PLATFORM: &str = "platform";
+pub(crate) const ENFORCED_PLATFORM: &str = "enforced-platform";
+pub(crate) const ENFORCED_PREFIX: &str = "enforced";
+pub(crate) const BACKSLASH: char = '\\';

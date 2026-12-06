@@ -87,6 +87,8 @@ pub enum Failure {
     },
     #[error("Could not parse POM {}: its relocations or imports never end.", .path.display())]
     Cycle { path: PathBuf },
+    #[error("Could not parse module metadata {}: {message}", .path.display())]
+    ModuleMetadata { path: PathBuf, message: String },
     #[error("Could not parse POM {}: {message}", .path.display())]
     Pom { path: PathBuf, message: String },
     #[error("Could not find {file} ({notation}).{}", Locations(.locations))]

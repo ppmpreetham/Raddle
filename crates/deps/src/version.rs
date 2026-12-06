@@ -3,7 +3,7 @@ mod selector;
 
 use std::{cmp::Ordering, iter};
 
-pub use constraint::{Constraint, Requested};
+pub use constraint::{Constraint, Requested, Rich};
 pub use selector::Selector;
 
 use super::config::{self, SNAPSHOT_SUFFIX, SPECIAL_MEANINGS, VERSION_SEPARATORS};

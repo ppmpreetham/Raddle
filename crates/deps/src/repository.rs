@@ -7,7 +7,7 @@ use raddle_model::{Build, Repository};
 use roxmltree::Document;
 
 use super::{
-    config::{GROUP_SEPARATOR, METADATA_FILE, PATH_SEPARATOR, POM_EXTENSION},
+    config::{GROUP_SEPARATOR, METADATA_FILE, MODULE_EXTENSION, PATH_SEPARATOR, POM_EXTENSION},
     error::Failure,
     local,
 };
@@ -35,6 +35,25 @@ pub fn pom(root: Root<'_>, group: &str, name: &str, version: &str) -> Option<Pat
             None,
             POM_EXTENSION,
         ))),
+        Root::Flat(_) => None,
+    }
+}
+
+pub fn module(root: Root<'_>, group: &str, name: &str, version: &str) -> Option<PathBuf> {
+    match root {
+        Root::Maven(root) => Some(module_dir(root, group, name).join(version).join(file_name(
+            name,
+            Some(version),
+            None,
+            MODULE_EXTENSION,
+        ))),
+        Root::Flat(_) => None,
+    }
+}
+
+pub fn variant_file(root: Root<'_>, group: &str, name: &str, version: &str, url: &str) -> Option<PathBuf> {
+    match root {
+        Root::Maven(root) => Some(module_dir(root, group, name).join(version).join(url)),
         Root::Flat(_) => None,
     }
 }

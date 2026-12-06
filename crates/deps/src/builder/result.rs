@@ -3,7 +3,7 @@ use std::fmt;
 use raddle_model::ConfigurationId;
 
 use super::{
-    descriptor::{Artifact, Coordinates, Metadata, Target},
+    descriptor::{Artifact, Coordinates, Metadata, Target, Variant as ModuleVariant},
     entities::{ComponentKey, EdgeId, NodeId, ROOT, Resolved, Variant},
     error::Failure,
     repository::Root,
@@ -19,6 +19,12 @@ pub enum Visit<'a> {
         module: Coordinates<'a>,
         version: &'a str,
         metadata: &'a Metadata<'a>,
+    },
+    Variant {
+        module: Coordinates<'a>,
+        version: &'a str,
+        repository: usize,
+        variant: &'a ModuleVariant<'a>,
     },
     Unresolved,
 }
@@ -76,7 +82,15 @@ impl<'a> ResolveState<'a> {
                         metadata,
                     }
                 }
-                (Variant::Runtime, ..) => Visit::Unresolved,
+                (Variant::Module(index), Resolved::Module(metadata), ComponentKey::Module { module, version }) => {
+                    Visit::Variant {
+                        module,
+                        version,
+                        repository: metadata.repository,
+                        variant: &metadata.variants[index],
+                    }
+                }
+                (Variant::Runtime | Variant::Module(_), ..) => Visit::Unresolved,
             };
             (node, visit)
         })

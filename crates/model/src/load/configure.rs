@@ -151,6 +151,7 @@ fn configuration(project: ProjectId, name: String, file: ConfigurationFile) -> (
         can_be_resolved,
         artifacts,
         resolution_strategy,
+        attributes,
     } = file;
     let configuration = Configuration {
         project,
@@ -158,6 +159,7 @@ fn configuration(project: ProjectId, name: String, file: ConfigurationFile) -> (
         description,
         transitive: transitive.unwrap_or(true),
         resolvable: can_be_resolved.unwrap_or(true),
+        attributes: attributes.into_iter().collect(),
     };
     (
         configuration,

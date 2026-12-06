@@ -1,11 +1,12 @@
 use std::collections::VecDeque;
 
 use bumpalo::Bump;
-use raddle_model::{Build, ConfigurationId};
+use bumpalo::collections::Vec as ArenaVec;
+use raddle_model::{AttributeValue, Build, ConfigurationId};
 use typed_index_collections::TiVec;
 
 use super::{
-    descriptor::{Dependency, Target, declared},
+    descriptor::{Attribute, AttributeValue as DeclaredValue, Dependency, Target, declared},
     entities::{
         ComponentId, ComponentKey, ComponentState, Conflicts, EdgeId, EdgeState, ModuleId, ModuleKey, ModuleState,
         NodeId, NodeState, ROOT, Replacement, Resolved, Reuse, SelectorId, SelectorState, Selectors, Variant, Visited,
@@ -22,6 +23,7 @@ pub struct ResolveState<'a> {
     pub(super) arena: &'a Bump,
     pub(super) repositories: Repositories<'a>,
     pub(super) exclusions: Exclusions<'a>,
+    pub(super) consumer: &'a [Attribute<'a>],
     pub(super) modules: TiVec<ModuleId, ModuleState<'a>>,
     pub(super) components: TiVec<ComponentId, ComponentState<'a>>,
     pub(super) nodes: TiVec<NodeId, NodeState<'a>>,
@@ -38,12 +40,25 @@ impl<'a> ResolveState<'a> {
     pub fn new(build: &'a Build, arena: &'a Bump, root: ConfigurationId) -> Self {
         let configurations = build.configurations();
         let project = configurations.get(root).project();
+        let consumer = ArenaVec::from_iter_in(
+            configurations.get(root).attributes().iter().map(|(name, value)| {
+                let value = match value {
+                    AttributeValue::Flag(flag) => DeclaredValue::Flag(*flag),
+                    AttributeValue::Number(number) => DeclaredValue::Number(*number),
+                    AttributeValue::Text(text) => DeclaredValue::Text(text),
+                };
+                (name.as_str(), value)
+            }),
+            arena,
+        )
+        .into_bump_slice();
         let mut state = Self {
             build,
             root,
             arena,
             repositories: Repositories::new(build, configurations.repositories(project)),
             exclusions: Exclusions::new(arena),
+            consumer,
             modules: TiVec::new(),
             components: TiVec::new(),
             nodes: TiVec::new(),
@@ -114,7 +129,7 @@ impl<'a> ResolveState<'a> {
         known.unwrap_or_else(|| {
             let transitive = match variant {
                 Variant::Configuration(configuration) => self.build.configurations().get(configuration).is_transitive(),
-                Variant::Runtime => true,
+                Variant::Runtime | Variant::Module(_) => true,
             };
             let node = self.nodes.push_and_get_key(NodeState {
                 component,
@@ -212,6 +227,10 @@ impl<'a> ResolveState<'a> {
     pub fn dependencies(&self, node: NodeId) -> &'a [Dependency<'a>] {
         match self.nodes[node].variant {
             Variant::Configuration(configuration) => declared(self.arena, self.build, configuration),
+            Variant::Module(index) => match self.components[self.nodes[node].component].resolved {
+                Resolved::Module(metadata) => metadata.variants[index].dependencies,
+                Resolved::Pending | Resolved::Project | Resolved::Failed(_) => &[],
+            },
             Variant::Runtime => match self.components[self.nodes[node].component].resolved {
                 Resolved::Module(metadata) => metadata.dependencies,
                 Resolved::Pending | Resolved::Project | Resolved::Failed(_) => &[],

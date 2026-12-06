@@ -2,7 +2,6 @@ use raddle_model::FailOn;
 
 use super::{
     entities::{ComponentId, EdgeId, ModuleId, Resolved, SelectorId},
-    error::{Failure, Reason},
     state::ResolveState,
     version::Constraint,
 };
@@ -43,17 +42,6 @@ impl ResolveState<'_> {
             let node = self.components[selected].nodes[index];
             (0..self.nodes[node].incoming.len()).for_each(|edge| visit(self, self.nodes[node].incoming[edge]));
         });
-    }
-
-    fn fail_edge(&mut self, edge: EdgeId, reason: String) {
-        let requested = self.selector_display(edge).to_string();
-        let attempted = self.attempted_display(edge).to_string();
-        let failure = self.fail(Failure::Unresolved {
-            requested: (attempted != requested).then_some(requested),
-            selector: attempted,
-            reason: Reason(reason),
-        });
-        self.edges[edge].failure = Some(failure);
     }
 
     fn validate_dynamic_selectors(&mut self, module: ModuleId, selected: ComponentId) {

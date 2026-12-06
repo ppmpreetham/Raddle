@@ -1,20 +1,24 @@
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use bumpalo::{Bump, collections::Vec as ArenaVec};
 
 use pom::{Chain, Pom, PomDependency, first_wins, with_defaults};
 
+mod module;
 mod pom;
 
 use super::{
     config::{
-        self, JAR_EXTENSION, JAR_TYPES, KNOWN_SCOPES, MAVEN_SELECTORS, MODULE_SEPARATOR, PARENT_DEPTH, POM_EXTENSION,
-        RUNTIME_SCOPES, SNAPSHOT_SUFFIX, TYPE_CLASSIFIERS, WILDCARD,
+        self, GRADLE_METADATA_MARKERS, JAR_EXTENSION, JAR_TYPES, KNOWN_SCOPES, MAVEN_SELECTORS, MODULE_SEPARATOR,
+        PARENT_DEPTH, POM_EXTENSION, RUNTIME_SCOPES, SNAPSHOT_SUFFIX, TYPE_CLASSIFIERS, WILDCARD,
     },
-    descriptor::{Artifact, Coordinates, Dependency, Exclude, Metadata, Target},
+    descriptor::{self, Artifact, Coordinates, Dependency, Exclude, Metadata, Target},
     error::Failure,
-    repository::{self, Repositories},
-    version::Requested,
+    repository::{self, Repositories, Root},
+    version::{self, Requested},
 };
 
 pub fn located<'a>(
@@ -29,7 +33,8 @@ pub fn located<'a>(
         let root = root?;
         if let Some(path) = repository::pom(root, group, name, version) {
             if path.is_file() {
-                return pom(repositories, arena, index, path, 0);
+                return redirected(root, arena, (index, module, version), &path)
+                    .unwrap_or_else(|| pom(repositories, arena, index, path, 0));
             }
             locations.push(path);
             continue;
@@ -50,6 +55,37 @@ pub fn located<'a>(
         notation: format!("{group}{MODULE_SEPARATOR}{name}{MODULE_SEPARATOR}{version}"),
         locations,
     })
+}
+
+fn redirected<'a>(
+    root: Root<'_>,
+    arena: &'a Bump,
+    (repository, module, version): (usize, Coordinates<'_>, &str),
+    pom: &Path,
+) -> Option<Result<&'a Metadata<'a>, Failure>> {
+    let text = fs::read_to_string(pom).ok()?;
+    if !GRADLE_METADATA_MARKERS.iter().any(|marker| text.contains(marker)) {
+        return None;
+    }
+    let path = repository::module(root, module.group, module.name, version).filter(|path| path.is_file())?;
+    let module = Coordinates {
+        group: arena.alloc_str(module.group),
+        name: arena.alloc_str(module.name),
+    };
+    let version = &*arena.alloc_str(version);
+    Some(
+        module::parse(arena, &path, module, version)
+            .map(|variants| {
+                &*arena.alloc(Metadata {
+                    repository,
+                    changing: version.ends_with(SNAPSHOT_SUFFIX),
+                    packaging: JAR_EXTENSION,
+                    dependencies: &[],
+                    variants,
+                })
+            })
+            .map_err(|message| Failure::ModuleMetadata { path, message }),
+    )
 }
 
 fn pom<'a>(

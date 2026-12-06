@@ -3,7 +3,8 @@ use std::fmt::{self, Write};
 use super::{
     config::{CONSTRAINT_PATH, DEPENDENCY_PATH, MODULE_SEPARATOR, PATH_ARROW, RUNTIME_VARIANT},
     descriptor::Target,
-    entities::{ComponentId, ComponentKey, EdgeId, ModuleId, ModuleKey, NodeId, Variant},
+    entities::{ComponentId, ComponentKey, EdgeId, ModuleId, ModuleKey, NodeId, Resolved, Variant},
+    error::{Failure, Reason},
     state::ResolveState,
     version::Constraint,
 };
@@ -92,6 +93,10 @@ impl ResolveState<'_> {
                     write!(f, " ({})", self.build.configurations().get(configuration).name())
                 }
                 Variant::Runtime => write!(f, " ({RUNTIME_VARIANT})"),
+                Variant::Module(index) => match self.components[state.component].resolved {
+                    Resolved::Module(metadata) => write!(f, " ({})", metadata.variants[index].name),
+                    Resolved::Pending | Resolved::Project | Resolved::Failed(_) => Ok(()),
+                },
             }
         })
     }
@@ -136,5 +141,16 @@ impl ResolveState<'_> {
             Target::Module { module, version } if version.is_empty() => write!(f, "{module}"),
             Target::Module { module, version } => write!(f, "{module}{MODULE_SEPARATOR}{version}"),
         })
+    }
+
+    pub fn fail_edge(&mut self, edge: EdgeId, reason: String) {
+        let requested = self.selector_display(edge).to_string();
+        let attempted = self.attempted_display(edge).to_string();
+        let failure = self.fail(Failure::Unresolved {
+            requested: (attempted != requested).then_some(requested),
+            selector: attempted,
+            reason: Reason(reason),
+        });
+        self.edges[edge].failure = Some(failure);
     }
 }

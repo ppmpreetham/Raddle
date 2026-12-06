@@ -53,6 +53,30 @@ pub fn into_files<'b>(
                     module_file(&resolution, metadata, (module, version), artifact, &mut files)
                 })
             }
+            Visit::Variant {
+                module,
+                version,
+                repository,
+                variant,
+            } => {
+                let root = resolution.root(repository)?;
+                variant.files.iter().try_for_each(|file| {
+                    let path = repository::variant_file(root, module.group, module.name, version, file.url);
+                    match path.filter(|path| path.is_file()) {
+                        Some(path) => {
+                            files.push(File::Path(path));
+                            Ok(())
+                        }
+                        None => Err(Failure::Artifact {
+                            file: file.name.to_owned(),
+                            notation: format!("{module}{MODULE_SEPARATOR}{version}"),
+                            locations: repository::variant_file(root, module.group, module.name, version, file.url)
+                                .into_iter()
+                                .collect(),
+                        }),
+                    }
+                })
+            }
             Visit::Unresolved => Ok(()),
         })
         .map_err(failed)?;

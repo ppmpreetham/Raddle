@@ -1,8 +1,10 @@
+mod filter;
+
 use super::{
     descriptor::Target,
-    entities::{EdgeId, EdgeState, ModuleId, NodeId, ROOT, StrictVersions, Visited},
-    exclude::ExcludeSpec,
-    state::ResolveState,
+    entities::{self, EdgeId, EdgeState, ModuleId, NodeId, ROOT, StrictVersions, Visited},
+    exclude::{self, ExcludeSpec},
+    state::{self, ResolveState},
 };
 
 impl<'a> ResolveState<'a> {

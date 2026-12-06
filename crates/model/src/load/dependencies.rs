@@ -9,7 +9,7 @@ use thiserror::Error;
 use toml::Spanned;
 
 use super::{
-    Exclude, ModuleDependency, NotationError, Repository, RichVersion,
+    AttributeValue, Exclude, ModuleDependency, NotationError, Repository, RichVersion,
     name::{Configuration as ConfigurationNoun, Name},
     resolution::FailOn,
 };
@@ -25,6 +25,8 @@ pub struct ConfigurationFile {
     #[serde(default)]
     pub artifacts: Vec<Spanned<String>>,
     pub resolution_strategy: Option<StrategyFile>,
+    #[serde(default)]
+    pub attributes: IndexMap<String, AttributeValue>,
 }
 
 #[derive(Debug, Deserialize)]

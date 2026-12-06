@@ -63,6 +63,15 @@ impl<'a> ResolveState<'a> {
         }
         let variant = match resolved {
             Resolved::Pending | Resolved::Failed(_) => return,
+            Resolved::Module(metadata) if !metadata.variants.is_empty() => {
+                match self.select_variant(edge, target, metadata) {
+                    Ok(index) => Variant::Module(index),
+                    Err(reason) => {
+                        self.fail_edge(edge, reason);
+                        return;
+                    }
+                }
+            }
             Resolved::Module(_) => Variant::Runtime,
             Resolved::Project => match self.edges[edge].dependency.configuration {
                 Some(configuration) => Variant::Configuration(configuration),

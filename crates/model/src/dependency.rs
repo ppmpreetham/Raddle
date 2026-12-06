@@ -5,6 +5,7 @@ mod version;
 use std::{fmt, iter, path::PathBuf, slice};
 
 use itertools::Either;
+use serde::Deserialize;
 
 use fixedbitset::FixedBitSet;
 use raddle_rows::Rows;
@@ -54,6 +55,14 @@ pub(crate) enum Dependency {
     LibraryConstraint(usize),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum AttributeValue {
+    Flag(bool),
+    Number(i64),
+    Text(String),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Repository {
     Maven(PathBuf),
@@ -68,6 +77,7 @@ pub struct Configuration {
     pub(crate) description: Option<String>,
     pub(crate) transitive: bool,
     pub(crate) resolvable: bool,
+    pub(crate) attributes: Vec<(String, AttributeValue)>,
 }
 
 #[derive(Debug)]
@@ -231,6 +241,11 @@ impl Configuration {
     #[must_use]
     pub const fn is_resolvable(&self) -> bool {
         self.resolvable
+    }
+
+    #[must_use]
+    pub fn attributes(&self) -> &[(String, AttributeValue)] {
+        &self.attributes
     }
 }
 

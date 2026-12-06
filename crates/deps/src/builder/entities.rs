@@ -70,6 +70,7 @@ impl<'a> Target<'a> {
 pub enum Variant {
     Configuration(ConfigurationId),
     Runtime,
+    Module(usize),
 }
 
 #[derive(Debug, Clone, Copy)]

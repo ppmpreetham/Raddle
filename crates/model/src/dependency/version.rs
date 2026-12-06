@@ -88,7 +88,6 @@ impl VersionConstraint {
         self.update(version.to_owned(), required, strict);
     }
 
-    
     pub fn parts(&self) -> (&str, &str, &str, impl Iterator<Item = &str> + Clone) {
         (
             &self.required,

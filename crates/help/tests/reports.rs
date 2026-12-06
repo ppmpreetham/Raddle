@@ -428,3 +428,80 @@ fn module_replacements_resolve_like_gradle() {
         )
     );
 }
+
+const MODULE_METADATA: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/lib/1/lib-1.pom
+    <project>
+      <!-- do_not_remove: published-with-gradle-metadata -->
+      <groupId>g</groupId><artifactId>lib</artifactId><version>1</version>
+    </project>
+    --- repo/g/lib/1/lib-1.module
+    {
+      "formatVersion": "1.1",
+      "component": { "group": "g", "module": "lib", "version": "1" },
+      "variants": [
+        {
+          "name": "apiElements",
+          "attributes": { "org.gradle.category": "library", "org.gradle.usage": "java-api" },
+          "files": [{ "name": "lib-1.jar", "url": "lib-1.jar" }]
+        },
+        {
+          "name": "runtimeElements",
+          "attributes": { "org.gradle.category": "library", "org.gradle.usage": "java-runtime-jars" },
+          "dependencies": [{ "group": "g", "module": "dep", "version": { "requires": "1" } }],
+          "dependencyConstraints": [{ "group": "g", "module": "dep", "version": { "strictly": "1" } }],
+          "files": [{ "name": "lib-1.jar", "url": "lib-1.jar" }]
+        }
+      ]
+    }
+    --- repo/g/lib/1/lib-1.jar
+    lib
+    --- repo/g/dep/1/dep-1.pom
+    <project><groupId>g</groupId><artifactId>dep</artifactId><version>1</version></project>
+    --- repo/g/dep/1/dep-1.jar
+    dep
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.api]
+    attributes = { "org.gradle.usage" = "java-api" }
+    [configurations.runtime]
+    attributes = { "org.gradle.usage" = "java-runtime" }
+    [configurations.plain]
+    [configurations.wrong]
+    attributes = { "org.gradle.usage" = "native-link" }
+    [dependencies]
+    api = ["g:lib:1"]
+    runtime = ["g:lib:1"]
+    plain = ["g:lib:1"]
+    wrong = ["g:lib:1"]
+"#};
+
+#[test]
+fn module_metadata_variants_resolve_like_gradle() {
+    let dir = unpack(MODULE_METADATA).expect("fixture unpacks");
+    let root = dunce::canonicalize(dir.path()).expect("fixture dir exists");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let configurations = build.configurations();
+    let files = configurations
+        .of(Projects::ROOT)
+        .map(|id| match raddle_deps::files(&build, id) {
+            Ok(files) => format!("{}: {} files", configurations.get(id).name(), files.len()),
+            Err(error) => std::iter::successors(std::error::Error::source(&error), |&cause| cause.source())
+                .fold(error.to_string(), |message, cause| format!("{message}\n> {cause}")),
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let report = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::Dependencies { configuration: None },
+    );
+    assert_fixture_snapshot!(
+        MODULE_METADATA,
+        format!("{report}\n{files}\n")
+            .replace(&*root.to_string_lossy(), "<dir>")
+            .replace(MAIN_SEPARATOR, "/")
+    );
+}

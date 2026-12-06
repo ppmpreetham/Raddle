@@ -3,7 +3,11 @@
 - `onlyIf` is missing: gradle takes a closure, there is no declarative form yet
 - repositories are local directories; gradle also fetches over http and keeps a module cache
 - `maven-local` reads `localRepository` from the user `settings.xml`, else from `$M2_HOME/conf/settings.xml`; maven merges both files and gradle makes a drive-relative windows path absolute
-- pom metadata is read for the legacy runtime view: `compile` and `runtime` scopes; gradle selects variants by attributes and maps scopes to api and runtime variants
+- pom metadata is read for the legacy runtime view: `compile` and `runtime` scopes; with the `java` plugin gradle derives api and runtime variants from scopes
+- gradle module metadata is read only when the pom carries gradle's marker; repositories cannot change their metadata sources
+- attribute matching compares values for equality: there are no compatibility or disambiguation rules and no attribute precedence, which ecosystem plugins such as `java` register
+- variant capabilities are not compared for conflicts, dependencies cannot request capabilities or declare attributes in the build file, and the derived enforced platform capability is not marked as shadowed
+- variant selection failures use gradle's texts without styling, without the one-line form for a single child, and without the suggestions gradle adds under "Try"
 - `dependencyManagement` entries are not applied as constraints; gradle adds them as `(c)` constraints on transitive modules
 - dependencies and constraints have no `because` reason, so rejection messages never add gradle's "because of the following reason" text
 - `--configuration` that matches nothing prints the matcher text in the report instead of failing the task

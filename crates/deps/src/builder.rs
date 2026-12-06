@@ -1,7 +1,6 @@
 mod conflict;
 mod edge;
 mod entities;
-mod filter;
 mod message;
 mod module;
 mod node;
