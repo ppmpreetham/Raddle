@@ -1,0 +1,165 @@
+use std::collections::VecDeque;
+
+use derive_more::{From, Into};
+use raddle_model::{ConfigurationId, ProjectId};
+
+use super::{
+    config::PROJECT_VERSION,
+    descriptor::{Coordinates, Dependency, Metadata, Target},
+    exclude::ExcludeSpec,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
+pub struct ModuleId(usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
+pub struct ComponentId(usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
+pub struct NodeId(usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
+pub struct EdgeId(usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
+pub struct SelectorId(usize);
+
+pub const ROOT: NodeId = NodeId(0);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModuleKey<'a> {
+    Module(Coordinates<'a>),
+    Project(ProjectId),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComponentKey<'a> {
+    Module { module: Coordinates<'a>, version: &'a str },
+    Project(ProjectId),
+}
+
+impl<'a> ComponentKey<'a> {
+    pub const fn module(self) -> ModuleKey<'a> {
+        match self {
+            Self::Module { module, .. } => ModuleKey::Module(module),
+            Self::Project(project) => ModuleKey::Project(project),
+        }
+    }
+}
+
+impl<'a> ComponentKey<'a> {
+    pub const fn version(self) -> &'a str {
+        match self {
+            Self::Module { version, .. } => version,
+            Self::Project(_) => PROJECT_VERSION,
+        }
+    }
+}
+
+impl<'a> Target<'a> {
+    pub const fn module(self) -> ModuleKey<'a> {
+        match self {
+            Self::Module { module, .. } => ModuleKey::Module(module),
+            Self::Project(project) => ModuleKey::Project(project),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Variant {
+    Configuration(ConfigurationId),
+    Runtime,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Resolved<'a> {
+    Pending,
+    Project,
+    Module(&'a Metadata<'a>),
+    Failed(usize),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Choice<'a> {
+    pub(super) component: ComponentKey<'a>,
+    pub(super) rejected: bool,
+}
+
+pub type IdResult<'a> = Result<Choice<'a>, usize>;
+
+#[derive(Debug, Default)]
+pub struct Selectors {
+    pub(super) list: Vec<SelectorId>,
+    pub(super) defer: bool,
+    pub(super) forced: bool,
+}
+
+#[derive(Debug)]
+pub struct ModuleState<'a> {
+    pub(super) key: ModuleKey<'a>,
+    pub(super) root: bool,
+    pub(super) unattached: VecDeque<EdgeId>,
+    pub(super) versions: Vec<ComponentId>,
+    pub(super) selectors: Selectors,
+    pub(super) selected: Option<ComponentId>,
+    pub(super) changes: usize,
+}
+
+#[derive(Debug)]
+pub struct ComponentState<'a> {
+    pub(super) module: ModuleId,
+    pub(super) key: ComponentKey<'a>,
+    pub(super) nodes: Vec<NodeId>,
+    pub(super) resolved: Resolved<'a>,
+    pub(super) evicted: bool,
+    pub(super) rejected: bool,
+    pub(super) conflict: bool,
+}
+
+#[derive(Debug)]
+pub enum Visited {
+    No,
+    Current,
+    Previous(Vec<EdgeId>),
+}
+
+#[derive(Debug)]
+pub struct NodeState<'a> {
+    pub(super) component: ComponentId,
+    pub(super) variant: Variant,
+    pub(super) transitive: bool,
+    pub(super) queued: bool,
+    pub(super) edges: Option<(usize, usize)>,
+    pub(super) incoming: Vec<EdgeId>,
+    pub(super) outgoing: Vec<EdgeId>,
+    pub(super) transitive_edges: usize,
+    pub(super) incoming_hash: usize,
+    pub(super) previous_incoming: (usize, usize),
+    pub(super) filter: Option<ExcludeSpec<'a>>,
+    pub(super) filtered: Option<(ExcludeSpec<'a>, Vec<EdgeId>)>,
+    pub(super) visited: Visited,
+    pub(super) previous_filter: Option<ExcludeSpec<'a>>,
+}
+
+#[derive(Debug)]
+pub struct EdgeState<'a> {
+    pub(super) dependency: &'a Dependency<'a>,
+    pub(super) transitive: bool,
+    pub(super) selector: Option<SelectorId>,
+    pub(super) targets: Vec<NodeId>,
+    pub(super) unattached: bool,
+    pub(super) transitive_exclusions: Option<ExcludeSpec<'a>>,
+    pub(super) exclusions: Option<ExcludeSpec<'a>>,
+    pub(super) failure: Option<usize>,
+}
+
+#[derive(Debug)]
+pub struct SelectorState<'a> {
+    pub(super) target: Target<'a>,
+    pub(super) module: ModuleId,
+    pub(super) requires_selection: bool,
+    pub(super) reusable: bool,
+    pub(super) marked_reusable: bool,
+    pub(super) edges: usize,
+    pub(super) result: Option<IdResult<'a>>,
+}

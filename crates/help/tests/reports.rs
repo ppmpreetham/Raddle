@@ -194,12 +194,24 @@ const GRAPH_RULES: &str = indoc! {r#"
     <project><groupId>g</groupId><artifactId>q</artifactId><version>1</version>
       <dependencies><dependency><groupId>g</groupId><artifactId>y</artifactId><version>1</version></dependency></dependencies>
     </project>
+    --- repo/g/s/1/s-1.pom
+    <project><groupId>g</groupId><artifactId>s</artifactId><version>1</version>
+      <dependencies><dependency><groupId>g</groupId><artifactId>z</artifactId><version>1</version></dependency></dependencies>
+    </project>
+    --- repo/g/s/2/s-2.pom
+    <project><groupId>g</groupId><artifactId>s</artifactId><version>2</version></project>
+    --- repo/g/t/1/t-1.pom
+    <project><groupId>g</groupId><artifactId>t</artifactId><version>1</version>
+      <dependencies><dependency><groupId>g</groupId><artifactId>s</artifactId><version>2</version></dependency></dependencies>
+    </project>
     --- build.toml
     repositories = [{ maven = "repo" }]
+    [configurations.evicted]
     [configurations.excluded]
     [configurations.intransitive]
     [configurations.parented]
     [dependencies]
+    evicted = ["g:s:1", "g:t:1"]
     intransitive = [{ module = "g:x:1", transitive = false }, "g:w:1"]
     excluded = [{ module = "g:p:1", exclude = [{ module = "z" }] }, "g:q:1"]
     parented = ["g:r:1"]

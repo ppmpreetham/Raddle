@@ -1,11 +1,12 @@
 use std::path::{Path, PathBuf};
 
-use raddle_model::{ConfigurationId, Declared, FilePattern};
+use raddle_model::{Build, ConfigurationId, Declared, FilePattern};
 
 use super::{
+    builder::{Resolution, Visit},
     config::{JAR_EXTENSION, MODULE_SEPARATOR, POM_EXTENSION},
+    descriptor::{Artifact, Coordinates, Metadata},
     error::{Failure, ResolveError},
-    graph::{Component, NodeId, Request, Resolution, Version},
     repository,
 };
 
@@ -14,114 +15,104 @@ pub enum File<'b> {
     Path(PathBuf),
 }
 
-impl<'b> Resolution<'b> {
-    pub fn into_files(mut self, configuration: ConfigurationId) -> Result<Vec<File<'b>>, ResolveError> {
-        let build = self.store.build;
-        let failed = |failure| ResolveError::Failed {
-            configuration: build
-                .configurations()
-                .display(build.projects(), configuration)
-                .to_string(),
-            failure,
-        };
-        if let Some(failure) = self.graph.edges.iter().flatten().find_map(|edge| edge.outcome.err()) {
-            return Err(failed(self.store.failures.swap_remove(failure)));
-        }
-        let mut files = Vec::new();
-        self.graph
-            .components
-            .iter()
-            .enumerate()
-            .try_for_each(|(node, &component)| match component {
-                Component::Root(configuration) => {
-                    self.declared_files(configuration, &mut files);
-                    Ok(())
+pub fn into_files<'b>(
+    resolution: Resolution<'_>,
+    build: &'b Build,
+    configuration: ConfigurationId,
+) -> Result<Vec<File<'b>>, ResolveError> {
+    let failed = |failure| ResolveError::Failed {
+        configuration: build
+            .configurations()
+            .display(build.projects(), configuration)
+            .to_string(),
+        failure,
+    };
+    let resolution = resolution.into_failure().map_err(failed)?;
+    let mut files = Vec::new();
+    resolution
+        .nodes()
+        .try_for_each(|(node, visit)| match visit {
+            Visit::Configuration { configuration, root } => {
+                declared_files(build, configuration, &mut files);
+                if !root {
+                    project_files(build, configuration, &mut files);
                 }
-                Component::Project(configuration) => {
-                    self.declared_files(configuration, &mut files);
-                    self.project_files(configuration, &mut files);
-                    Ok(())
-                }
-                Component::Module { request, version } => self.module_files(node, request, version, &mut files),
-            })
-            .map_err(failed)?;
-        Ok(files)
-    }
-
-    fn declared_files(&self, configuration: ConfigurationId, files: &mut Vec<File<'b>>) {
-        let build = self.store.build;
-        let configurations = build.configurations();
-        let dir = build.projects().dir(configurations.get(configuration).project());
-        files.extend(
-            configurations
-                .dependencies(configuration)
-                .filter_map(|dependency| match dependency {
-                    Declared::Files(patterns) => Some(patterns),
-                    Declared::Module(_) | Declared::Library { .. } | Declared::Project(_) => None,
-                })
-                .flatten()
-                .map(|pattern| File::Pattern(dir, pattern)),
-        );
-    }
-
-    fn project_files(&self, configuration: ConfigurationId, files: &mut Vec<File<'b>>) {
-        let build = self.store.build;
-        let (configurations, tasks) = (build.configurations(), build.tasks());
-        configurations.artifacts(configuration).for_each(|task| {
-            let dir = build.projects().dir(tasks.project(task));
-            files.extend(tasks.spec(task).outputs().map(|pattern| File::Pattern(dir, pattern)));
-        });
-    }
-
-    fn module_files(
-        &self,
-        node: NodeId,
-        request: Request<'b>,
-        version: Version<'b>,
-        files: &mut Vec<File<'b>>,
-    ) -> Result<(), Failure> {
-        let version = self.store.version(version);
-        let module = self.store.view(request);
-        let Some(metadata) = self.graph.loaded[node].map(|index| &self.store.metadata[index]) else {
-            return Ok(());
-        };
-        let root = self.store.repositories.root(metadata.repository)?;
-        let requested = &self.graph.artifacts[node];
-        let artifacts = requested
-            .iter()
-            .map(|&artifact| {
-                let view = self.store.view(artifact);
-                (view.classifier, view.extension)
-            })
-            .chain(requested.is_empty().then_some((None, None)));
-        artifacts.into_iter().try_for_each(|(classifier, extension)| {
-            let optional = classifier.is_none() && extension.is_none() && metadata.packaging == POM_EXTENSION;
-            let candidates = repository::artifacts(
-                root,
-                module.group,
-                module.name,
-                version,
-                classifier,
-                extension.unwrap_or(JAR_EXTENSION),
-            );
-            match candidates.iter().position(|candidate| candidate.is_file()) {
-                Some(found) => {
-                    files.extend(candidates.into_iter().nth(found).map(File::Path));
-                    Ok(())
-                }
-                None if optional => Ok(()),
-                None => Err(Failure::Artifact {
-                    file: candidates
-                        .first()
-                        .and_then(|candidate| candidate.file_name())
-                        .map_or_default(|name| name.to_string_lossy().into_owned()),
-                    notation: format!(
-                        "{}{MODULE_SEPARATOR}{}{MODULE_SEPARATOR}{version}",
-                        module.group, module.name
-                    ),
-                    locations: candidates,
-                }),
+                Ok(())
             }
+            Visit::Module {
+                module,
+                version,
+                metadata,
+            } => {
+                let mut artifacts = resolution.artifacts(node).map(Some).peekable();
+                if artifacts.peek().is_none() {
+                    return module_file(&resolution, metadata, (module, version), None, &mut files);
+                }
+                artifacts.try_for_each(|artifact| {
+                    module_file(&resolution, metadata, (module, version), artifact, &mut files)
+                })
+            }
+            Visit::Unresolved => Ok(()),
         })
+        .map_err(failed)?;
+    Ok(files)
+}
+
+fn module_file(
+    resolution: &Resolution<'_>,
+    metadata: &Metadata<'_>,
+    (module, version): (Coordinates<'_>, &str),
+    artifact: Option<Artifact<'_>>,
+    files: &mut Vec<File<'_>>,
+) -> Result<(), Failure> {
+    let root = resolution.root(metadata.repository)?;
+    let classifier = artifact.and_then(|artifact| artifact.classifier);
+    let extension = artifact.and_then(|artifact| artifact.extension);
+    let optional = artifact.is_none() && metadata.packaging == POM_EXTENSION;
+    let mut candidates = repository::artifacts(
+        root,
+        module.group,
+        module.name,
+        version,
+        classifier,
+        extension.unwrap_or(JAR_EXTENSION),
+    );
+    match candidates.iter().position(|candidate| candidate.is_file()) {
+        Some(found) => {
+            files.push(File::Path(candidates.swap_remove(found)));
+            Ok(())
+        }
+        None if optional => Ok(()),
+        None => Err(Failure::Artifact {
+            file: candidates
+                .first()
+                .and_then(|candidate| candidate.file_name())
+                .map_or_default(|name| name.to_string_lossy().into_owned()),
+            notation: format!("{module}{MODULE_SEPARATOR}{version}"),
+            locations: candidates,
+        }),
     }
+}
+
+fn declared_files<'b>(build: &'b Build, configuration: ConfigurationId, files: &mut Vec<File<'b>>) {
+    let configurations = build.configurations();
+    let dir = build.projects().dir(configurations.get(configuration).project());
+    files.extend(
+        configurations
+            .dependencies(configuration)
+            .filter_map(|dependency| match dependency {
+                Declared::Files(patterns) => Some(patterns),
+                Declared::Module(_) | Declared::Library { .. } | Declared::Project(_) => None,
+            })
+            .flatten()
+            .map(|pattern| File::Pattern(dir, pattern)),
+    );
+}
+
+fn project_files<'b>(build: &'b Build, configuration: ConfigurationId, files: &mut Vec<File<'b>>) {
+    let (configurations, tasks) = (build.configurations(), build.tasks());
+    configurations.artifacts(configuration).for_each(|task| {
+        let dir = build.projects().dir(tasks.project(task));
+        files.extend(tasks.spec(task).outputs().map(|pattern| File::Pattern(dir, pattern)));
+    });
 }

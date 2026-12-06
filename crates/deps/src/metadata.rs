@@ -1,34 +1,42 @@
 use std::{fs, path::PathBuf};
 
+use bumpalo::{Bump, collections::Vec as ArenaVec};
+
 use super::{
     config::{
         JAR_EXTENSION, JAR_TYPES, KNOWN_SCOPES, MAVEN_SELECTORS, MODULE_SEPARATOR, PARENT_DEPTH, POM_EXTENSION,
-        RUNTIME_SCOPES, TYPE_CLASSIFIERS,
+        RUNTIME_SCOPES, TYPE_CLASSIFIERS, WILDCARD,
     },
+    descriptor::{Artifact, Coordinates, Dependency, Exclude, Metadata, Target},
     error::Failure,
-    graph::{Dependency, Metadata},
     pom::{Chain, Pom, PomDependency, first_wins, with_defaults},
     repository::{self, Repositories},
 };
 
-pub fn located(repositories: &Repositories<'_>, group: &str, name: &str, version: &str) -> Result<Metadata, Failure> {
+pub fn located<'a>(
+    repositories: &Repositories<'_>,
+    arena: &'a Bump,
+    module: Coordinates<'_>,
+    version: &str,
+) -> Result<&'a Metadata<'a>, Failure> {
+    let Coordinates { group, name } = module;
     let mut locations = Vec::new();
     for (index, root) in repositories.roots() {
         let root = root?;
         if let Some(path) = repository::pom(root, group, name, version) {
             if path.is_file() {
-                return pom(repositories, index, path, 0);
+                return pom(repositories, arena, index, path, 0);
             }
             locations.push(path);
             continue;
         }
         let candidates = repository::artifacts(root, group, name, version, None, JAR_EXTENSION);
         if candidates.iter().any(|candidate| candidate.is_file()) {
-            return Ok(Metadata {
+            return Ok(arena.alloc(Metadata {
                 repository: index,
-                packaging: JAR_EXTENSION.to_owned(),
-                dependencies: Vec::new(),
-            });
+                packaging: JAR_EXTENSION,
+                dependencies: &[],
+            }));
         }
         locations.extend(candidates);
     }
@@ -38,7 +46,13 @@ pub fn located(repositories: &Repositories<'_>, group: &str, name: &str, version
     })
 }
 
-fn pom(repositories: &Repositories<'_>, repository: usize, path: PathBuf, depth: usize) -> Result<Metadata, Failure> {
+fn pom<'a>(
+    repositories: &Repositories<'_>,
+    arena: &'a Bump,
+    repository: usize,
+    path: PathBuf,
+    depth: usize,
+) -> Result<&'a Metadata<'a>, Failure> {
     if depth >= PARENT_DEPTH {
         return Err(Failure::Cycle { path });
     }
@@ -48,24 +62,30 @@ fn pom(repositories: &Repositories<'_>, repository: usize, path: PathBuf, depth:
     if let Some((relocated_group, relocated_artifact, relocated_version)) = chain.relocation() {
         if relocated_group == group && relocated_artifact == artifact {
             let path = find_pom(repositories, &relocated_group, &relocated_artifact, &relocated_version)?;
-            let relocated = pom(repositories, repository, path, depth + 1)?;
-            return Ok(Metadata {
-                packaging: POM_EXTENSION.to_owned(),
-                ..relocated
-            });
+            let relocated = pom(repositories, arena, repository, path, depth + 1)?;
+            return Ok(arena.alloc(Metadata {
+                repository: relocated.repository,
+                packaging: POM_EXTENSION,
+                dependencies: relocated.dependencies,
+            }));
         }
-        return Ok(Metadata {
+        return Ok(arena.alloc(Metadata {
             repository,
-            packaging: POM_EXTENSION.to_owned(),
-            dependencies: vec![Dependency {
-                group: relocated_group,
-                artifact: relocated_artifact,
-                selector: relocated_version,
-                classifier: None,
-                extension: None,
-                exclusions: Vec::new(),
-            }],
-        });
+            packaging: POM_EXTENSION,
+            dependencies: arena.alloc_slice_fill_iter([Dependency {
+                target: Target::Module {
+                    module: Coordinates {
+                        group: arena.alloc_str(&relocated_group),
+                        name: arena.alloc_str(&relocated_artifact),
+                    },
+                    version: arena.alloc_str(&relocated_version),
+                },
+                configuration: None,
+                artifact: None,
+                transitive: true,
+                excludes: &[],
+            }]),
+        }));
     }
     let mut managed = chain.managed(0, &mut |chain, level| imports(repositories, chain, level, 0))?;
     let dependencies = chain
@@ -82,13 +102,12 @@ fn pom(repositories: &Repositories<'_>, repository: usize, path: PathBuf, depth:
                 && RUNTIME_SCOPES.contains(&scope)
                 && !(declared.group == group && declared.artifact == artifact)
         })
-        .map(dependency)
-        .collect();
-    Ok(Metadata {
+        .map(|declared| dependency(arena, declared));
+    Ok(arena.alloc(Metadata {
         repository,
-        packaging: chain.packaging(),
-        dependencies,
-    })
+        packaging: arena.alloc_str(&chain.packaging()),
+        dependencies: ArenaVec::from_iter_in(dependencies, arena).into_bump_slice(),
+    }))
 }
 
 fn read_chain(repositories: &Repositories<'_>, path: PathBuf) -> Result<Vec<Pom>, Failure> {
@@ -147,7 +166,7 @@ fn parse(path: PathBuf) -> Result<Pom, Failure> {
     parsed.map_err(|message| Failure::Pom { path, message })
 }
 
-fn dependency(declared: PomDependency) -> Dependency {
+fn dependency(arena: &Bump, declared: PomDependency) -> Dependency<'_> {
     let PomDependency {
         group,
         artifact,
@@ -158,27 +177,39 @@ fn dependency(declared: PomDependency) -> Dependency {
         ..
     } = declared;
     let artifact_named = classifier.is_some() || kind != JAR_EXTENSION;
-    let classifier = classifier.or_else(|| {
+    let classifier = classifier.as_deref().or_else(|| {
         TYPE_CLASSIFIERS
             .iter()
             .find(|(known, _)| *known == kind)
-            .map(|(_, classifier)| (*classifier).to_owned())
+            .map(|(_, classifier)| *classifier)
     });
     let extension = if JAR_TYPES.contains(&kind.as_str()) {
-        JAR_EXTENSION.to_owned()
+        JAR_EXTENSION
     } else {
-        kind
+        &kind
     };
     let selector = MAVEN_SELECTORS
         .iter()
         .find(|(maven, _)| *maven == version)
-        .map_or(version, |(_, selector)| (*selector).to_owned());
+        .map_or(version.as_str(), |(_, selector)| selector);
+    let wildcard = |value: &str| (value != WILDCARD).then(|| &*arena.alloc_str(value));
     Dependency {
-        group,
-        artifact,
-        selector,
-        classifier: classifier.filter(|_| artifact_named),
-        extension: artifact_named.then_some(extension),
-        exclusions,
+        target: Target::Module {
+            module: Coordinates {
+                group: arena.alloc_str(&group),
+                name: arena.alloc_str(&artifact),
+            },
+            version: arena.alloc_str(selector),
+        },
+        configuration: None,
+        artifact: artifact_named.then(|| Artifact {
+            classifier: classifier.map(|classifier| &*arena.alloc_str(classifier)),
+            extension: Some(arena.alloc_str(extension)),
+        }),
+        transitive: true,
+        excludes: arena.alloc_slice_fill_iter(exclusions.iter().map(|(group, module)| Exclude {
+            group: wildcard(group),
+            module: wildcard(module),
+        })),
     }
 }

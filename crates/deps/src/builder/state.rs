@@ -1,0 +1,200 @@
+use std::collections::VecDeque;
+
+use bumpalo::Bump;
+use raddle_model::{Build, ConfigurationId};
+use typed_index_collections::TiVec;
+
+use super::{
+    descriptor::{Dependency, Target, declared},
+    entities::{
+        ComponentId, ComponentKey, ComponentState, EdgeId, EdgeState, ModuleId, ModuleKey, ModuleState, NodeId,
+        NodeState, Resolved, SelectorId, SelectorState, Selectors, Variant, Visited,
+    },
+    error::Failure,
+    exclude::Exclusions,
+    repository::Repositories,
+};
+
+pub struct ResolveState<'a> {
+    pub(super) build: &'a Build,
+    pub(super) arena: &'a Bump,
+    pub(super) repositories: Repositories<'a>,
+    pub(super) exclusions: Exclusions<'a>,
+    pub(super) modules: TiVec<ModuleId, ModuleState<'a>>,
+    pub(super) components: TiVec<ComponentId, ComponentState<'a>>,
+    pub(super) nodes: TiVec<NodeId, NodeState<'a>>,
+    pub(super) edges: TiVec<EdgeId, EdgeState<'a>>,
+    pub(super) selectors: TiVec<SelectorId, SelectorState<'a>>,
+    pub(super) failures: Vec<Failure>,
+    pub(super) queue: VecDeque<NodeId>,
+    pub(super) order: Vec<NodeId>,
+}
+
+impl<'a> ResolveState<'a> {
+    pub fn new(build: &'a Build, arena: &'a Bump, root: ConfigurationId) -> Self {
+        let configurations = build.configurations();
+        let project = configurations.get(root).project();
+        let mut state = Self {
+            build,
+            arena,
+            repositories: Repositories::new(build, configurations.repositories(project)),
+            exclusions: Exclusions::new(arena),
+            modules: TiVec::new(),
+            components: TiVec::new(),
+            nodes: TiVec::new(),
+            edges: TiVec::new(),
+            selectors: TiVec::new(),
+            failures: Vec::new(),
+            queue: VecDeque::new(),
+            order: Vec::new(),
+        };
+        let module = state.module(ModuleKey::Project(project));
+        state.modules[module].root = true;
+        let component = state.version(module, ComponentKey::Project(project));
+        state.select(module, component);
+        state.node(component, Variant::Configuration(root));
+        state
+    }
+
+    pub fn module(&mut self, key: ModuleKey<'a>) -> ModuleId {
+        self.modules.iter().position(|module| module.key == key).map_or_else(
+            || {
+                self.modules.push_and_get_key(ModuleState {
+                    key,
+                    root: false,
+                    unattached: VecDeque::new(),
+                    versions: Vec::new(),
+                    selectors: Selectors::default(),
+                    selected: None,
+                    changes: 0,
+                })
+            },
+            ModuleId::from,
+        )
+    }
+
+    pub fn version(&mut self, module: ModuleId, key: ComponentKey<'a>) -> ComponentId {
+        let known = self.modules[module]
+            .versions
+            .iter()
+            .copied()
+            .find(|&component| self.components[component].key == key);
+        known.unwrap_or_else(|| {
+            let component = self.components.push_and_get_key(ComponentState {
+                module,
+                key,
+                nodes: Vec::new(),
+                resolved: Resolved::Pending,
+                evicted: false,
+                rejected: false,
+                conflict: false,
+            });
+            self.modules[module].versions.push(component);
+            component
+        })
+    }
+
+    pub fn node(&mut self, component: ComponentId, variant: Variant) -> NodeId {
+        let known = self.components[component]
+            .nodes
+            .iter()
+            .copied()
+            .find(|&node| self.nodes[node].variant == variant);
+        known.unwrap_or_else(|| {
+            let transitive = match variant {
+                Variant::Configuration(configuration) => self.build.configurations().get(configuration).is_transitive(),
+                Variant::Runtime => true,
+            };
+            let node = self.nodes.push_and_get_key(NodeState {
+                component,
+                variant,
+                transitive,
+                queued: false,
+                edges: None,
+                incoming: Vec::new(),
+                outgoing: Vec::new(),
+                transitive_edges: 0,
+                incoming_hash: 0,
+                previous_incoming: (0, 0),
+                filter: None,
+                filtered: None,
+                visited: Visited::No,
+                previous_filter: None,
+            });
+            self.components[component].nodes.push(node);
+            node
+        })
+    }
+
+    pub fn selector(&mut self, target: Target<'a>) -> SelectorId {
+        let known = self.selectors.iter().position(|selector| selector.target == target);
+        known.map_or_else(
+            || {
+                let module = self.module(target.module());
+                self.selectors.push_and_get_key(SelectorState {
+                    target,
+                    module,
+                    requires_selection: true,
+                    reusable: false,
+                    marked_reusable: false,
+                    edges: 0,
+                    result: None,
+                })
+            },
+            SelectorId::from,
+        )
+    }
+
+    pub fn fail(&mut self, failure: Failure) -> usize {
+        self.failures
+            .iter()
+            .position(|known| *known == failure)
+            .unwrap_or_else(|| {
+                self.failures.push(failure);
+                self.failures.len() - 1
+            })
+    }
+
+    pub fn on_more_selected(&mut self, node: NodeId) {
+        if !self.nodes[node].queued {
+            self.nodes[node].queued = true;
+            self.queue.push_back(node);
+        }
+    }
+
+    pub fn on_fewer_selected(&mut self, node: NodeId) {
+        if !self.nodes[node].queued {
+            self.nodes[node].queued = true;
+            self.queue.push_front(node);
+        }
+    }
+
+    pub fn pop(&mut self) -> Option<NodeId> {
+        let node = self.queue.pop_front()?;
+        self.nodes[node].queued = false;
+        Some(node)
+    }
+
+    pub fn dependencies(&self, node: NodeId) -> &'a [Dependency<'a>] {
+        match self.nodes[node].variant {
+            Variant::Configuration(configuration) => declared(self.arena, self.build, configuration),
+            Variant::Runtime => match self.components[self.nodes[node].component].resolved {
+                Resolved::Module(metadata) => metadata.dependencies,
+                Resolved::Pending | Resolved::Project | Resolved::Failed(_) => &[],
+            },
+        }
+    }
+
+    pub fn select(&mut self, module: ModuleId, selected: ComponentId) {
+        self.modules[module].selected = Some(selected);
+        self.evict_other_components(module, selected);
+    }
+
+    pub fn evict_other_components(&mut self, module: ModuleId, selected: ComponentId) {
+        let components = &mut self.components;
+        self.modules[module]
+            .versions
+            .iter()
+            .for_each(|&version| components[version].evicted = version != selected);
+    }
+}

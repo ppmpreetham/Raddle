@@ -1,30 +1,32 @@
+mod builder;
 mod config;
-mod conflict;
+mod descriptor;
 mod error;
+mod exclude;
 mod files;
-mod graph;
 mod local;
 mod metadata;
 mod pom;
 mod repository;
-mod resolve;
 mod version;
-mod walk;
 
 use std::fmt;
 
 use config::MODULE_SEPARATOR;
 use raddle_model::{Build, ConfigurationId, Declared};
 
+use builder::DependencyGraphBuilder;
+pub use builder::{EdgeId, NodeId, ROOT, Resolution};
+pub use bumpalo::Bump as Arena;
 pub use error::{Failure, ResolveError};
 pub use files::File;
-pub use graph::{Edge, NodeId, ROOT, Resolution};
-use resolve::Resolver;
 pub use version::{Selector, compare};
 
 #[must_use]
-pub fn resolve(build: &Build, configuration: ConfigurationId) -> Resolution<'_> {
-    Resolver::new(build, configuration).resolve(configuration)
+pub fn resolve<'a>(build: &'a Build, arena: &'a Arena, configuration: ConfigurationId) -> Resolution<'a> {
+    DependencyGraphBuilder::new(build, arena, configuration)
+        .traverse()
+        .assemble()
 }
 
 pub fn files(build: &Build, configuration: ConfigurationId) -> Result<Vec<File<'_>>, ResolveError> {
@@ -36,7 +38,8 @@ pub fn files(build: &Build, configuration: ConfigurationId) -> Result<Vec<File<'
                 .to_string(),
         });
     }
-    resolve(build, configuration).into_files(configuration)
+    let arena = Arena::new();
+    files::into_files(resolve(build, &arena, configuration), build, configuration)
 }
 
 pub fn declared(build: &Build, configuration: ConfigurationId) -> impl Iterator<Item = impl fmt::Display> {

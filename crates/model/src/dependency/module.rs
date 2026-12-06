@@ -50,9 +50,13 @@ impl Exclude {
     }
 
     #[must_use]
-    pub fn excludes(&self, group: &str, name: &str) -> bool {
-        self.group.as_ref().is_none_or(|excluded| excluded == group)
-            && self.module.as_ref().is_none_or(|excluded| excluded == name)
+    pub fn group(&self) -> Option<&str> {
+        self.group.as_deref()
+    }
+
+    #[must_use]
+    pub fn module(&self) -> Option<&str> {
+        self.module.as_deref()
     }
 }
 

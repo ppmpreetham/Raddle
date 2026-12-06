@@ -176,6 +176,11 @@ impl<'a> Selector<'a> {
     }
 
     #[must_use]
+    pub const fn can_short_circuit(self) -> bool {
+        matches!(self, Self::Exact(_) | Self::Range { .. })
+    }
+
+    #[must_use]
     pub fn accepts(self, candidate: &str) -> bool {
         match self {
             Self::Exact(version) => version.is_empty() || version == candidate,

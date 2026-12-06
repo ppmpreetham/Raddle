@@ -1,6 +1,6 @@
 use std::fmt::{self, Write};
 
-use raddle_deps::{Edge, ROOT};
+use raddle_deps::{Arena, EdgeId, ROOT};
 use raddle_model::{Build, ConfigurationId, ProjectId};
 use raddle_plan::NameMatcher;
 use raddle_text::{capitalized, forest, heading};
@@ -74,7 +74,8 @@ fn section(out: &mut impl Write, build: &Build, id: ConfigurationId, legend: &mu
         return out.write_str(&tree);
     }
     out.write_char('\n')?;
-    let resolution = raddle_deps::resolve(build, id);
+    let arena = Arena::new();
+    let resolution = raddle_deps::resolve(build, &arena, id);
     let root = resolution.edges(ROOT);
     if root.is_empty() {
         return writeln!(out, "No dependencies");
@@ -82,16 +83,17 @@ fn section(out: &mut impl Write, build: &Build, id: ConfigurationId, legend: &mu
     let (tree, repeated) = forest(
         root.iter().copied(),
         [ROOT],
-        |edge: Edge<'_>| edge.target(),
+        |edge: EdgeId| resolution.target(edge),
         |edge| {
-            edge.target()
+            resolution
+                .target(edge)
                 .map_or(&[][..], |node| resolution.edges(node))
                 .iter()
                 .copied()
         },
         |out, edge, repeated| {
             write!(out, "{}", resolution.label(edge))?;
-            match edge.target() {
+            match resolution.target(edge) {
                 None => out.write_str(" FAILED"),
                 Some(node) if repeated && !resolution.edges(node).is_empty() => out.write_str(" (*)"),
                 Some(_) => Ok(()),
