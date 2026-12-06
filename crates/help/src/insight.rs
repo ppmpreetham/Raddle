@@ -31,6 +31,12 @@ pub fn report(
             "Dependency insight report cannot be generated because the dependency to show was not specified.\nIt can be specified from the command line, e.g: '{task} --dependency someDep'"
         );
     };
+    if dependency.trim().is_empty() {
+        return writeln!(
+            out,
+            "Please check the input for the DependencyInsight.dependency element."
+        );
+    }
     let configurations = build.configurations();
     let candidates = configurations.of(project).map(|id| (configurations.get(id).name(), id));
     let id = match NameMatcher::new(name).map(|matcher| matcher.find(candidates)) {
@@ -151,7 +157,7 @@ fn requested(
     let roots = requested.children.iter().map(|&component| (component, None));
     let (tree, repeated) = forest(
         limit(roots.collect()).collect::<Vec<_>>(),
-        [requested.actual],
+        requested.actual,
         |(component, _): (ComponentId, Option<EdgeId>)| Some(component),
         |(component, _)| limit(insight.dependents(component)).collect::<Vec<_>>(),
         |out, (component, edge), repeated| {

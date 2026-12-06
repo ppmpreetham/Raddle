@@ -59,10 +59,12 @@ const INSIGHT: &str = indoc! {r#"
     force = ["g:a:1"]
     [configurations.capability.resolution-strategy]
     capabilities = [{ capability = "g:log", select-highest-version = true }]
+    [configurations.clash]
     [dependencies]
     runtime = ["g:a:2", "g:c:1", "g:missing:1"]
     forced = ["g:a:2", "g:b:1"]
     capability = ["g:x:1", "g:y:2"]
+    clash = ["g:x:1", "g:y:2"]
     [constraints]
     runtime = ["g:b:1"]
 "#};
@@ -96,6 +98,8 @@ fn dependency_insight_reports_like_gradle() {
         ("forced", insight(&build, Some("forced"), Some("g:a"), false)),
         ("capability", insight(&build, Some("capability"), Some("g:"), false)),
         ("nothing", insight(&build, Some("runtime"), Some("zzz"), false)),
+        ("blank", insight(&build, Some("runtime"), Some("  "), false)),
+        ("rejected", insight(&build, Some("clash"), Some("g:x"), false)),
         ("no configuration", insight(&build, None, Some("g:a"), false)),
         ("no dependency", insight(&build, Some("runtime"), None, false)),
     ]
@@ -108,6 +112,16 @@ fn dependency_insight_reports_like_gradle() {
         INSIGHT,
         out.replace(&*root.to_string_lossy(), "<dir>")
             .replace(&*dir.path().to_string_lossy(), "<dir>")
-            .replace(std::path::MAIN_SEPARATOR, "/")
+            .lines()
+            .map(|line| if line.contains("<dir>") {
+                line.replace(std::path::MAIN_SEPARATOR, "/")
+            } else {
+                line.to_owned()
+            })
+            .collect::<Vec<_>>()
+            .join(
+                "
+"
+            )
     );
 }

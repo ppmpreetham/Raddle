@@ -4,6 +4,7 @@ use raddle_model::Build;
 
 use super::{
     builder::{ComponentId, ComponentKey, EdgeId, Resolution},
+    config::{TREE_CHILD, TREE_COLLAPSE_WIDTH, TREE_INDENT},
     descriptor::{Attribute, Target},
     version::{Selector, compare},
 };
@@ -36,7 +37,7 @@ pub struct Header {
 pub struct Requested {
     selector: String,
     pub name: String,
-    pub actual: ComponentId,
+    pub actual: Option<ComponentId>,
     pub failed: bool,
     pub children: Vec<ComponentId>,
 }
@@ -67,6 +68,9 @@ impl<'r, 'a> Insight<'r, 'a> {
     pub fn entries(&self, build: &Build, notation: &str, single_path: bool) -> Vec<Entry> {
         let (insight, resolution) = (self, self.resolution);
         let notation = notation.trim();
+        if notation.is_empty() {
+            return Vec::new();
+        }
         let mut edges = resolution
             .dependency_results()
             .into_iter()
@@ -111,10 +115,7 @@ impl<'r, 'a> Insight<'r, 'a> {
         Requested {
             selector: self.resolution.selector_display(edge).to_string(),
             name: self.resolution.label(edge).to_string(),
-            actual: self
-                .resolution
-                .selected(edge)
-                .unwrap_or_else(|| self.resolution.origin(edge)),
+            actual: self.resolution.selected(edge),
             failed: self.resolution.selected(edge).is_none(),
             children: Vec::new(),
         }
@@ -257,9 +258,39 @@ impl<'r, 'a> Insight<'r, 'a> {
 }
 
 fn failure_section(failure: &(dyn std::error::Error + 'static)) -> Section {
+    let mut chain = vec![failure.to_string()];
+    let mut cause = failure.source();
+    while let Some(next) = cause {
+        chain.push(next.to_string());
+        cause = next.source();
+    }
+    let mut text = String::new();
+    let mut prefix = String::new();
+    for (index, value) in chain.iter().enumerate() {
+        let Some(parent) = index.checked_sub(1).map(|parent| chain[parent].as_str()) else {
+            text.push_str(value);
+            continue;
+        };
+        let leaf = index + 1 == chain.len();
+        let collapse =
+            !parent.is_empty() && !parent.ends_with('.') && leaf && parent.len() + value.len() < TREE_COLLAPSE_WIDTH;
+        if collapse {
+            text.push_str(if parent.ends_with(':') { " " } else { ": " });
+            text.push_str(&value.replace('\n', &format!("\n{prefix}")));
+            continue;
+        }
+        if !parent.ends_with(':') && !parent.ends_with('.') && !parent.is_empty() {
+            text.push(':');
+        }
+        let line = format!("{prefix}{TREE_CHILD}");
+        prefix.push_str(TREE_INDENT);
+        text.push('\n');
+        text.push_str(&line);
+        text.push_str(&value.replace('\n', &format!("\n{prefix}")));
+    }
     Section {
-        description: failure.to_string(),
-        children: failure.source().map(failure_section).into_iter().collect(),
+        description: text,
+        children: Vec::new(),
     }
 }
 
@@ -295,8 +326,7 @@ fn compare_edges(resolution: &Resolution<'_>, build: &Build, left: EdgeId, right
                 version: right_version,
             },
         ) => {
-            let exact =
-                |edge: EdgeId| resolution.label(edge).to_string() == resolution.selector_display(edge).to_string();
+            let exact = |edge: EdgeId| strict_match(resolution, edge);
             left_module
                 .group
                 .cmp(right_module.group)
@@ -305,6 +335,25 @@ fn compare_edges(resolution: &Resolution<'_>, build: &Build, left: EdgeId, right
                 .then_with(|| compare_versions(left_version.required(), right_version.required()))
                 .then_with(|| compare_from(resolution, build, left, right))
         }
+    }
+}
+
+fn strict_match(resolution: &Resolution<'_>, edge: EdgeId) -> bool {
+    match (
+        resolution.requested(edge),
+        resolution
+            .selected(edge)
+            .map(|component| resolution.component_key(component)),
+    ) {
+        (
+            Target::Module { module, version },
+            Some(ComponentKey::Module {
+                module: chosen,
+                version: actual,
+            }),
+        ) => module == chosen && version.required() == actual,
+        (Target::Project(project), Some(ComponentKey::Project(actual))) => project == actual,
+        _ => false,
     }
 }
 
