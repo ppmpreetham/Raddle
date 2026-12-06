@@ -1,5 +1,5 @@
 use super::{
-    entities::{EdgeId, ModuleId, ModuleKey},
+    entities::{Cause, ComponentId, EdgeId, ModuleId, ModuleKey},
     state::ResolveState,
 };
 
@@ -118,11 +118,31 @@ impl ResolveState<'_> {
         let selected = self.modules[winner]
             .selected
             .expect("a module in conflict has a selection");
+        self.set_replacement_reasons(&participants, selected);
         self.resolve_module_conflict(winner, selected);
         participants
             .into_iter()
             .filter(|&participant| participant != winner)
             .for_each(|participant| self.resolve_module_conflict(participant, selected));
+    }
+
+    fn set_replacement_reasons(&mut self, participants: &[ModuleId], selected: ComponentId) {
+        let project = self.build.configurations().get(self.root).project();
+        participants.iter().for_each(|&participant| {
+            let ModuleKey::Module(coordinates) = self.modules[participant].key else {
+                return;
+            };
+            if let Some(target) = self
+                .build
+                .strategies()
+                .replacement(project, coordinates.group, coordinates.name)
+            {
+                self.components[selected].causes.push(Cause::Replaced {
+                    from: participant,
+                    to: target.into(),
+                });
+            }
+        });
     }
 
     fn mark_in_module_conflict(&mut self, module: ModuleId) {
@@ -135,7 +155,7 @@ impl ResolveState<'_> {
         self.unreplace(module);
     }
 
-    fn resolve_module_conflict(&mut self, module: ModuleId, selected: super::entities::ComponentId) {
+    fn resolve_module_conflict(&mut self, module: ModuleId, selected: ComponentId) {
         self.modules[module].in_conflict = false;
         if self.components[selected].module == module {
             (0..self.components[selected].nodes.len()).for_each(|index| {

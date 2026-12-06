@@ -1,10 +1,10 @@
 use std::cmp::Ordering;
 
-use raddle_model::CapabilityRule;
+use raddle_model::{Build, CapabilityRule};
 
 use super::{
     descriptor::{Capability, Coordinates},
-    entities::{ComponentKey, NodeId},
+    entities::{Cause, ComponentKey, NodeId},
     error::Failure,
     state::ResolveState,
     version::compare,
@@ -30,8 +30,10 @@ impl<'a> ResolveState<'a> {
             })
             .collect::<Vec<Candidate<'a>>>();
         match self.find_selected_candidate(id, &candidates)? {
-            Some(winner) => {
+            Some((winner, cause)) => {
                 self.resolve_capability_conflict(winner, winner);
+                let component = self.nodes[winner].component;
+                self.components[component].causes.push(cause);
                 candidates
                     .iter()
                     .filter(|&&(node, _)| node != winner)
@@ -52,18 +54,28 @@ impl<'a> ResolveState<'a> {
         &self,
         id: CapabilityId<'_>,
         initial: &[Candidate<'a>],
-    ) -> Result<Option<NodeId>, Failure> {
-        let rules = self.build.strategies().strategy(self.root).capability_rules();
+    ) -> Result<Option<(NodeId, Cause<'a>)>, Failure> {
+        let build: &'a Build = self.build;
+        let rules = build.strategies().strategy(self.root).capability_rules();
         let mut candidates = initial.to_vec();
         for rule in rules.iter().filter(|rule| rule.applies_to(id.0, id.1, id.2)) {
+            let because = |capability: Capability<'a>, otherwise: Cause<'a>| {
+                rule.because()
+                    .map_or(otherwise, |reason| Cause::CapabilityBecause(capability, reason))
+            };
             if rule.selects_highest_version() {
                 let highest = highest_versions(&candidates);
-                if let [(winner, _)] = *highest {
-                    return Ok(Some(winner));
+                if let [(winner, capability)] = *highest {
+                    return Ok(Some((winner, because(capability, Cause::LatestCapability(capability)))));
                 }
                 candidates = highest;
             } else if let Some(winner) = self.selected_by(rule, id, &candidates)? {
-                return Ok(Some(winner));
+                let capability = candidates
+                    .iter()
+                    .find(|&&(node, _)| node == winner)
+                    .map(|&(_, capability)| capability)
+                    .expect("the selected node is a candidate");
+                return Ok(Some((winner, because(capability, Cause::ExplicitCapability(winner)))));
             }
         }
         Ok(None)

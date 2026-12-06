@@ -143,7 +143,6 @@ pub fn load<'a>(
             name: arena.alloc_str(module),
         };
         if !lock.ignored.matches(module) && !update.matches(module) {
-            lock.locked.retain(|&(known, _)| known != module);
             lock.locked.push((module, arena.alloc_str(version)));
         }
     }
@@ -177,9 +176,15 @@ pub fn load<'a>(
     Ok(Some(lock))
 }
 
-pub fn check(build: &Build, configuration: ConfigurationId, resolution: &mut Resolution<'_>, lock: Lock<'_>) {
+pub fn check(build: &Build, configuration: ConfigurationId, resolution: &mut Resolution<'_>, lock: &Lock<'_>) {
     let mut resolved: Vec<(Coordinates<'_>, &str)> = Vec::new();
-    let mut remaining = lock.locked;
+    let mut remaining = Vec::new();
+    lock.locked.iter().rev().for_each(|&(module, version)| {
+        if !remaining.iter().any(|&(known, _)| known == module) {
+            remaining.push((module, version));
+        }
+    });
+    remaining.reverse();
     let mut extra = Vec::new();
     let mut forced = Vec::new();
     for (node, visit) in resolution.nodes() {

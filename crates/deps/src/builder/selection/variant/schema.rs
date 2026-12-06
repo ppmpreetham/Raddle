@@ -1,10 +1,11 @@
 use super::{
     config::{
-        BUNDLING_ATTRIBUTE, CLASS_ELEMENTS, EMBEDDED_BUNDLING, EXTERNAL_BUNDLING, JAR_ELEMENTS, JAVA_API,
-        JAVA_API_JARS, JAVA_RUNTIME, JAVA_RUNTIME_JARS, JVM_ENVIRONMENT_ATTRIBUTE, JVM_PRECEDENCE,
-        JVM_VERSION_ATTRIBUTE, LIBRARY_ELEMENTS_ATTRIBUTE, SHADOWED_BUNDLING, STANDARD_JVM, USAGE_ATTRIBUTE,
+        BUNDLING_ATTRIBUTE, CATEGORY_ATTRIBUTE, CLASS_ELEMENTS, EMBEDDED_BUNDLING, EXTERNAL_BUNDLING, JAR_ELEMENTS,
+        JAVA_API, JAVA_API_JARS, JAVA_RUNTIME, JAVA_RUNTIME_JARS, JVM_ENVIRONMENT_ATTRIBUTE, JVM_PRECEDENCE,
+        JVM_VERSION_ATTRIBUTE, LIBRARY_CATEGORY, LIBRARY_ELEMENTS_ATTRIBUTE, REGULAR_PLATFORM, SHADOWED_BUNDLING,
+        STANDARD_JVM, USAGE_ATTRIBUTE,
     },
-    descriptor::AttributeValue,
+    descriptor::{Attribute, AttributeValue},
 };
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -61,7 +62,9 @@ impl Schema {
                 _ => false,
             },
             LIBRARY_ELEMENTS_ATTRIBUTE => CLASS_ELEMENTS.contains(&consumer) && producer == JAR_ELEMENTS,
-            JVM_VERSION_ATTRIBUTE => number(requested) >= number(candidate),
+            JVM_VERSION_ATTRIBUTE => number(requested)
+                .zip(number(candidate))
+                .is_some_and(|(requested, candidate)| requested >= candidate),
             JVM_ENVIRONMENT_ATTRIBUTE => true,
             BUNDLING_ATTRIBUTE => match consumer {
                 EXTERNAL_BUNDLING => [EMBEDDED_BUNDLING, SHADOWED_BUNDLING].contains(&producer),
@@ -78,7 +81,13 @@ impl Schema {
         requested: Option<Value<'a>>,
         candidates: &[Value<'a>],
     ) -> Option<Vec<Value<'a>>> {
-        let ruled = self.jvm.then(|| self.rule(attribute, requested, candidates)).flatten();
+        let ruled = match attribute {
+            CATEGORY_ATTRIBUTE => requested
+                .is_none()
+                .then(|| named(candidates, LIBRARY_CATEGORY).or_else(|| named(candidates, REGULAR_PLATFORM)))
+                .flatten(),
+            _ => self.jvm.then(|| self.rule(attribute, requested, candidates)).flatten(),
+        };
         if let Some(matched) = ruled {
             return Some(vec![matched]);
         }
@@ -121,5 +130,39 @@ impl Schema {
             .collect::<Vec<_>>();
         let unsorted = (0..attributes.len()).filter(|index| !sorted.contains(index)).collect();
         (sorted, unsorted)
+    }
+
+    pub fn jvm_too_new<'v>(
+        self,
+        candidates: impl Iterator<Item = &'v [Attribute<'v>]>,
+        requested: &[Attribute<'_>],
+    ) -> Option<(i64, i64)> {
+        let find = |attributes: &[Attribute<'v>], name: &str| {
+            attributes
+                .iter()
+                .find(|(known, _)| *known == name)
+                .map(|&(_, value)| value)
+        };
+        let wanted = requested
+            .iter()
+            .find(|(name, _)| *name == JVM_VERSION_ATTRIBUTE)
+            .map(|&(_, value)| value)?;
+        let mut minimum: Option<i64> = None;
+        for attributes in candidates {
+            if find(attributes, CATEGORY_ATTRIBUTE).map(text) != Some(LIBRARY_CATEGORY) {
+                continue;
+            }
+            let provided = find(attributes, JVM_VERSION_ATTRIBUTE)?;
+            if self.match_value(JVM_VERSION_ATTRIBUTE, wanted, provided) {
+                return None;
+            }
+            minimum = number(provided).map_or(minimum, |provided| {
+                Some(minimum.map_or(provided, |known| known.min(provided)))
+            });
+        }
+        let wanted = number(wanted)?;
+        minimum
+            .filter(|&minimum| minimum > wanted)
+            .map(|minimum| (wanted, minimum))
     }
 }

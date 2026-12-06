@@ -121,6 +121,7 @@ impl<'a> ResolveState<'a> {
                 evicted: false,
                 rejected: false,
                 conflict: Vec::new(),
+                causes: Vec::new(),
             });
             self.modules[module].versions.push(component);
             component

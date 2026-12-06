@@ -33,7 +33,7 @@ pub fn resolve<'a>(build: &'a Build, arena: &'a Arena, configuration: Configurat
         .validate()
         .assemble();
     match lock {
-        Ok(Some(lock)) => locking::check(build, configuration, &mut resolution, lock),
+        Ok(Some(lock)) => locking::check(build, configuration, &mut resolution, &lock),
         Ok(None) => {}
         Err(failure) => resolution.abort(failure),
     }

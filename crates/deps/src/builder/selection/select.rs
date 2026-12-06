@@ -1,5 +1,5 @@
 use super::{
-    entities::{Choice, ComponentId, IdResult, ModuleId, SelectorId},
+    entities::{Cause, Choice, ComponentId, IdResult, ModuleId, SelectorId},
     state::ResolveState,
     version::{Selector, compare, latest},
 };
@@ -197,6 +197,9 @@ impl<'a> ResolveState<'a> {
             .copied()
             .find(|&candidate| Some(self.components[candidate].key.version()) == best)
             .unwrap_or(candidates[0]);
+        if !self.components[selected].causes.contains(&Cause::VersionConflict) {
+            self.components[selected].causes.push(Cause::VersionConflict);
+        }
         let conflict = &mut self.components[selected].conflict;
         if conflict.is_empty() {
             conflict.extend_from_slice(candidates);

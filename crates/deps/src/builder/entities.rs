@@ -127,6 +127,16 @@ pub struct ComponentState<'a> {
     pub(super) evicted: bool,
     pub(super) rejected: bool,
     pub(super) conflict: Vec<ComponentId>,
+    pub(super) causes: Vec<Cause<'a>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cause<'a> {
+    VersionConflict,
+    Replaced { from: ModuleId, to: Coordinates<'a> },
+    LatestCapability(Capability<'a>),
+    ExplicitCapability(NodeId),
+    CapabilityBecause(Capability<'a>, &'a str),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

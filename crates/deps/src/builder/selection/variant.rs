@@ -134,6 +134,12 @@ impl<'a> ResolveState<'a> {
         module: Coordinates<'_>,
         version: &str,
     ) -> String {
+        let attributes = metadata.variants.iter().map(|variant| variant.attributes);
+        if let Some((wanted, minimum)) = self.schema().jvm_too_new(attributes, requested) {
+            return format!(
+                "Dependency resolution is looking for a library compatible with JVM runtime version {wanted}, but '{module}:{version}' is only compatible with JVM runtime version {minimum} or newer."
+            );
+        }
         let mut tree = Tree(String::new());
         if requested.is_empty() {
             tree.node(

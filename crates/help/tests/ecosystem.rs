@@ -55,6 +55,23 @@ const ECOSYSTEM: &str = indoc! {r#"
     runtime
     --- repo/g/lib/1/lib-1-jdk17.jar
     jdk17
+    --- repo/g/bom/1/bom-1.pom
+    <project>
+      <!-- do_not_remove: published-with-gradle-metadata -->
+      <groupId>g</groupId><artifactId>bom</artifactId><version>1</version>
+    </project>
+    --- repo/g/bom/1/bom-1.module
+    {
+      "formatVersion": "1.1",
+      "component": { "group": "g", "module": "bom", "version": "1" },
+      "variants": [
+        {
+          "name": "runtimeElements",
+          "attributes": { "org.gradle.category": "platform", "org.gradle.usage": "java-runtime" },
+          "dependencyConstraints": [{ "group": "g", "module": "lib", "version": { "requires": "1" } }]
+        }
+      ]
+    }
     --- build.toml
     plugins = ["jvm-ecosystem"]
     repositories = [{ maven = "repo" }]
@@ -69,7 +86,10 @@ const ECOSYSTEM: &str = indoc! {r#"
     [configurations.old]
     attributes = { "org.gradle.usage" = "java-runtime", "org.gradle.jvm.version" = 6 }
     [configurations.plain]
+    [configurations.platform]
+    attributes = { "org.gradle.usage" = "java-runtime", "org.gradle.jvm.version" = 11 }
     [dependencies]
+    platform = ["g:bom:1", "g:lib:1"]
     compile = ["g:lib:1"]
     runtime = ["g:lib:1"]
     modern = ["g:lib:1"]
