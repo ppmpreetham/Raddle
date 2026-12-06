@@ -140,13 +140,8 @@ impl Properties {
     }
 
     #[must_use]
-    pub const fn writes_locks(&self) -> bool {
-        self.locks.write
-    }
-
-    #[must_use]
-    pub fn locks_to_update(&self) -> &[String] {
-        &self.locks.update
+    pub fn locks(&self) -> (bool, &[String]) {
+        (self.locks.write, &self.locks.update)
     }
 
     #[must_use]

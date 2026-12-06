@@ -130,7 +130,13 @@ fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>) -> Split 
         } = file;
         let dir = projects.dir(project);
         repositories.push(ProjectFiles {
-            repositories: declared.into_iter().map(|repository| repository.located(dir)).collect(),
+            repositories: {
+                let mut unnamed = 0;
+                declared
+                    .into_iter()
+                    .map(|repository| repository.located(dir, &mut unnamed))
+                    .collect()
+            },
             modules,
             components,
             locking: strategy::locking(dir, locking),

@@ -1,3 +1,4 @@
+mod auth;
 mod local;
 mod remote;
 
@@ -7,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use raddle_model::{Build, Repository};
+use raddle_model::{Build, ProjectId, Repository};
 use roxmltree::Document;
 
 use super::{
@@ -95,25 +96,53 @@ pub fn artifacts(
 pub struct Repositories<'b> {
     declared: &'b [Repository],
     local: Option<Result<PathBuf, String>>,
+    auth: Vec<Option<Result<auth::Header, String>>>,
     remote: Remote,
 }
 
 impl<'b> Repositories<'b> {
-    pub fn new(build: &'b Build, declared: &'b [Repository]) -> Self {
+    pub fn new(build: &'b Build, project: ProjectId, declared: &'b [Repository]) -> Self {
         let properties = build.properties();
         Self {
             declared,
             local: declared
                 .contains(&Repository::MavenLocal)
                 .then(|| local::location(build)),
+            auth: declared
+                .iter()
+                .map(|repository| match repository {
+                    Repository::Remote(_, Some(credentials)) => Some(auth::header(build, project, credentials)),
+                    Repository::Remote(_, None)
+                    | Repository::Maven(_)
+                    | Repository::MavenLocal
+                    | Repository::FlatDir(_) => None,
+                })
+                .collect(),
             remote: Remote::new(properties.gradle_user_home(), properties.is_offline()),
         }
+    }
+
+    fn header(&self, url: &str) -> Option<(&str, &str)> {
+        self.declared
+            .iter()
+            .zip(&self.auth)
+            .find_map(|(repository, auth)| match (repository, auth) {
+                (Repository::Remote(base, _), Some(Ok((name, value))))
+                    if url.starts_with(base.trim_end_matches(PATH_SEPARATOR)) =>
+                {
+                    Some((name.as_str(), value.as_str()))
+                }
+                _ => None,
+            })
     }
 
     pub fn root(&self, index: usize) -> Result<Root<'_>, Failure> {
         match &self.declared[index] {
             Repository::Maven(root) => Ok(Root::Maven(root)),
-            Repository::Remote(url) => Ok(Root::Remote(url)),
+            Repository::Remote(url, _) => match &self.auth[index] {
+                Some(Err(message)) => Err(Failure::Local(message.to_owned())),
+                Some(Ok(_)) | None => Ok(Root::Remote(url)),
+            },
             Repository::FlatDir(dirs) => Ok(Root::Flat(dirs)),
             Repository::MavenLocal => match &self.local {
                 Some(Ok(root)) => Ok(Root::Maven(root)),
@@ -134,7 +163,10 @@ impl<'b> Repositories<'b> {
     ) -> Result<Option<Cow<'l, Path>>, Failure> {
         match location {
             Location::Path(path) => Ok(path.is_file().then_some(Cow::Borrowed(path.as_path()))),
-            Location::Url(url) => Ok(self.remote.fetch(url, &[group, name, version])?.map(Cow::Owned)),
+            Location::Url(url) => Ok(self
+                .remote
+                .fetch(url, &[group, name, version], self.header(url))?
+                .map(Cow::Owned)),
         }
     }
 
@@ -170,7 +202,7 @@ impl<'b> Repositories<'b> {
         };
         let text = match &location {
             Location::Path(path) => fs::read_to_string(path).ok(),
-            Location::Url(url) => self.remote.text(url)?,
+            Location::Url(url) => self.remote.text(url, self.header(url))?,
         };
         if let Some(text) = text {
             let Ok(document) = Document::parse(&text) else {

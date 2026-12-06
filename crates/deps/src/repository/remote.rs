@@ -113,7 +113,7 @@ impl Remote {
         }
     }
 
-    pub fn fetch(&self, url: &str, key: &[&str]) -> Result<Option<PathBuf>, Failure> {
+    pub fn fetch(&self, url: &str, key: &[&str], header: Option<(&str, &str)>) -> Result<Option<PathBuf>, Failure> {
         let file = file_name(url);
         let dir = within(&self.store, key);
         if let Some(path) = cached(&dir, &segment(file)) {
@@ -126,11 +126,11 @@ impl Remote {
         if self.offline {
             return Err(Failure::Offline);
         }
-        self.download(url, &dir, true)?
+        self.download(url, &dir, true, header)?
             .map_or_else(|| self.mark_missing(url, &marker), |path| Ok(Some(path)))
     }
 
-    pub fn text(&self, url: &str) -> Result<Option<String>, Failure> {
+    pub fn text(&self, url: &str, header: Option<(&str, &str)>) -> Result<Option<String>, Failure> {
         let dir = self.listings.join(hex(&Sha1::digest(url.as_bytes())));
         let path = dir.join(&*segment(file_name(url)));
         let read = |path: &Path| {
@@ -148,7 +148,7 @@ impl Remote {
         if self.offline {
             return Err(Failure::Offline);
         }
-        match self.download(url, &dir, false)? {
+        match self.download(url, &dir, false, header)? {
             Some(path) => read(&path),
             None => self.mark_missing(url, &marker),
         }
@@ -167,8 +167,19 @@ impl Remote {
         Ok(None)
     }
 
-    fn download(&self, url: &str, dir: &Path, by_hash: bool) -> Result<Option<PathBuf>, Failure> {
-        let mut response = match self.agent.get(url).call() {
+    fn download(
+        &self,
+        url: &str,
+        dir: &Path,
+        by_hash: bool,
+        header: Option<(&str, &str)>,
+    ) -> Result<Option<PathBuf>, Failure> {
+        let request = self.agent.get(url);
+        let request = match header {
+            Some((name, value)) => request.header(name, value),
+            None => request,
+        };
+        let mut response = match request.call() {
             Ok(response) => response,
             Err(Error::StatusCode(NOT_FOUND)) => return Ok(None),
             Err(Error::StatusCode(code)) => {

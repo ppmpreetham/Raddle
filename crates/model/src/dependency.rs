@@ -65,9 +65,17 @@ pub enum AttributeValue {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Credentials {
+    Password { username: String, password: String },
+    Header { name: String, value: String },
+    PasswordProperties(String),
+    HeaderProperties(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Repository {
     Maven(PathBuf),
-    Remote(String),
+    Remote(String, Option<Credentials>),
     MavenLocal,
     FlatDir(Vec<PathBuf>),
 }

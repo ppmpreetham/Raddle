@@ -1,8 +1,9 @@
 # P0
 
 - `onlyIf` is missing: gradle takes a closure, there is no declarative form yet
-- remote maven repositories fetch over http(s) with no credentials, proxies, percent-encoding or `--refresh-dependencies`; files land in gradle's `caches/modules-2/files-2.1` layout, while version listings and missing resources are remembered for 24 hours in raddle's own `raddle-listings-1` and `raddle-missing-1` stores instead of gradle's `metadata-2.x` index
+- remote maven repositories fetch over http(s) with no proxies, percent-encoding or `--refresh-dependencies`; files land in gradle's `caches/modules-2/files-2.1` layout, while version listings and missing resources are remembered for 24 hours in raddle's own `raddle-listings-1` and `raddle-missing-1` stores instead of gradle's `metadata-2.x` index
 - cached files are shared by every repository and are found before any network request of that repository, but gradle first looks through all repositories' caches; changing modules and snapshots are never refreshed, where gradle re-checks them after `cacheChangingModulesFor`
+- repository credentials are sent with every request instead of in answer to the server's challenge, there are no aws credentials or `authentication` schemes, and missing credential properties fail the configuration that resolves instead of failing the build with "Credentials required for this build could not be resolved." before tasks run
 - remote resource failures are reported without gradle's `Could not resolve g:n:v.` wrapper, a malformed `maven-metadata.xml` lacks gradle's `Failed to list versions` level, and searched locations show plain paths and urls
 - a gradle module metadata variant with both `available-at` and `dependencies` always uses `available-at`; gradle keeps whichever key comes last
 - `maven-local` reads `localRepository` from the user `settings.xml`, else from `$M2_HOME/conf/settings.xml`; maven merges both files and gradle makes a drive-relative windows path absolute

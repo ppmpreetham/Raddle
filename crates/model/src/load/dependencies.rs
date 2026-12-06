@@ -9,8 +9,8 @@ use thiserror::Error;
 use toml::Spanned;
 
 use super::{
-    AttributeValue, Exclude, ModuleDependency, NotationError, Repository, RichVersion,
-    config::{GOOGLE_URL, MAVEN_CENTRAL_URL, REMOTE_SCHEMES},
+    AttributeValue, Credentials, Exclude, ModuleDependency, NotationError, Repository, RichVersion,
+    config::{DEFAULT_REPOSITORY_NAME, GOOGLE_URL, MAVEN_CENTRAL_URL, REMOTE_SCHEMES},
     name::{Configuration as ConfigurationNoun, Name},
     resolution::{FailOn, LockMode},
 };
@@ -33,21 +33,75 @@ pub struct ConfigurationFile {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub enum RepositoryFile {
-    Maven(String),
+    Maven(MavenFile),
     MavenLocal,
     MavenCentral,
     Google,
     FlatDir(Vec<String>),
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum MavenFile {
+    Url(String),
+    Table(MavenTable),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MavenTable {
+    url: String,
+    name: Option<String>,
+    credentials: Option<CredentialsFile>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CredentialsKind {
+    Password,
+    Header,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum CredentialsFile {
+    Properties(CredentialsKind),
+    Password { username: String, password: String },
+    Header { header: String, value: String },
+}
+
 impl RepositoryFile {
-    pub fn located(self, dir: &FsPath) -> Repository {
+    pub fn located(self, dir: &FsPath, unnamed: &mut usize) -> Repository {
         match self {
-            Self::Maven(url) if REMOTE_SCHEMES.iter().any(|scheme| url.starts_with(scheme)) => Repository::Remote(url),
-            Self::Maven(url) => Repository::Maven(dir.join(url)),
+            Self::Maven(MavenFile::Url(url)) => Self::Maven(MavenFile::Table(MavenTable {
+                url,
+                name: None,
+                credentials: None,
+            }))
+            .located(dir, unnamed),
+            Self::Maven(MavenFile::Table(MavenTable { url, name, credentials }))
+                if REMOTE_SCHEMES.iter().any(|scheme| url.starts_with(scheme)) =>
+            {
+                let name = name.unwrap_or_else(|| {
+                    *unnamed += 1;
+                    if *unnamed == 1 {
+                        DEFAULT_REPOSITORY_NAME.to_owned()
+                    } else {
+                        format!("{DEFAULT_REPOSITORY_NAME}{unnamed}")
+                    }
+                });
+                let credentials = credentials.map(|credentials| match credentials {
+                    CredentialsFile::Properties(CredentialsKind::Password) => Credentials::PasswordProperties(name),
+                    CredentialsFile::Properties(CredentialsKind::Header) => Credentials::HeaderProperties(name),
+                    CredentialsFile::Password { username, password } => Credentials::Password { username, password },
+                    CredentialsFile::Header { header, value } => Credentials::Header { name: header, value },
+                });
+                Repository::Remote(url, credentials)
+            }
+            Self::Maven(MavenFile::Table(MavenTable { url, .. })) => Repository::Maven(dir.join(url)),
             Self::MavenLocal => Repository::MavenLocal,
-            Self::MavenCentral => Repository::Remote(MAVEN_CENTRAL_URL.to_owned()),
-            Self::Google => Repository::Remote(GOOGLE_URL.to_owned()),
+            Self::MavenCentral => Repository::Remote(MAVEN_CENTRAL_URL.to_owned(), None),
+            Self::Google => Repository::Remote(GOOGLE_URL.to_owned(), None),
             Self::FlatDir(dirs) => Repository::FlatDir(dirs.into_iter().map(|path| dir.join(path)).collect()),
         }
     }
