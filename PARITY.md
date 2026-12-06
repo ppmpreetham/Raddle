@@ -23,7 +23,8 @@
 - maven repositories list versions from `maven-metadata.xml` only and have no unique snapshot versions; flat dir repositories list no versions; parent and bom versions are exact paths, not maven selectors
 - pom entities beyond xml's own are rejected, a `${...}` cycle is left unexpanded instead of failing, and optional and managed dependencies are not kept as variants or constraints
 - `latest.release` and `latest.integration` decide status by the `-SNAPSHOT` suffix; project components have no status
-- the graph builder has no virtual platforms yet; strict versions are endorsed with `endorse-strict-versions` on a module dependency, while gradle's `endorseStrictVersions()` also applies to platform project dependencies; a module without gradle module metadata has one legacy `runtime` variant
+- component metadata rules are declarative `[components."group:name"]` or `[components."group:*"]` tables that only declare `belongs-to` platforms; gradle's rules run arbitrary code and can also change dependencies, attributes, status, variants and capabilities
+- strict versions are endorsed with `endorse-strict-versions` on a module dependency, while gradle's `endorseStrictVersions()` also applies to platform project dependencies; a module without gradle module metadata has one legacy `runtime` variant
 - a rich version is declared with a `version` table on a `module` dependency; gradle's `version { }` block also applies to catalog libraries and project dependencies, and constraints only take modules and libraries
 - project components are keyed by project, not by their `group:name` coordinates, so a project never conflicts with an external module and excludes never match projects
 - configurations have no excludes of their own and the root configuration may be selected as a variant; gradle fails when a resolvable root is also consumed

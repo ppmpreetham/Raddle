@@ -36,3 +36,4 @@ pub(crate) const REMOTE_SCHEMES: [&str; 2] = ["http://", "https://"];
 pub(crate) const MAVEN_CENTRAL_URL: &str = "https://repo.maven.apache.org/maven2/";
 pub(crate) const GOOGLE_URL: &str = "https://dl.google.com/dl/android/maven2/";
 pub(crate) const LOCK_FILE: &str = "gradle.lockfile";
+pub(crate) const WILDCARD: &str = "*";

@@ -44,6 +44,7 @@ impl<'a> ResolveState<'a> {
                 .iter()
                 .filter(|&&edge| !self.edges[edge].dependency.constraint)
                 .flat_map(|&edge| &self.edges[edge].targets)
+                .filter(|&&target| !self.is_virtual_platform(self.components[self.nodes[target].component].module))
                 .for_each(|&target| {
                     if !std::mem::replace(&mut seen[usize::from(target)], true) {
                         order.push(target);
@@ -91,7 +92,7 @@ impl<'a> ResolveState<'a> {
                         variant: &metadata.variants[index],
                     }
                 }
-                (Variant::Runtime | Variant::Module(_), ..) => Visit::Unresolved,
+                (Variant::Runtime | Variant::Module(_) | Variant::Platform, ..) => Visit::Unresolved,
             };
             (node, visit)
         })
@@ -136,9 +137,19 @@ impl<'a> ResolveState<'a> {
         self.repositories.find(repository, key, locate)
     }
 
-    #[must_use]
-    pub fn edges(&self, node: NodeId) -> &[EdgeId] {
-        &self.nodes[node].outgoing
+    pub fn edges(&self, node: NodeId) -> impl Iterator<Item = EdgeId> + Clone {
+        self.nodes[node]
+            .outgoing
+            .iter()
+            .copied()
+            .filter(|&edge| !self.is_hidden(edge))
+    }
+
+    fn is_hidden(&self, edge: EdgeId) -> bool {
+        self.edges[edge]
+            .targets
+            .first()
+            .is_some_and(|&target| self.is_virtual_platform(self.components[self.nodes[target].component].module))
     }
 
     #[must_use]
@@ -198,8 +209,8 @@ impl<'a> ResolveState<'a> {
             .nodes
             .iter()
             .filter(|&&node| self.order.contains(&node))
-            .flat_map(|&node| &self.nodes[node].outgoing);
-        for &edge in edges {
+            .flat_map(|&node| self.edges(node));
+        for edge in edges {
             results.push(edge);
             if let Some(selected) = self.selected(edge)
                 && !visited.contains(&selected)

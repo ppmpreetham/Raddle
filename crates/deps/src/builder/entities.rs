@@ -71,6 +71,7 @@ pub enum Variant {
     Configuration(ConfigurationId),
     Runtime,
     Module(usize),
+    Platform,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -78,6 +79,7 @@ pub enum Resolved<'a> {
     Pending,
     Project,
     Module(&'a Metadata<'a>),
+    Virtual,
     Failed(usize),
 }
 
@@ -116,6 +118,15 @@ pub struct ModuleState<'a> {
     pub(super) replacement: Replacement,
     pub(super) hard_edges: usize,
     pub(super) providers: Vec<NodeId>,
+    pub(super) platform: PlatformState,
+    pub(super) owners: Vec<ModuleId>,
+}
+
+#[derive(Debug, Default)]
+pub struct PlatformState {
+    pub(super) participants: Vec<ModuleId>,
+    pub(super) orphans: Vec<EdgeId>,
+    pub(super) forced_participant: bool,
 }
 
 #[derive(Debug)]
@@ -163,6 +174,7 @@ pub struct NodeState<'a> {
     pub(super) variant: Variant,
     pub(super) transitive: bool,
     pub(super) queued: bool,
+    pub(super) refresh: bool,
     pub(super) edges: Option<(usize, usize)>,
     pub(super) incoming: Vec<EdgeId>,
     pub(super) outgoing: Vec<EdgeId>,
@@ -230,6 +242,7 @@ pub struct SelectorState<'a> {
     pub(super) reuse: Reuse,
     pub(super) edges: usize,
     pub(super) forcing: usize,
+    pub(super) soft_forcing: usize,
     pub(super) locking: usize,
     pub(super) result: Option<IdResult<'a>>,
     pub(super) prefer: Option<IdResult<'a>>,

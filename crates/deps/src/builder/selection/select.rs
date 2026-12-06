@@ -20,9 +20,21 @@ impl<'a> ResolveState<'a> {
     pub fn select_best(&mut self, module: ModuleId) -> Result<ComponentId, usize> {
         let mut candidates = Vec::new();
         self.resolve_selectors(module, &mut candidates)?;
-        match candidates.as_slice() {
+        if let [single] = *candidates {
+            return Ok(single);
+        }
+        if !self.forced_platforms {
+            return Ok(self.resolve_conflicts(&candidates));
+        }
+        let allowed = candidates
+            .iter()
+            .copied()
+            .filter(|&candidate| self.is_version_allowed_by_platform(candidate))
+            .collect::<Vec<_>>();
+        match allowed.as_slice() {
+            [] => Ok(self.resolve_conflicts(&candidates)),
             &[single] => Ok(single),
-            _ => Ok(self.resolve_conflicts(&candidates)),
+            _ => Ok(self.resolve_conflicts(&allowed)),
         }
     }
 
@@ -79,9 +91,12 @@ impl<'a> ResolveState<'a> {
                     .any(|&source| self.replace_with_better(&mut results, source));
             }
         }
+        let soft = results
+            .iter()
+            .any(|registration| self.is_soft_forced_selector(registration.selector));
         if let Some(forced) = results
             .iter()
-            .find(|registration| self.selectors[registration.selector].forcing > 0)
+            .find(|registration| self.is_forced_selector(registration.selector) && !soft)
         {
             let choice = self.result(forced.source).expect("registered selectors are resolved")?;
             candidates.push(self.component_for(module, choice));

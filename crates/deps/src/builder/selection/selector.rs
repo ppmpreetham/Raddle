@@ -41,6 +41,13 @@ fn compare_selectors(left: Ranking<'_>, right: Ranking<'_>) -> Ordering {
         .then_with(|| compare(right_preferred, left_preferred))
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Pins {
+    hard: bool,
+    soft: bool,
+    locked: bool,
+}
+
 impl<'a> ResolveState<'a> {
     pub fn compute_selector(&mut self, edge: EdgeId, ancestors: StrictVersions<'a>, defer: bool) -> bool {
         let target = self.edges[edge].dependency.target;
@@ -53,10 +60,7 @@ impl<'a> ResolveState<'a> {
             return false;
         }
         self.clear_selector(edge);
-        let pins = (
-            self.edges[edge].forced,
-            self.edges[edge].dependency.options.pin == Pin::Locked,
-        );
+        let pins = self.pins(edge);
         self.use_selector(selector, pins, defer);
         self.edges[edge].selector = Some(selector);
         true
@@ -64,20 +68,33 @@ impl<'a> ResolveState<'a> {
 
     pub fn clear_selector(&mut self, edge: EdgeId) -> bool {
         self.edges[edge].selector.take().is_some_and(|selector| {
-            let pins = (
-                self.edges[edge].forced,
-                self.edges[edge].dependency.options.pin == Pin::Locked,
-            );
+            let pins = self.pins(edge);
             self.release_selector(selector, pins)
         })
     }
 
-    fn use_selector(&mut self, selector: SelectorId, (forced, locked): (bool, bool), defer: bool) {
+    fn pins(&self, edge: EdgeId) -> Pins {
+        let pin = self.edges[edge].dependency.options.pin;
+        let forced = self.edges[edge].forced;
+        Pins {
+            hard: forced && !pin.is_aligned(),
+            soft: forced && pin.is_aligned(),
+            locked: pin == Pin::Locked,
+        }
+    }
+
+    fn use_selector(&mut self, selector: SelectorId, Pins { hard, soft, locked }: Pins, defer: bool) {
         let state = &mut self.selectors[selector];
-        if forced {
+        if hard {
             state.forcing += 1;
             state.requires_selection |= state.forcing == 1;
         }
+        if soft {
+            state.soft_forcing += 1;
+            state.requires_selection |= state.soft_forcing == 1;
+        }
+        self.forced_platforms |= soft;
+        let state = &mut self.selectors[selector];
         if locked {
             state.locking += 1;
             state.requires_selection |= state.locking == 1;
@@ -88,12 +105,17 @@ impl<'a> ResolveState<'a> {
         }
     }
 
-    fn release_selector(&mut self, selector: SelectorId, (forced, locked): (bool, bool)) -> bool {
+    fn release_selector(&mut self, selector: SelectorId, Pins { hard, soft, locked }: Pins) -> bool {
         let state = &mut self.selectors[selector];
-        let no_longer_forced = forced && {
+        let no_longer_forced = hard && {
             state.forcing -= 1;
             state.forcing == 0
         };
+        let no_longer_soft = soft && {
+            state.soft_forcing -= 1;
+            state.soft_forcing == 0
+        };
+        let no_longer_forced = no_longer_forced || no_longer_soft;
         let no_longer_locked = locked && {
             state.locking -= 1;
             state.locking == 0
@@ -109,6 +131,20 @@ impl<'a> ResolveState<'a> {
         state.requires_selection = true;
         self.remove_selector(module, selector);
         needs_selection
+    }
+
+    pub fn is_forced_selector(&self, selector: SelectorId) -> bool {
+        let state = &self.selectors[selector];
+        state.forcing > 0 || state.soft_forcing > 0
+    }
+
+    pub fn is_soft_forced_selector(&self, selector: SelectorId) -> bool {
+        let state = &self.selectors[selector];
+        state.soft_forcing > 0 && state.forcing == 0
+    }
+
+    pub fn has_strong_opinion(&self, selector: SelectorId) -> bool {
+        self.is_forced_selector(selector) || self.selectors[selector].constraint.is_some_and(Constraint::is_strict)
     }
 
     pub fn can_affect_selection(&self, selector: SelectorId) -> bool {
@@ -145,7 +181,7 @@ impl<'a> ResolveState<'a> {
             },
         };
         state.list.insert(index, selector);
-        state.forced |= selectors[selector].forcing > 0;
+        state.forced |= selectors[selector].forcing > 0 || selectors[selector].soft_forcing > 0;
         if let (Replacement::Replaced | Replacement::Overridden, Some(selected)) =
             (self.modules[module].replacement, self.modules[module].selected)
         {

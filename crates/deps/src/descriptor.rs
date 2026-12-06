@@ -112,19 +112,39 @@ pub struct Variant<'a> {
     pub capabilities: &'a [Capability<'a>],
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlatformId<'a> {
+    pub module: Coordinates<'a>,
+    pub version: &'a str,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Pin {
+pub enum Pin<'a> {
     #[default]
     Free,
     Forced,
     Locked,
+    Aligned {
+        platform: PlatformId<'a>,
+        forced: bool,
+    },
+}
+
+impl Pin<'_> {
+    pub const fn is_forced(self) -> bool {
+        matches!(self, Self::Forced | Self::Aligned { forced: true, .. })
+    }
+
+    pub const fn is_aligned(self) -> bool {
+        matches!(self, Self::Aligned { .. })
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Options {
+pub struct Options<'a> {
     pub changing: bool,
     pub endorse: bool,
-    pub pin: Pin,
+    pub pin: Pin<'a>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,7 +154,7 @@ pub struct Dependency<'a> {
     pub artifact: Option<Artifact<'a>>,
     pub transitive: bool,
     pub constraint: bool,
-    pub options: Options,
+    pub options: Options<'a>,
     pub excludes: &'a [Exclude<'a>],
     pub attributes: &'a [Attribute<'a>],
 }

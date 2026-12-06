@@ -133,3 +133,4 @@ pub(crate) const PLUGIN_API_ATTRIBUTE: &str = "org.gradle.plugin.api-version";
 pub(crate) const TREE_CHILD: &str = "  - ";
 pub(crate) const TREE_INDENT: &str = "    ";
 pub(crate) const TREE_COLLAPSE_WIDTH: usize = 60;
+pub(crate) const PLATFORM_VARIANT: &str = "default";

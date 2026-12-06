@@ -6,11 +6,11 @@ use raddle_model::{AttributeValue, Build, ConfigurationId};
 use typed_index_collections::TiVec;
 
 use super::{
-    descriptor::{Attribute, AttributeValue as DeclaredValue, Dependency, Target, declared, declared_with},
+    descriptor::{Attribute, AttributeValue as DeclaredValue, Dependency, Target, declared_with},
     entities::{
         CapabilityConflicts, ComponentId, ComponentKey, ComponentState, Conflicts, EdgeId, EdgeState, ModuleId,
-        ModuleKey, ModuleState, NodeId, NodeState, ROOT, Replacement, Resolved, Reuse, SelectorId, SelectorState,
-        Selectors, Variant, Visited,
+        ModuleKey, ModuleState, NodeId, NodeState, PlatformState, ROOT, Replacement, Resolved, Reuse, SelectorId,
+        SelectorState, Selectors, Variant, Visited,
     },
     error::Failure,
     exclude::Exclusions,
@@ -37,6 +37,7 @@ pub struct ResolveState<'a> {
     pub(super) conflicts: Conflicts,
     pub(super) capabilities: CapabilityConflicts<'a>,
     pub(super) aborted: Option<usize>,
+    pub(super) forced_platforms: bool,
     pub(super) order: Vec<NodeId>,
 }
 
@@ -75,6 +76,7 @@ impl<'a> ResolveState<'a> {
             conflicts: Conflicts::default(),
             capabilities: CapabilityConflicts::default(),
             aborted: None,
+            forced_platforms: false,
             order: Vec::new(),
         };
         let module = state.module(ModuleKey::Project(project));
@@ -100,6 +102,8 @@ impl<'a> ResolveState<'a> {
                     replacement: Replacement::Own,
                     hard_edges: 0,
                     providers: Vec::new(),
+                    platform: PlatformState::default(),
+                    owners: Vec::new(),
                 })
             },
             ModuleId::from,
@@ -137,13 +141,14 @@ impl<'a> ResolveState<'a> {
         known.unwrap_or_else(|| {
             let transitive = match variant {
                 Variant::Configuration(configuration) => self.build.configurations().get(configuration).is_transitive(),
-                Variant::Runtime | Variant::Module(_) => true,
+                Variant::Runtime | Variant::Module(_) | Variant::Platform => true,
             };
             let node = self.nodes.push_and_get_key(NodeState {
                 component,
                 variant,
                 transitive,
                 queued: false,
+                refresh: false,
                 edges: None,
                 incoming: Vec::new(),
                 outgoing: Vec::new(),
@@ -193,6 +198,7 @@ impl<'a> ResolveState<'a> {
                     reuse: Reuse::Never,
                     edges: 0,
                     forcing: 0,
+                    soft_forcing: 0,
                     locking: 0,
                     result: None,
                     prefer: None,
@@ -234,21 +240,6 @@ impl<'a> ResolveState<'a> {
         let node = self.queue.pop_front()?;
         self.nodes[node].queued = false;
         Some(node)
-    }
-
-    pub fn dependencies(&self, node: NodeId) -> &'a [Dependency<'a>] {
-        match self.nodes[node].variant {
-            Variant::Configuration(_) if node == ROOT => self.root_dependencies,
-            Variant::Configuration(configuration) => declared(self.arena, self.build, configuration),
-            Variant::Module(index) => match self.components[self.nodes[node].component].resolved {
-                Resolved::Module(metadata) => metadata.variants[index].dependencies,
-                Resolved::Pending | Resolved::Project | Resolved::Failed(_) => &[],
-            },
-            Variant::Runtime => match self.components[self.nodes[node].component].resolved {
-                Resolved::Module(metadata) => metadata.dependencies,
-                Resolved::Pending | Resolved::Project | Resolved::Failed(_) => &[],
-            },
-        }
     }
 
     pub fn select(&mut self, module: ModuleId, selected: ComponentId) {

@@ -84,28 +84,26 @@ fn section(out: &mut impl Write, build: &Build, id: ConfigurationId, legend: &mu
     out.write_char('\n')?;
     let arena = Arena::new();
     let resolution = raddle_deps::resolve(build, &arena, id);
-    let root = resolution.edges(ROOT);
+    let root = resolution.edges(ROOT).collect::<Vec<_>>();
     if root.is_empty() {
         return writeln!(out, "No dependencies");
     }
     let (tree, repeated) = forest(
-        root.iter().copied(),
+        root,
         [ROOT],
         |edge: EdgeId| resolution.target(edge).filter(|_| !resolution.is_constraint(edge)),
         |edge| {
             resolution
                 .target(edge)
                 .filter(|_| !resolution.is_constraint(edge))
-                .map_or(&[][..], |node| resolution.edges(node))
-                .iter()
-                .copied()
+                .map_or_else(Vec::new, |node| resolution.edges(node).collect())
         },
         |out, edge, repeated| {
             write!(out, "{}", resolution.label(edge))?;
             match resolution.target(edge) {
                 None => out.write_str(" FAILED"),
                 Some(_) if resolution.is_constraint(edge) => out.write_str(" (c)"),
-                Some(node) if repeated && !resolution.edges(node).is_empty() => out.write_str(" (*)"),
+                Some(node) if repeated && resolution.edges(node).next().is_some() => out.write_str(" (*)"),
                 Some(_) => Ok(()),
             }
         },

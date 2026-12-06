@@ -1,8 +1,10 @@
 use std::fmt::{self, Write};
 
 use super::{
-    config::{CONSTRAINT_PATH, DEPENDENCY_PATH, MODULE_SEPARATOR, NULL_VERSION, PATH_ARROW, RUNTIME_VARIANT},
-    descriptor::{Capability, Target},
+    config::{
+        CONSTRAINT_PATH, DEPENDENCY_PATH, MODULE_SEPARATOR, NULL_VERSION, PATH_ARROW, PLATFORM_VARIANT, RUNTIME_VARIANT,
+    },
+    descriptor::{Capability, Pin, Target},
     entities::{Cause, ComponentId, ComponentKey, EdgeId, ModuleId, ModuleKey, NodeId, ROOT, Resolved, Variant},
     error::{Failure, Reason},
     state::ResolveState,
@@ -77,7 +79,7 @@ impl ResolveState<'_> {
         }
     }
 
-    fn module_display(&self, module: ModuleId) -> impl fmt::Display {
+    pub fn module_display(&self, module: ModuleId) -> impl fmt::Display {
         fmt::from_fn(move |f| match self.modules[module].key {
             ModuleKey::Module(coordinates) => write!(f, "{coordinates}"),
             ModuleKey::Project(project) => write!(f, "{}", self.build.projects().path(project)),
@@ -99,9 +101,10 @@ impl ResolveState<'_> {
         match state.variant {
             Variant::Configuration(configuration) => self.build.configurations().get(configuration).name(),
             Variant::Runtime => RUNTIME_VARIANT,
+            Variant::Platform => PLATFORM_VARIANT,
             Variant::Module(index) => match self.components[state.component].resolved {
                 Resolved::Module(metadata) => metadata.variants[index].name,
-                Resolved::Pending | Resolved::Project | Resolved::Failed(_) => "",
+                Resolved::Pending | Resolved::Project | Resolved::Virtual | Resolved::Failed(_) => "",
             },
         }
     }
@@ -215,10 +218,17 @@ impl ResolveState<'_> {
             let by_ancestor = state
                 .selector
                 .is_some_and(|selector| self.selectors[selector].by_ancestor);
+            let because = match state.dependency.options.pin {
+                Pin::Aligned { platform, .. } => Some(format!(
+                    "belongs to platform {}{MODULE_SEPARATOR}{}",
+                    platform.module, platform.version
+                )),
+                Pin::Free | Pin::Forced | Pin::Locked => None,
+            };
             add(match (by_ancestor, state.dependency.constraint) {
-                (true, _) => (SelectionCause::ByAncestor, None),
-                (false, true) => (SelectionCause::Constraint, None),
-                (false, false) => (SelectionCause::Requested, None),
+                (true, _) => (SelectionCause::ByAncestor, because),
+                (false, true) => (SelectionCause::Constraint, because),
+                (false, false) => (SelectionCause::Requested, because),
             });
             if state.requested != state.dependency.target && !state.forced {
                 add((SelectionCause::SelectedByRule, None));

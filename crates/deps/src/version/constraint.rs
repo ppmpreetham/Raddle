@@ -121,6 +121,10 @@ impl<'a> Constraint<'a> {
         self.preferred
     }
 
+    pub const fn is_strict(self) -> bool {
+        self.strict
+    }
+
     pub const fn is_reject_all(self) -> bool {
         self.reject_all
     }

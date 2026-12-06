@@ -1,6 +1,7 @@
 use raddle_model::FailOn;
 
 use super::{
+    descriptor::Target,
     entities::{ComponentId, EdgeId, ModuleId, Resolved, SelectorId},
     state::ResolveState,
     version::Constraint,
@@ -11,6 +12,9 @@ impl ResolveState<'_> {
         let strategy = self.build.strategies().strategy(self.root);
         (0..self.modules.len()).map(ModuleId::from).for_each(|module| {
             let Some(selected) = self.modules[module].selected else {
+                if self.is_virtual_platform(module) {
+                    self.validate_platform_forces(module);
+                }
                 return;
             };
             if self.components[selected].rejected {
@@ -42,6 +46,9 @@ impl ResolveState<'_> {
                     });
                 }
             });
+            if self.is_virtual_platform(module) {
+                self.validate_platform_forces(module);
+            }
             if strategy.fails_on(FailOn::DynamicVersions) {
                 self.validate_dynamic_selectors(module, selected);
             }
@@ -111,5 +118,66 @@ impl ResolveState<'_> {
             let reason = state.version_conflict(module, selected).to_string();
             state.fail_edge(edge, reason);
         });
+    }
+
+    fn validate_platform_forces(&mut self, platform: ModuleId) {
+        let mut current = self.forced_platform_selection(platform);
+        let mut forced = Vec::new();
+        let mut multiple = false;
+        for index in 0..self.modules[platform].platform.participants.len() {
+            let participant = self.modules[platform].platform.participants[index];
+            let Some(selected) = self.modules[participant].selected else {
+                continue;
+            };
+            let incoming = self.components[selected]
+                .nodes
+                .iter()
+                .flat_map(|&node| &self.nodes[node].incoming)
+                .copied()
+                .collect::<Vec<_>>();
+            for edge in incoming {
+                let Some(selector) = self.edges[edge].selector else {
+                    continue;
+                };
+                if !self.is_forced_selector(selector) || self.is_soft_forced_selector(selector) {
+                    continue;
+                }
+                let Target::Module { version, .. } = self.selectors[selector].target else {
+                    continue;
+                };
+                if self.components[self.nodes[self.edges[edge].from].component].module == platform {
+                    continue;
+                }
+                forced.push(edge);
+                let version = version.required();
+                match current {
+                    None => current = Some(version),
+                    Some(known) => multiple |= known != version,
+                }
+            }
+        }
+        if multiple {
+            forced.into_iter().for_each(|edge| {
+                let reason = format!(
+                    "Multiple forces on different versions for virtual platform {}",
+                    self.module_display(platform)
+                );
+                self.fail_edge(edge, reason);
+            });
+        }
+    }
+
+    fn forced_platform_selection(&self, platform: ModuleId) -> Option<&str> {
+        let selected = self.modules[platform].selected?;
+        self.components[selected]
+            .nodes
+            .iter()
+            .filter(|&&node| self.is_selected(node))
+            .flat_map(|&node| &self.nodes[node].incoming)
+            .any(|&edge| {
+                let pin = self.edges[edge].dependency.options.pin;
+                !pin.is_aligned() && pin.is_forced()
+            })
+            .then(|| self.components[selected].key.version())
     }
 }

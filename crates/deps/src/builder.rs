@@ -9,7 +9,6 @@ mod pending;
 mod result;
 mod selection;
 mod state;
-mod strict;
 mod validate;
 
 use std::marker::PhantomData;

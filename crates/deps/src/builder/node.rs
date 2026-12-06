@@ -1,8 +1,16 @@
+mod platform;
+mod strict;
+
 use super::{
-    descriptor::{Pin, Target},
-    entities::{EdgeId, EdgeState, ModuleId, NodeId, ROOT, StrictVersions, Visited},
+    config, descriptor,
+    descriptor::Target,
+    entities,
+    entities::{EdgeId, EdgeState, ModuleId, NodeId, ROOT, StrictVersions, Variant, Visited},
+    exclude,
     exclude::ExcludeSpec,
+    state,
     state::ResolveState,
+    version,
 };
 
 impl<'a> ResolveState<'a> {
@@ -33,7 +41,10 @@ impl<'a> ResolveState<'a> {
     pub fn visit_outgoing_dependencies(&mut self, node: NodeId, discovered: &mut Vec<EdgeId>) {
         let filter = self.module_resolution_filter(node);
         let state = &self.nodes[node];
-        if state.own_strict.is_none() || state.filtered.as_ref().is_none_or(|(cached, _)| *cached != filter) {
+        if state.refresh
+            || state.own_strict.is_none()
+            || state.filtered.as_ref().is_none_or(|(cached, _)| *cached != filter)
+        {
             self.update_filtered_edges(node, filter);
             self.update_own_strict(node);
         }
@@ -55,11 +66,12 @@ impl<'a> ResolveState<'a> {
         ancestors: StrictVersions<'a>,
         discovered: &mut Vec<EdgeId>,
     ) {
+        let owner_edges_only = self.nodes[node].transitive_edges == 0 && node != ROOT;
+        let owner_edges = owner_edges_only && self.has_only_owner_edges(node, self.node_strong_opinion(node));
         let state = &self.nodes[node];
-        let owner_edges_only = state.transitive_edges == 0 && node != ROOT;
         let same_edges = match (owner_edges_only, &state.visited, &state.filtered) {
-            (true, visited, _) => matches!(visited, Visited::No) && state.outgoing.is_empty(),
-            (false, Visited::Current, _) => true,
+            (true, visited, _) => matches!(visited, Visited::No) && owner_edges,
+            (false, Visited::Current, _) => !state.refresh,
             (false, Visited::Previous(previous), Some((_, filtered))) => previous == filtered,
             (false, Visited::No | Visited::Previous(_), _) => false,
         };
@@ -68,6 +80,7 @@ impl<'a> ResolveState<'a> {
             if !owner_edges_only {
                 self.visit_dependencies(node, filter, ancestors, discovered);
             }
+            self.visit_owners(node, (filter, ancestors), discovered);
             return;
         }
         if self.nodes[node].previous_filter != Some(filter) {
@@ -134,7 +147,7 @@ impl<'a> ResolveState<'a> {
         self.nodes[node].visited = Visited::Current;
     }
 
-    fn register_outgoing_edge(
+    pub fn register_outgoing_edge(
         &mut self,
         node: NodeId,
         edge: EdgeId,
@@ -174,17 +187,27 @@ impl<'a> ResolveState<'a> {
     }
 
     fn edges_of(&mut self, node: NodeId) -> (usize, usize) {
-        if let Some(edges) = self.nodes[node].edges {
+        let dynamic = self.nodes[node].variant == Variant::Platform;
+        if let Some(edges) = self.nodes[node].edges.filter(|_| !dynamic) {
             return edges;
         }
         let transitive = self.nodes[node].transitive;
+        let dependencies = if dynamic {
+            self.platform_dependencies(node)
+        } else {
+            self.dependencies(node)
+        };
         let start = self.edges.len();
-        self.dependencies(node).iter().for_each(|requested| {
-            let (dependency, forced) = self.substitute(requested);
+        dependencies.iter().for_each(|requested| {
+            let (dependency, forced) = if dynamic {
+                (requested, false)
+            } else {
+                self.substitute(requested)
+            };
             self.edges.push(EdgeState {
                 from: node,
                 requested: requested.target,
-                forced: forced || dependency.options.pin == Pin::Forced,
+                forced: forced || dependency.options.pin.is_forced(),
                 dependency,
                 transitive: transitive && dependency.transitive,
                 selector: None,
@@ -239,6 +262,7 @@ impl<'a> ResolveState<'a> {
         state.previous_ancestors = None;
         state.visited = Visited::No;
         state.recompute.clear();
+        state.refresh = false;
     }
 
     fn cleanup_constraints(&mut self, node: NodeId) {

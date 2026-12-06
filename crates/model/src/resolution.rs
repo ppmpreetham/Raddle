@@ -203,11 +203,43 @@ pub struct Replacement {
     pub(crate) target: Module,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlatformOwner {
+    pub(crate) platform: Module,
+    pub(crate) version: Option<String>,
+    pub(crate) is_virtual: bool,
+}
+
+impl PlatformOwner {
+    #[must_use]
+    pub const fn platform(&self) -> &Module {
+        &self.platform
+    }
+
+    #[must_use]
+    pub fn version(&self) -> Option<&str> {
+        self.version.as_deref()
+    }
+
+    #[must_use]
+    pub const fn is_virtual(&self) -> bool {
+        self.is_virtual
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComponentRule {
+    pub(crate) group: String,
+    pub(crate) name: Option<String>,
+    pub(crate) owners: Vec<PlatformOwner>,
+}
+
 #[derive(Debug, Default)]
 pub struct Strategies {
     pub(crate) configurations: TiVec<ConfigurationId, ResolutionStrategy>,
     pub(crate) replacements: TiVec<ProjectId, Vec<Replacement>>,
     pub(crate) locking: TiVec<ProjectId, Locking>,
+    pub(crate) components: TiVec<ProjectId, Vec<ComponentRule>>,
     pub(crate) jvm_ecosystem: TiVec<ProjectId, bool>,
 }
 
@@ -220,6 +252,15 @@ impl Strategies {
     #[must_use]
     pub fn has_jvm_ecosystem(&self, project: ProjectId) -> bool {
         self.jvm_ecosystem.get(project).copied().unwrap_or(false)
+    }
+
+    pub fn owners(&self, project: ProjectId, group: &str, name: &str) -> impl Iterator<Item = &PlatformOwner> {
+        self.components
+            .get(project)
+            .into_iter()
+            .flatten()
+            .filter(move |rule| rule.group == group && rule.name.as_deref().is_none_or(|known| known == name))
+            .flat_map(|rule| &rule.owners)
     }
 
     #[must_use]

@@ -62,7 +62,12 @@ impl<'a> ResolveState<'a> {
             return;
         }
         let variant = match resolved {
-            Resolved::Pending | Resolved::Failed(_) => return,
+            Resolved::Pending => return,
+            Resolved::Failed(_) => {
+                let module = self.components[target].module;
+                self.modules[module].platform.orphans.push(edge);
+                return;
+            }
             Resolved::Module(metadata) if !metadata.variants.is_empty() => {
                 match self.select_variant(edge, target, metadata) {
                     Ok(index) => Variant::Module(index),
@@ -73,6 +78,7 @@ impl<'a> ResolveState<'a> {
                 }
             }
             Resolved::Module(_) => Variant::Runtime,
+            Resolved::Virtual => Variant::Platform,
             Resolved::Project => match self.edges[edge].dependency.configuration {
                 Some(configuration) => Variant::Configuration(configuration),
                 None => return,
@@ -122,6 +128,9 @@ impl<'a> ResolveState<'a> {
         if let Resolved::Pending = self.components[component].resolved {
             let resolved = match self.components[component].key {
                 ComponentKey::Project(_) => Resolved::Project,
+                ComponentKey::Module { .. } if self.is_virtual_platform(self.components[component].module) => {
+                    Resolved::Virtual
+                }
                 ComponentKey::Module { module, version } => {
                     metadata::located(&self.repositories, self.arena, module, version)
                         .map_or_else(|failure| Resolved::Failed(self.fail(failure)), Resolved::Module)
@@ -151,7 +160,7 @@ impl<'a> ResolveState<'a> {
         };
         match self.components[selected].resolved {
             Resolved::Failed(failure) => Some(failure),
-            Resolved::Pending | Resolved::Project | Resolved::Module(_) => None,
+            Resolved::Pending | Resolved::Project | Resolved::Module(_) | Resolved::Virtual => None,
         }
     }
 

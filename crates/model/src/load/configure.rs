@@ -9,11 +9,11 @@ use super::{
     Options, Path, ProjectId, Projects, ReferenceError, Repository,
     config::DEFAULT_CONFIGURATION,
     dependencies::StrategyFile,
-    dependencies::{CatalogEntry, ConfigurationFile, DependencyFile, DependencyNotation, ModuleFile},
+    dependencies::{CatalogEntry, ComponentFile, ConfigurationFile, DependencyFile, DependencyNotation, ModuleFile},
     dependency::position,
     error::Source,
     file::{Reference, Unresolved},
-    resolution::{Locking, Replacement, Strategies},
+    resolution::{ComponentRule, Locking, Replacement, Strategies},
     resolve::Declared,
     strategy,
 };
@@ -85,10 +85,15 @@ pub fn configurations(
         .into_iter()
         .map(|(parents, tasks, strategy)| ((parents, tasks), strategy))
         .unzip();
-    let (repositories, (replacements, locking)): (Vec<_>, (TiVec<ProjectId, _>, TiVec<ProjectId, _>)) = declared
-        .into_iter()
-        .map(|(repositories, replacements, locking)| (repositories, (replacements, locking)))
-        .unzip();
+    let (repositories, modules): (Vec<_>, Vec<_>) = declared.into_iter().unzip();
+    let mut replacements = TiVec::<ProjectId, _>::new();
+    let mut components = TiVec::<ProjectId, _>::new();
+    let mut locking = TiVec::<ProjectId, _>::new();
+    modules.into_iter().for_each(|project| {
+        replacements.push(project.replacements);
+        components.push(project.components);
+        locking.push(project.locking);
+    });
     let configurations = Configurations::new(
         projects,
         configurations,
@@ -102,6 +107,7 @@ pub fn configurations(
         configurations: strategies,
         replacements,
         locking,
+        components,
         jvm_ecosystem: TiVec::new(),
     };
     Ok((configurations, strategies))
@@ -119,17 +125,16 @@ fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>) -> Split 
             dependencies,
             constraints,
             modules,
+            components,
             locking,
         } = file;
         let dir = projects.dir(project);
-        repositories.push((
-            declared
-                .into_iter()
-                .map(|repository| repository.located(dir))
-                .collect::<Vec<_>>(),
+        repositories.push(ProjectFiles {
+            repositories: declared.into_iter().map(|repository| repository.located(dir)).collect(),
             modules,
-            strategy::locking(dir, locking),
-        ));
+            components,
+            locking: strategy::locking(dir, locking),
+        });
         configuration_files.into_iter().for_each(|(name, file)| {
             let (configuration, link) = configuration(project, name.into_string(), file);
             configurations.push(configuration);
@@ -140,16 +145,35 @@ fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>) -> Split 
     (configurations, links, repositories, declarations)
 }
 
-fn project_dependencies(
-    declared: Vec<(Vec<Repository>, IndexMap<Reference, ModuleFile>, Locking)>,
-) -> Result<Vec<ProjectModules>, Failure> {
+struct ProjectFiles {
+    repositories: Vec<Repository>,
+    modules: IndexMap<Reference, ModuleFile>,
+    components: IndexMap<Reference, ComponentFile>,
+    locking: Locking,
+}
+
+struct ProjectModules {
+    replacements: Vec<Replacement>,
+    components: Vec<ComponentRule>,
+    locking: Locking,
+}
+
+fn project_dependencies(declared: Vec<ProjectFiles>) -> Result<Vec<(Vec<Repository>, ProjectModules)>, Failure> {
     declared
         .into_iter()
         .enumerate()
-        .map(|(project, (repositories, modules, locking))| {
-            strategy::replacements(modules)
-                .map(|replacements| (repositories, replacements, locking))
-                .map_err(|error| (ProjectId::from(project), error))
+        .map(|(project, files)| {
+            let failed = |error| (ProjectId::from(project), error);
+            let replacements = strategy::replacements(files.modules).map_err(failed)?;
+            let components = strategy::components(files.components).map_err(failed)?;
+            Ok((
+                files.repositories,
+                ProjectModules {
+                    replacements,
+                    components,
+                    locking: files.locking,
+                },
+            ))
         })
         .collect()
 }
@@ -159,11 +183,9 @@ type Notations = BTreeMap<Reference, Vec<DependencyNotation>>;
 type Split = (
     TiVec<ConfigurationId, Configuration>,
     TiVec<ConfigurationId, Link>,
-    Vec<(Vec<Repository>, IndexMap<Reference, ModuleFile>, Locking)>,
+    Vec<ProjectFiles>,
     TiVec<ProjectId, (Notations, Notations)>,
 );
-
-type ProjectModules = (Vec<Repository>, Vec<Replacement>, Locking);
 
 type Link = (Vec<Reference>, Vec<Reference>, StrategyFile);
 

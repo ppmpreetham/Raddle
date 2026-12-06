@@ -1,0 +1,49 @@
+---
+source: crates/help/tests/platforms.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/core/1/core-1.pom\n<project><groupId>g</groupId><artifactId>core</artifactId><version>1</version></project>\n--- repo/g/core/1/core-1.jar\ncore1\n--- repo/g/core/2/core-2.pom\n<project><groupId>g</groupId><artifactId>core</artifactId><version>2</version></project>\n--- repo/g/core/2/core-2.jar\ncore2\n--- repo/g/databind/1/databind-1.pom\n<project><groupId>g</groupId><artifactId>databind</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>core</artifactId><version>1</version></dependency></dependencies>\n</project>\n--- repo/g/databind/1/databind-1.jar\ndatabind1\n--- repo/g/databind/2/databind-2.pom\n<project><groupId>g</groupId><artifactId>databind</artifactId><version>2</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>core</artifactId><version>2</version></dependency></dependencies>\n</project>\n--- repo/g/databind/2/databind-2.jar\ndatabind2\n--- repo/g/annotations/1/annotations-1.pom\n<project><groupId>g</groupId><artifactId>annotations</artifactId><version>1</version></project>\n--- repo/g/annotations/1/annotations-1.jar\nannotations1\n--- repo/h/lib/1/lib-1.pom\n<project><groupId>h</groupId><artifactId>lib</artifactId><version>1</version></project>\n--- repo/h/lib/1/lib-1.jar\nlib1\n--- repo/h/bom/1/bom-1.pom\n<project><groupId>h</groupId><artifactId>bom</artifactId><version>1</version><packaging>pom</packaging></project>\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[components.\"g:*\"]\nbelongs-to = [{ platform = \"g:platform\" }]\n[components.\"h:lib\"]\nbelongs-to = [{ platform = \"h:bom:1\", virtual = false }]\n[configurations.aligned]\n[configurations.missing]\n[configurations.forced.resolution-strategy]\nforce = [\"g:core:1\"]\n[configurations.conflict.resolution-strategy]\nforce = [\"g:core:1\", \"g:databind:2\"]\n[configurations.real]\n[dependencies]\naligned = [\"g:core:2\", \"g:databind:1\"]\nmissing = [\"g:core:2\", \"g:annotations:1\"]\nforced = [\"g:databind:2\"]\nconflict = [\"g:core:2\", \"g:databind:1\"]\nreal = [\"h:lib:1\"]\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+aligned
++--- g:core:2
+\--- g:databind:1 -> 2
+     \--- g:core:2
+
+conflict
++--- g:core:2 FAILED
+\--- g:databind:1 FAILED
+
+forced
+\--- g:databind:2 -> 1
+     \--- g:core:1
+
+missing
++--- g:core:2
+\--- g:annotations:1
+
+real
+\--- h:lib:1
+     \--- h:bom:1
+
+(*) - Indicates repeated occurrences of a transitive dependency subtree. Gradle expands transitive dependency subtrees only once per project; repeat occurrences only display the root of the subtree, followed by this annotation.
+
+aligned: core-2.jar databind-2.jar
+Could not resolve all files for configuration ':conflict'.
+> Could not resolve g:core:1 (Requested: g:core:2).
+> Multiple forces on different versions for virtual platform g:platform
+forced: databind-1.jar core-1.jar
+missing: core-2.jar annotations-1.jar
+real: lib-1.jar
+
+g:databind:2
+  Variant runtime:
+
+   Selection reasons:
+      - By constraint: belongs to platform g:platform:2
+      - By conflict resolution: between versions 2 and 1
+
+g:databind:1 -> 2
+\--- aligned

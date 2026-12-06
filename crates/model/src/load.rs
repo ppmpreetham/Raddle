@@ -167,6 +167,7 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
         dependencies,
         constraints,
         modules,
+        components,
         dependency_locking,
     } = file;
     let dependencies = DependencyFile {
@@ -175,6 +176,7 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
         dependencies,
         constraints,
         modules,
+        components,
         locking: dependency_locking,
     };
     let plugins = plugins
