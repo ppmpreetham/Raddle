@@ -141,7 +141,11 @@ impl<'a> ResolveState<'a> {
         known.unwrap_or_else(|| {
             let transitive = match variant {
                 Variant::Configuration(configuration) => self.build.configurations().get(configuration).is_transitive(),
-                Variant::Runtime | Variant::Module(_) | Variant::Platform => true,
+                Variant::Module(index) => match self.components[component].resolved {
+                    Resolved::Module(metadata) => metadata.variants[index].ivy.is_none_or(|ivy| ivy.transitive),
+                    Resolved::Pending | Resolved::Project | Resolved::Virtual | Resolved::Failed(_) => true,
+                },
+                Variant::Runtime | Variant::Platform => true,
             };
             let node = self.nodes.push_and_get_key(NodeState {
                 component,

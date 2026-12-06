@@ -9,6 +9,9 @@
 - `maven-local` reads `localRepository` from the user `settings.xml`, else from `$M2_HOME/conf/settings.xml`; maven merges both files and gradle makes a drive-relative windows path absolute
 - pom metadata is read for the legacy runtime view: `compile` and `runtime` scopes; with the `java` plugin gradle derives api and runtime variants from scopes
 - gradle module metadata is read only when the pom carries gradle's marker; repositories cannot change their metadata sources
+- ivy repositories read only `ivy.xml` descriptors: no gradle module metadata marker, no `extends` parent descriptor merge, no `include` configuration files, no `conflicts` or `override` sections, no `${...}` variable substitution, and exact matchers only
+- ivy dependencies keep the first `artifact` of the mapped configuration only, artifact-level `exclude` rules and `[type]` filters are ignored, and ivy configuration mappings are not applied when the target is gradle or maven metadata
+- ivy version listing reads directory listings of the pattern's `[revision]` segment only; `[revision]` patterns that span segments, `latest.status` statuses and ivy's `branch` token are not supported
 - the module metadata parser accepts any `formatVersion`, ignores component-level attributes and status, dependency `reason` and `requestedCapabilities`, constraint attributes and classifier tie-breaks between files
 - attribute compatibility, disambiguation and precedence rules come from the `jvm-ecosystem` plugin only (usage, library elements, bundling, jvm version and environment); there are no user-declared rules or attribute types, failures use the generic attribute descriptions instead of the java ecosystem describer ("compatible with Java 8"), and `jvm-ecosystem` does not install the java variant derivation strategy, so pom-only modules keep one legacy `runtime` variant
 - dependencies cannot request capabilities or declare attributes in the build file

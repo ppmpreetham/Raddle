@@ -97,10 +97,19 @@ impl Capability<'_> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IvyArtifact<'a> {
+    pub name: &'a str,
+    pub kind: &'a str,
+    pub ext: &'a str,
+    pub classifier: Option<&'a str>,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct VariantFile<'a> {
     pub name: &'a str,
     pub url: &'a str,
+    pub ivy: Option<IvyArtifact<'a>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -110,6 +119,7 @@ pub struct Variant<'a> {
     pub dependencies: &'a [Dependency<'a>],
     pub files: &'a [VariantFile<'a>],
     pub capabilities: &'a [Capability<'a>],
+    pub ivy: Option<&'a IvyConfiguration<'a>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,11 +150,27 @@ impl Pin<'_> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IvyTarget<'a> {
+    pub from: &'a str,
+    pub pattern: &'a str,
+    pub target: &'a str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IvyConfiguration<'a> {
+    pub hierarchy: &'a [&'a str],
+    pub visible: bool,
+    pub transitive: bool,
+    pub excludes: &'a [Exclude<'a>],
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Options<'a> {
     pub changing: bool,
     pub endorse: bool,
     pub pin: Pin<'a>,
+    pub ivy: &'a [IvyTarget<'a>],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -210,7 +236,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 options: Options {
                     changing,
                     endorse,
-                    pin: Pin::Free,
+                    ..Options::default()
                 },
                 excludes: excludes(declared),
                 attributes: &[],

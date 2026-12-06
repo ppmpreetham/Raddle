@@ -1,3 +1,6 @@
+mod repository;
+mod rules;
+
 use std::{collections::BTreeMap, fmt, path::Path as FsPath};
 
 use indexmap::IndexMap;
@@ -9,14 +12,19 @@ use thiserror::Error;
 use toml::Spanned;
 
 use super::{
-    AttributeValue, Credentials, Exclude, ModuleDependency, NotationError, Repository, RichVersion,
+    AttributeValue, Credentials, Exclude, IvyRepository, IvyRoot, ModuleDependency, NotationError, Repository,
+    RichVersion,
     config::{
-        DEFAULT_REPOSITORY_NAME, FLAT_DIR_NAME, GOOGLE_NAME, GOOGLE_URL, MAVEN_CENTRAL_NAME, MAVEN_CENTRAL_URL,
-        MAVEN_LOCAL_NAME, REMOTE_SCHEMES,
+        DEFAULT_REPOSITORY_NAME, FLAT_DIR_NAME, GOOGLE_NAME, GOOGLE_URL, GRADLE_ARTIFACT_PATTERN, GRADLE_IVY_PATTERN,
+        IVY_ARTIFACT_PATTERN, IVY_REPOSITORY_NAME, MAVEN_CENTRAL_NAME, MAVEN_CENTRAL_URL, MAVEN_LOCAL_NAME,
+        REMOTE_SCHEMES,
     },
     name::{Configuration as ConfigurationNoun, Name},
     resolution::{FailOn, LockMode},
 };
+
+pub use repository::RepositoryFile;
+pub use rules::{CapabilityChoice, CapabilityRuleFile, SelectorFile, StrategyFile, SubstitutionFile};
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
@@ -31,105 +39,6 @@ pub struct ConfigurationFile {
     pub resolution_strategy: Option<StrategyFile>,
     #[serde(default)]
     pub attributes: IndexMap<String, AttributeValue>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
-pub enum RepositoryFile {
-    Maven(MavenFile),
-    MavenLocal,
-    MavenCentral,
-    Google,
-    FlatDir(Vec<String>),
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-pub enum MavenFile {
-    Url(String),
-    Table(MavenTable),
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MavenTable {
-    url: String,
-    name: Option<String>,
-    credentials: Option<CredentialsFile>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum CredentialsKind {
-    Password,
-    Header,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
-pub enum CredentialsFile {
-    Properties(CredentialsKind),
-    Password { username: String, password: String },
-    Header { header: String, value: String },
-}
-
-fn uniquify(proposed: &str, taken: &[String]) -> String {
-    if !taken.iter().any(|name| name == proposed) {
-        return proposed.to_owned();
-    }
-    (2..=taken.len() + 1)
-        .map(|index| format!("{proposed}{index}"))
-        .find(|name| !taken.contains(name))
-        .unwrap_or_default()
-}
-
-impl RepositoryFile {
-    const fn default_name(&self) -> &'static str {
-        match self {
-            Self::Maven(_) => DEFAULT_REPOSITORY_NAME,
-            Self::MavenLocal => MAVEN_LOCAL_NAME,
-            Self::MavenCentral => MAVEN_CENTRAL_NAME,
-            Self::Google => GOOGLE_NAME,
-            Self::FlatDir(_) => FLAT_DIR_NAME,
-        }
-    }
-
-    pub fn located(self, dir: &FsPath, taken: &mut Vec<String>) -> Repository {
-        let explicit = match &self {
-            Self::Maven(MavenFile::Table(MavenTable { name: Some(name), .. })) => Some(name.to_owned()),
-            Self::Maven(_) | Self::MavenLocal | Self::MavenCentral | Self::Google | Self::FlatDir(_) => None,
-        };
-        let name = explicit.unwrap_or_else(|| uniquify(self.default_name(), taken));
-        taken.push(name);
-        let name = taken.last().map_or(DEFAULT_REPOSITORY_NAME, String::as_str);
-        match self {
-            Self::Maven(MavenFile::Url(url)) if REMOTE_SCHEMES.iter().any(|scheme| url.starts_with(scheme)) => {
-                Repository::Remote(url, None)
-            }
-            Self::Maven(MavenFile::Table(MavenTable { url, credentials, .. }))
-                if REMOTE_SCHEMES.iter().any(|scheme| url.starts_with(scheme)) =>
-            {
-                let credentials = credentials.map(|credentials| match credentials {
-                    CredentialsFile::Properties(CredentialsKind::Password) => {
-                        Credentials::PasswordProperties(name.to_owned())
-                    }
-                    CredentialsFile::Properties(CredentialsKind::Header) => {
-                        Credentials::HeaderProperties(name.to_owned())
-                    }
-                    CredentialsFile::Password { username, password } => Credentials::Password { username, password },
-                    CredentialsFile::Header { header, value } => Credentials::Header { name: header, value },
-                });
-                Repository::Remote(url, credentials)
-            }
-            Self::Maven(MavenFile::Url(url) | MavenFile::Table(MavenTable { url, .. })) => {
-                Repository::Maven(dir.join(url))
-            }
-            Self::MavenLocal => Repository::MavenLocal,
-            Self::MavenCentral => Repository::Remote(MAVEN_CENTRAL_URL.to_owned(), None),
-            Self::Google => Repository::Remote(GOOGLE_URL.to_owned(), None),
-            Self::FlatDir(dirs) => Repository::FlatDir(dirs.into_iter().map(|path| dir.join(path)).collect()),
-        }
-    }
 }
 
 #[derive(Debug, Default)]
@@ -314,121 +223,5 @@ impl<'de> Visitor<'de> for NotationVisitor {
 impl<'de> Deserialize<'de> for DependencyNotation {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         deserializer.deserialize_any(NotationVisitor)
-    }
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
-pub struct StrategyFile {
-    #[serde(default)]
-    pub force: Vec<Spanned<String>>,
-    #[serde(default)]
-    pub fail_on: Vec<FailOn>,
-    #[serde(default)]
-    pub substitute: Vec<SubstitutionFile>,
-    #[serde(default)]
-    pub capabilities: Vec<CapabilityRuleFile>,
-    pub dependency_locking: Option<bool>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
-pub struct CapabilityRuleTable {
-    pub capability: Option<Spanned<String>>,
-    #[serde(default)]
-    pub select_highest_version: bool,
-    pub select: Option<Spanned<String>>,
-    pub variant: Option<String>,
-    pub because: Option<String>,
-}
-
-#[derive(Debug)]
-pub enum CapabilityChoice {
-    Highest,
-    Select {
-        select: Spanned<String>,
-        variant: Option<String>,
-    },
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(try_from = "CapabilityRuleTable")]
-pub struct CapabilityRuleFile {
-    pub capability: Option<Spanned<String>>,
-    pub choice: CapabilityChoice,
-    pub because: Option<String>,
-}
-
-#[derive(Debug, Error)]
-pub enum CapabilityRuleProblem {
-    #[error("A capability rule declares exactly one of 'select-highest-version' or 'select'.")]
-    Choice,
-    #[error("A capability rule declares 'variant' only together with 'select'.")]
-    Variant,
-}
-
-impl TryFrom<CapabilityRuleTable> for CapabilityRuleFile {
-    type Error = CapabilityRuleProblem;
-
-    fn try_from(table: CapabilityRuleTable) -> Result<Self, CapabilityRuleProblem> {
-        let choice = match (table.select_highest_version, table.select, table.variant) {
-            (true, None, None) => CapabilityChoice::Highest,
-            (true, None, Some(_)) => return Err(CapabilityRuleProblem::Variant),
-            (false, Some(select), variant) => CapabilityChoice::Select { select, variant },
-            (true, Some(_), _) | (false, None, _) => return Err(CapabilityRuleProblem::Choice),
-        };
-        Ok(Self {
-            capability: table.capability,
-            choice,
-            because: table.because,
-        })
-    }
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
-pub struct SubstitutionTable {
-    pub module: Option<Spanned<String>>,
-    pub project: Option<Spanned<String>>,
-    pub using: Option<Spanned<String>>,
-    pub using_project: Option<Spanned<String>>,
-    #[serde(rename = "because")]
-    pub _because: Option<String>,
-}
-
-#[derive(Debug)]
-pub enum SelectorFile {
-    Module(Spanned<String>),
-    Project(Spanned<String>),
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(try_from = "SubstitutionTable")]
-pub struct SubstitutionFile {
-    pub substituted: SelectorFile,
-    pub target: SelectorFile,
-}
-
-#[derive(Debug, Error)]
-pub enum SubstitutionProblem {
-    #[error("A substitution declares exactly one of 'module' or 'project'.")]
-    Substituted,
-    #[error("A substitution declares exactly one of 'using' or 'using-project'.")]
-    Target,
-}
-
-impl TryFrom<SubstitutionTable> for SubstitutionFile {
-    type Error = SubstitutionProblem;
-
-    fn try_from(table: SubstitutionTable) -> Result<Self, SubstitutionProblem> {
-        let selector = |module, project, problem| match (module, project) {
-            (Some(module), None) => Ok(SelectorFile::Module(module)),
-            (None, Some(project)) => Ok(SelectorFile::Project(project)),
-            _ => Err(problem),
-        };
-        Ok(Self {
-            substituted: selector(table.module, table.project, SubstitutionProblem::Substituted)?,
-            target: selector(table.using, table.using_project, SubstitutionProblem::Target)?,
-        })
     }
 }

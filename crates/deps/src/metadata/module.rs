@@ -8,7 +8,7 @@ use json::{AttributeJson, Attributes, CapabilityJson, DependencyJson, ModuleFile
 use super::{
     config::{
         BACKSLASH, CATEGORY_ATTRIBUTE, ENFORCED_APPENDIX, ENFORCED_PLATFORM, ENFORCED_PREFIX, FORMAT_VERSION,
-        LEGACY_USAGES, LIBRARY_ELEMENTS_ATTRIBUTE, REGULAR_PLATFORM, USAGE_ATTRIBUTE,
+        LEGACY_USAGES, LIBRARY_ELEMENTS_ATTRIBUTE, REGULAR_PLATFORM, USAGE_ATTRIBUTE, WILDCARD,
     },
     descriptor::{
         Artifact, Attribute, AttributeValue, Capability, Coordinates, Dependency, Exclude, Options, Pin, Target,
@@ -98,15 +98,10 @@ impl<'a> Arena<'a> {
                 })
             })
             .transpose()?;
+        let named = |value: Option<Text<'a>>| value.map(|value| self.text(value)).filter(|value| *value != WILDCARD);
         let excludes = dependency.excludes.into_iter().map(|exclude| Exclude {
-            group: exclude
-                .group
-                .map(|group| self.text(group))
-                .filter(|group| *group != "*"),
-            module: exclude
-                .module
-                .map(|module| self.text(module))
-                .filter(|module| *module != "*"),
+            group: named(exclude.group),
+            module: named(exclude.module),
         });
         Ok(Dependency {
             target: Target::Module {
@@ -158,6 +153,7 @@ impl<'a> Arena<'a> {
                 Ok(VariantFile {
                     name: self.defined(file.name, "name", &at)?,
                     url,
+                    ivy: None,
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -193,30 +189,29 @@ impl<'a> Arena<'a> {
         } else {
             Vec::new()
         };
-        listed.into_iter().enumerate().try_for_each(|(index, dependency)| {
-            let dependency = self.dependency(dependency, false, &format!("{at}/dependencies/{index}"))?;
+        let listed = listed
+            .into_iter()
+            .enumerate()
+            .map(|(index, dependency)| (dependency, false, format!("{at}/dependencies/{index}")));
+        let constraints = variant
+            .dependency_constraints
+            .into_iter()
+            .enumerate()
+            .map(|(index, dependency)| (dependency, true, format!("{at}/dependencyConstraints/{index}")));
+        listed.chain(constraints).try_for_each(|(dependency, constraint, at)| {
+            let dependency = self.dependency(dependency, constraint, &at)?;
             if !dependencies.contains(&dependency) {
                 dependencies.push(dependency);
             }
             Ok::<_, String>(())
         })?;
-        variant
-            .dependency_constraints
-            .into_iter()
-            .enumerate()
-            .try_for_each(|(index, dependency)| {
-                let dependency = self.dependency(dependency, true, &format!("{at}/dependencyConstraints/{index}"))?;
-                if !dependencies.contains(&dependency) {
-                    dependencies.push(dependency);
-                }
-                Ok::<_, String>(())
-            })?;
         Ok(Variant {
             name,
             attributes,
             dependencies: dependencies.into_bump_slice(),
             files: self.0.alloc_slice_copy(&files),
             capabilities: self.capabilities(variant.capabilities, &at)?,
+            ivy: None,
         })
     }
 }

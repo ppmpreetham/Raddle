@@ -7,15 +7,16 @@ use bumpalo::{Bump, collections::Vec as ArenaVec};
 
 use pom::{Chain, Pom, PomDependency, first_wins, with_defaults};
 
+mod ivy;
 mod module;
 mod pom;
 
 use super::{
     config::{
-        self, GRADLE_METADATA_MARKERS, JAR_EXTENSION, JAR_TYPES, KNOWN_SCOPES, MAVEN_SELECTORS, MODULE_SEPARATOR,
-        PARENT_DEPTH, POM_EXTENSION, RUNTIME_SCOPES, SNAPSHOT_SUFFIX, TYPE_CLASSIFIERS, WILDCARD,
+        self, GRADLE_METADATA_MARKERS, JAR_EXTENSION, KNOWN_SCOPES, MODULE_SEPARATOR, PARENT_DEPTH, POM_EXTENSION,
+        RUNTIME_SCOPES, SNAPSHOT_SUFFIX,
     },
-    descriptor::{self, Artifact, Coordinates, Dependency, Exclude, Metadata, Options, Target},
+    descriptor::{self, Coordinates, Dependency, Metadata, Options, Target},
     error::Failure,
     repository::{self, Repositories, Root},
     version::{self, Requested},
@@ -41,6 +42,15 @@ fn locate<'a>(
     let mut locations = Vec::new();
     for (index, root) in repositories.roots() {
         let root = root?;
+        if let Some(candidates) = repository::ivy_descriptors(root, group, name, version) {
+            for candidate in &candidates {
+                if let Some(path) = repositories.fetch(index, candidate, (group, name, version))? {
+                    return ivy::read(arena, &path, index, (group, version));
+                }
+            }
+            locations.extend(candidates);
+            continue;
+        }
         if let Some(location) = repository::pom(root, group, name, version) {
             if let Some(path) = repositories.fetch(index, &location, (group, name, version))? {
                 return redirected(repositories, root, arena, (index, module, version), &path)
@@ -172,7 +182,7 @@ fn pom<'a>(
                 && RUNTIME_SCOPES.contains(&scope)
                 && !(declared.group == group && declared.artifact == artifact)
         })
-        .map(|declared| dependency(arena, declared));
+        .map(|declared| pom::dependency(arena, declared));
     Ok(arena.alloc(Metadata {
         repository,
         changing: version.ends_with(SNAPSHOT_SUFFIX),
@@ -241,55 +251,4 @@ fn parse(path: PathBuf) -> Result<Pom, Failure> {
         .map_err(|error| error.to_string())
         .and_then(|text| Pom::parse(&text));
     parsed.map_err(|message| Failure::Pom { path, message })
-}
-
-fn dependency(arena: &Bump, declared: PomDependency) -> Dependency<'_> {
-    let PomDependency {
-        group,
-        artifact,
-        version,
-        kind,
-        classifier,
-        exclusions,
-        ..
-    } = declared;
-    let artifact_named = classifier.is_some() || kind != JAR_EXTENSION;
-    let classifier = classifier.as_deref().or_else(|| {
-        TYPE_CLASSIFIERS
-            .iter()
-            .find(|(known, _)| *known == kind)
-            .map(|(_, classifier)| *classifier)
-    });
-    let extension = if JAR_TYPES.contains(&kind.as_str()) {
-        JAR_EXTENSION
-    } else {
-        &kind
-    };
-    let selector = MAVEN_SELECTORS
-        .iter()
-        .find(|(maven, _)| *maven == version)
-        .map_or(version.as_str(), |(_, selector)| selector);
-    let wildcard = |value: &str| (value != WILDCARD).then(|| &*arena.alloc_str(value));
-    Dependency {
-        target: Target::Module {
-            module: Coordinates {
-                group: arena.alloc_str(&group),
-                name: arena.alloc_str(&artifact),
-            },
-            version: Requested::Required(arena.alloc_str(selector)),
-        },
-        configuration: None,
-        artifact: artifact_named.then(|| Artifact {
-            classifier: classifier.map(|classifier| &*arena.alloc_str(classifier)),
-            extension: Some(arena.alloc_str(extension)),
-        }),
-        transitive: true,
-        constraint: false,
-        options: Options::default(),
-        excludes: arena.alloc_slice_fill_iter(exclusions.iter().map(|(group, module)| Exclude {
-            group: wildcard(group),
-            module: wildcard(module),
-        })),
-        attributes: &[],
-    }
 }

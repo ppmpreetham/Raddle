@@ -4,7 +4,16 @@ mod chain;
 
 pub use chain::{Chain, first_wins, with_defaults};
 
-use super::config::{self, ABSENT_PROPERTY, IMPORT_SCOPE, POM_ROOTS, TRUE};
+use bumpalo::Bump;
+
+use super::{
+    config::{
+        self, ABSENT_PROPERTY, IMPORT_SCOPE, JAR_EXTENSION, JAR_TYPES, MAVEN_SELECTORS, POM_ROOTS, TRUE,
+        TYPE_CLASSIFIERS, WILDCARD,
+    },
+    descriptor::{Artifact, Coordinates as Module, Dependency, Exclude, Options, Target},
+    version::Requested,
+};
 
 #[derive(Debug, Default)]
 struct Coordinates {
@@ -164,5 +173,56 @@ fn element(node: Node<'_, '_>) -> Element {
             .map(|exclusion| (text_of(exclusion, "groupId"), text_of(exclusion, "artifactId")))
             .filter(|(group, artifact)| group.is_some() || artifact.is_some())
             .collect(),
+    }
+}
+
+pub fn dependency(arena: &Bump, declared: PomDependency) -> Dependency<'_> {
+    let PomDependency {
+        group,
+        artifact,
+        version,
+        kind,
+        classifier,
+        exclusions,
+        ..
+    } = declared;
+    let artifact_named = classifier.is_some() || kind != JAR_EXTENSION;
+    let classifier = classifier.as_deref().or_else(|| {
+        TYPE_CLASSIFIERS
+            .iter()
+            .find(|(known, _)| *known == kind)
+            .map(|(_, classifier)| *classifier)
+    });
+    let extension = if JAR_TYPES.contains(&kind.as_str()) {
+        JAR_EXTENSION
+    } else {
+        &kind
+    };
+    let selector = MAVEN_SELECTORS
+        .iter()
+        .find(|(maven, _)| *maven == version)
+        .map_or(version.as_str(), |(_, selector)| selector);
+    let wildcard = |value: &str| (value != WILDCARD).then(|| &*arena.alloc_str(value));
+    Dependency {
+        target: Target::Module {
+            module: Module {
+                group: arena.alloc_str(&group),
+                name: arena.alloc_str(&artifact),
+            },
+            version: Requested::Required(arena.alloc_str(selector)),
+        },
+        configuration: None,
+        artifact: artifact_named.then(|| Artifact {
+            classifier: classifier.map(|classifier| &*arena.alloc_str(classifier)),
+            extension: Some(arena.alloc_str(extension)),
+        }),
+        transitive: true,
+        constraint: false,
+        options: Options::default(),
+        excludes: arena.alloc_slice_fill_iter(exclusions.iter().map(|(group, module)| Exclude {
+            group: wildcard(group),
+            module: wildcard(module),
+        })),
+        attributes: &[],
     }
 }

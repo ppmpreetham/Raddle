@@ -1,5 +1,6 @@
 mod auth;
 mod local;
+mod pattern;
 mod remote;
 
 use std::{
@@ -8,14 +9,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use raddle_model::{Build, ProjectId, Repository};
+use raddle_model::{Build, IvyRepository, ProjectId, Repository};
 use roxmltree::Document;
 
 use super::{
     config::{self, GROUP_SEPARATOR, METADATA_FILE, MODULE_EXTENSION, MODULE_SEPARATOR, PATH_SEPARATOR, POM_EXTENSION},
-    descriptor::Location,
+    descriptor::{self, Location, VariantFile},
     error::{self, Failure},
 };
+use pattern::Tokens;
 use remote::Remote;
 
 #[derive(Debug, Clone, Copy)]
@@ -23,6 +25,7 @@ pub enum Root<'a> {
     Maven(&'a Path),
     Flat(&'a [PathBuf]),
     Remote(&'a str),
+    Ivy(&'a IvyRepository),
 }
 
 fn file_name(artifact: &str, version: Option<&str>, classifier: Option<&str>, extension: &str) -> String {
@@ -50,7 +53,7 @@ fn module_location(root: Root<'_>, group: &str, name: &str, file: &[&str]) -> Op
                 |url, part| format!("{url}{PATH_SEPARATOR}{part}"),
             )))
         }
-        Root::Flat(_) => None,
+        Root::Flat(_) | Root::Ivy(_) => None,
     }
 }
 
@@ -64,8 +67,31 @@ pub fn module(root: Root<'_>, group: &str, name: &str, version: &str) -> Option<
     module_location(root, group, name, &[version, &file])
 }
 
-pub fn variant_file(root: Root<'_>, group: &str, name: &str, version: &str, url: &str) -> Option<Location> {
-    module_location(root, group, name, &[version, url])
+pub fn variant_file(root: Root<'_>, group: &str, name: &str, version: &str, file: &VariantFile<'_>) -> Vec<Location> {
+    match (root, file.ivy) {
+        (Root::Ivy(repository), Some(artifact)) => pattern::artifacts(
+            repository,
+            &Tokens {
+                organisation: group,
+                module: name,
+                revision: Some(version),
+                artifact: artifact.name,
+                kind: artifact.kind,
+                ext: artifact.ext,
+                classifier: artifact.classifier,
+            },
+        ),
+        _ => module_location(root, group, name, &[version, file.url])
+            .into_iter()
+            .collect(),
+    }
+}
+
+pub fn ivy_descriptors(root: Root<'_>, group: &str, name: &str, version: &str) -> Option<Vec<Location>> {
+    match root {
+        Root::Ivy(repository) => Some(pattern::descriptors(repository, group, name, version)),
+        Root::Maven(_) | Root::Flat(_) | Root::Remote(_) => None,
+    }
 }
 
 pub fn artifacts(
@@ -84,6 +110,18 @@ pub fn artifacts(
                     .map(|version| Location::Path(dir.join(file_name(name, version, classifier, extension))))
             })
             .collect(),
+        Root::Ivy(repository) => pattern::artifacts(
+            repository,
+            &Tokens {
+                organisation: group,
+                module: name,
+                revision: Some(version),
+                artifact: name,
+                kind: extension,
+                ext: extension,
+                classifier,
+            },
+        ),
         Root::Maven(_) | Root::Remote(_) => {
             let file = file_name(name, Some(version), classifier, extension);
             module_location(root, group, name, &[version, &file])
@@ -111,11 +149,12 @@ impl<'b> Repositories<'b> {
             auth: declared
                 .iter()
                 .map(|repository| match repository {
-                    Repository::Remote(_, Some(credentials)) => Some(auth::header(build, project, credentials)),
-                    Repository::Remote(_, None)
-                    | Repository::Maven(_)
-                    | Repository::MavenLocal
-                    | Repository::FlatDir(_) => None,
+                    Repository::Remote(_, credentials) | Repository::Ivy(IvyRepository { credentials, .. }) => {
+                        credentials
+                            .as_ref()
+                            .map(|credentials| auth::header(build, project, credentials))
+                    }
+                    Repository::Maven(_) | Repository::MavenLocal | Repository::FlatDir(_) => None,
                 })
                 .collect(),
             remote: Remote::new(properties.gradle_user_home(), properties.is_offline()),
@@ -137,6 +176,10 @@ impl<'b> Repositories<'b> {
                 Some(Ok(_)) | None => Ok(Root::Remote(url)),
             },
             Repository::FlatDir(dirs) => Ok(Root::Flat(dirs)),
+            Repository::Ivy(ivy) => match &self.auth[index] {
+                Some(Err(message)) => Err(Failure::Local(message.to_owned())),
+                Some(Ok(_)) | None => Ok(Root::Ivy(ivy)),
+            },
             Repository::MavenLocal => match &self.local {
                 Some(Ok(root)) => Ok(Root::Maven(root)),
                 Some(Err(message)) => Err(Failure::Local(message.to_owned())),
@@ -192,6 +235,11 @@ impl<'b> Repositories<'b> {
         (group, name): (&str, &str),
         versions: &mut Vec<String>,
     ) -> Result<Option<Location>, Failure> {
+        if let Root::Ivy(ivy) = root {
+            return pattern::versions(ivy, (group, name), versions, |url| {
+                self.remote.text(url, self.header(repository))
+            });
+        }
         let Some(location) = module_location(root, group, name, &[METADATA_FILE]) else {
             return Ok(None);
         };

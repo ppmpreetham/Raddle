@@ -211,6 +211,18 @@ impl<'a> ResolveState<'a> {
         });
     }
 
+    pub fn node_excludes(&self, node: NodeId) -> &'a [super::descriptor::Exclude<'a>] {
+        match (
+            self.nodes[node].variant,
+            self.components[self.nodes[node].component].resolved,
+        ) {
+            (Variant::Module(index), Resolved::Module(metadata)) => {
+                metadata.variants[index].ivy.map_or(&[][..], |ivy| ivy.excludes)
+            }
+            _ => &[],
+        }
+    }
+
     pub fn node_strong_opinion(&self, node: NodeId) -> bool {
         self.nodes[node]
             .incoming

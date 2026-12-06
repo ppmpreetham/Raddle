@@ -107,6 +107,8 @@ pub enum Failure {
     MavenMetadata { location: Location },
     #[error("Could not parse module metadata {}: {message}", .path.display())]
     ModuleMetadata { path: PathBuf, message: String },
+    #[error("Could not parse Ivy file {}: {message}", .path.display())]
+    IvyFile { path: PathBuf, message: String },
     #[error("Could not parse POM {}: {message}", .path.display())]
     Pom { path: PathBuf, message: String },
     #[error("Could not find {file} ({notation}).{}", Locations(.locations))]

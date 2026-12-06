@@ -1,5 +1,6 @@
 mod catalog;
 mod module;
+mod repository;
 mod version;
 
 use std::{fmt, iter, path::PathBuf, slice};
@@ -14,6 +15,7 @@ use typed_index_collections::{TiSlice, TiVec};
 pub(crate) use catalog::normalized;
 pub(crate) use catalog::{Catalog, CatalogVersion, Library};
 pub use module::{Exclude, Module, ModuleDependency};
+pub use repository::{Credentials, IvyRepository, IvyRoot, Repository};
 pub use version::{RichVersion, VersionConstraint};
 
 use super::{
@@ -62,22 +64,6 @@ pub enum AttributeValue {
     Flag(bool),
     Number(i64),
     Text(String),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Credentials {
-    Password { username: String, password: String },
-    Header { name: String, value: String },
-    PasswordProperties(String),
-    HeaderProperties(String),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Repository {
-    Maven(PathBuf),
-    Remote(String, Option<Credentials>),
-    MavenLocal,
-    FlatDir(Vec<PathBuf>),
 }
 
 #[derive(Debug)]

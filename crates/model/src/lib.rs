@@ -15,8 +15,8 @@ mod task;
 pub use action::{Action, Command, FilePattern, FileSource, MissingValue};
 pub use config::SEPARATOR;
 pub use dependency::{
-    AttributeValue, Configuration, Configurations, Credentials, Declared, Exclude, Module, ModuleDependency,
-    Repository, VersionConstraint,
+    AttributeValue, Configuration, Configurations, Credentials, Declared, Exclude, IvyRepository, IvyRoot, Module,
+    ModuleDependency, Repository, VersionConstraint,
 };
 pub use error::{CatalogError, LoadError, LoadErrorKind, NotationError, ReferenceError};
 pub use load::load;

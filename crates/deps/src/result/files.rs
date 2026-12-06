@@ -60,9 +60,7 @@ pub fn into_files<'b>(
                 variant,
             } => variant.files.iter().try_for_each(|file| {
                 let found = resolution.find(repository, (module.group, module.name, version), |root| {
-                    repository::variant_file(root, module.group, module.name, version, file.url)
-                        .into_iter()
-                        .collect()
+                    repository::variant_file(root, module.group, module.name, version, file)
                 })?;
                 found
                     .map(|path| files.push(File::Path(path)))

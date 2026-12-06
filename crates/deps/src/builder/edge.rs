@@ -75,6 +75,19 @@ impl<'a> ResolveState<'a> {
                 self.modules[module].platform.orphans.push(edge);
                 return;
             }
+            Resolved::Module(metadata) if metadata.variants.iter().any(|variant| variant.ivy.is_some()) => {
+                match self.select_ivy(edge, target, metadata) {
+                    Ok(indices) => indices.into_iter().for_each(|index| {
+                        let node = self.node(target, Variant::Module(index));
+                        let node = self.capability_target(node);
+                        if !self.edges[edge].targets.contains(&node) {
+                            self.edges[edge].targets.push(node);
+                        }
+                    }),
+                    Err(reason) => self.fail_edge(edge, reason),
+                }
+                return;
+            }
             Resolved::Module(metadata) if !metadata.variants.is_empty() => {
                 match self.select_variant(edge, target, metadata) {
                     Ok(index) => Variant::Module(index),

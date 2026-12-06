@@ -13,6 +13,7 @@ use ureq::{
     Agent, Body, Error,
     http::{Response, StatusCode, header::LOCATION},
 };
+use url::Url;
 
 use super::{
     config::{
@@ -174,10 +175,12 @@ impl Remote {
         let Some((name, value)) = header else {
             return self.agent.get(url).call();
         };
-        let mut current = Cow::Borrowed(url);
+        let Ok(mut current) = Url::parse(url) else {
+            return self.agent.get(url).call();
+        };
         let mut header = Some((name, value));
         for _ in 0..MAX_REDIRECTS {
-            let request = self.agent.get(current.as_ref()).config().max_redirects(0).build();
+            let request = self.agent.get(current.as_str()).config().max_redirects(0).build();
             let request = match header {
                 Some((name, value)) => request.header(name, value),
                 None => request,
@@ -192,11 +195,16 @@ impl Remote {
             let Some(target) = target else {
                 return Ok(response);
             };
-            let next = redirect_target(&current, target);
-            if host(&next) != host(&current) {
+            let Ok(next) = current.join(target) else {
+                return Ok(response);
+            };
+            let same_origin = next.scheme() == current.scheme()
+                && next.host_str() == current.host_str()
+                && next.port_or_known_default() == current.port_or_known_default();
+            if !same_origin {
                 header = None;
             }
-            current = Cow::Owned(next);
+            current = next;
         }
         Err(Error::TooManyRedirects)
     }
@@ -274,21 +282,4 @@ fn resource(url: &str, reason: String) -> Failure {
         url: url.to_owned(),
         reason: Reason(reason),
     }
-}
-
-fn host(url: &str) -> &str {
-    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-    rest.split(PATH_SEPARATOR).next().unwrap_or(rest)
-}
-
-fn redirect_target(current: &str, target: &str) -> String {
-    if target.contains("://") {
-        return target.to_owned();
-    }
-    let scheme = current.split_once("://").map_or("", |(scheme, _)| scheme);
-    if target.starts_with(PATH_SEPARATOR) {
-        return format!("{scheme}://{}{target}", host(current));
-    }
-    let base = current.rsplit_once(PATH_SEPARATOR).map_or(current, |(base, _)| base);
-    format!("{base}{PATH_SEPARATOR}{target}")
 }

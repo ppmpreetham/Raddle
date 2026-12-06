@@ -42,3 +42,8 @@ pub(crate) const MAVEN_LOCAL_NAME: &str = "MavenLocal";
 pub(crate) const MAVEN_CENTRAL_NAME: &str = "MavenRepo";
 pub(crate) const GOOGLE_NAME: &str = "Google";
 pub(crate) const FLAT_DIR_NAME: &str = "flatDir";
+pub(crate) const IVY_REPOSITORY_NAME: &str = "ivy";
+pub(crate) const GRADLE_ARTIFACT_PATTERN: &str =
+    "[organisation]/[module]/[revision]/[artifact]-[revision](-[classifier])(.[ext])";
+pub(crate) const GRADLE_IVY_PATTERN: &str = "[organisation]/[module]/[revision]/ivy-[revision].xml";
+pub(crate) const IVY_ARTIFACT_PATTERN: &str = "[organisation]/[module]/[revision]/[type]s/[artifact](.[ext])";

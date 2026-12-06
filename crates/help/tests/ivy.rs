@@ -1,0 +1,114 @@
+use raddle_model::{Projects, StartParameter, load};
+use raddle_plan::Invocation;
+use raddle_testing::{assert_fixture_snapshot, indoc, unpack};
+
+const IVY: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- ivy-repo/org/lib/1.0/ivy-1.0.xml
+    <ivy-module version="2.0">
+      <info organisation="org" module="lib" revision="1.0" status="release"/>
+      <configurations>
+        <conf name="compile"/>
+        <conf name="runtime" extends="compile"/>
+        <conf name="default" extends="runtime"/>
+        <conf name="test" visibility="private" extends="runtime"/>
+      </configurations>
+      <publications>
+        <artifact name="lib" type="jar" conf="compile"/>
+        <artifact name="lib" type="jar" e:classifier="tests" xmlns:e="http://ant.apache.org/ivy/extra" conf="test"/>
+      </publications>
+      <dependencies>
+        <dependency org="org" name="util" rev="2.+" conf="compile->default"/>
+        <dependency org="org" name="helper" rev="1.0" conf="runtime->@"/>
+        <dependency org="org" name="tools" rev="1.0" conf="test->default"/>
+        <dependency org="org" name="extras" rev="1.0" conf="runtime->optional(default)"/>
+        <exclude org="org" module="unwanted"/>
+      </dependencies>
+    </ivy-module>
+    --- ivy-repo/org/lib/1.0/lib-1.0.jar
+    lib
+    --- ivy-repo/org/util/2.0/ivy-2.0.xml
+    <ivy-module version="2.0"><info organisation="org" module="util" revision="2.0"/></ivy-module>
+    --- ivy-repo/org/util/2.0/util-2.0.jar
+    util20
+    --- ivy-repo/org/util/2.1/ivy-2.1.xml
+    <ivy-module version="2.0">
+      <info organisation="org" module="util" revision="2.1"/>
+      <dependencies><dependency org="org" name="unwanted" rev="1.0"/></dependencies>
+    </ivy-module>
+    --- ivy-repo/org/util/2.1/util-2.1.jar
+    util21
+    --- ivy-repo/org/helper/1.0/ivy-1.0.xml
+    <ivy-module version="2.0">
+      <info organisation="org" module="helper" revision="1.0"/>
+      <configurations><conf name="runtime"/><conf name="default" extends="runtime"/></configurations>
+      <publications><artifact name="helper" conf="runtime"/><artifact name="helper-extra" conf="default"/></publications>
+    </ivy-module>
+    --- ivy-repo/org/helper/1.0/helper-1.0.jar
+    helper
+    --- ivy-repo/org/helper/1.0/helper-extra-1.0.jar
+    helperextra
+    --- ivy-repo/org/extras/1.0/ivy-1.0.xml
+    <ivy-module version="2.0"><info organisation="org" module="extras" revision="1.0"/></ivy-module>
+    --- ivy-repo/org/extras/1.0/extras-1.0.jar
+    extras
+    --- ivy-repo/org/unwanted/1.0/ivy-1.0.xml
+    <ivy-module version="2.0"><info organisation="org" module="unwanted" revision="1.0"/></ivy-module>
+    --- ivy-repo/org/unwanted/1.0/unwanted-1.0.jar
+    unwanted
+    --- ivy-repo/org/broken/1.0/ivy-1.0.xml
+    <ivy-module version="2.0">
+      <info organisation="org" module="broken" revision="1.0"/>
+      <dependencies><dependency org="org" name="helper" rev="1.0" conf="default->missing"/></dependencies>
+    </ivy-module>
+    --- pattern-repo/com/acme/thing/3/thing-3.ivy
+    <ivy-module version="2.0"><info organisation="com.acme" module="thing" revision="3"/></ivy-module>
+    --- pattern-repo/com/acme/thing/3/thing-3.jar
+    thing
+    --- build.toml
+    repositories = [
+        { ivy = "ivy-repo" },
+        { ivy = { url = "pattern-repo", layout = "pattern", m2compatible = true, artifact-patterns = ["[organisation]/[module]/[revision]/[artifact]-[revision].[ext]"], ivy-patterns = ["[organisation]/[module]/[revision]/[module]-[revision].ivy"] } },
+    ]
+    [configurations.runtime]
+    [configurations.broken]
+    [configurations.pattern]
+    [dependencies]
+    runtime = ["org:lib:1.0"]
+    broken = ["org:broken:1.0"]
+    pattern = ["com.acme:thing:3"]
+"#};
+
+#[test]
+fn ivy_repositories_resolve_like_gradle() {
+    let dir = unpack(IVY).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let configurations = build.configurations();
+    let files = configurations
+        .of(Projects::ROOT)
+        .map(|id| match raddle_deps::files(&build, id) {
+            Ok(files) => {
+                let names = files
+                    .iter()
+                    .filter_map(|file| match file {
+                        raddle_deps::File::Path(path) => {
+                            path.file_name().map(|name| name.to_string_lossy().into_owned())
+                        }
+                        raddle_deps::File::Pattern(..) => None,
+                    })
+                    .collect::<Vec<_>>();
+                format!("{}: {}", configurations.get(id).name(), names.join(" "))
+            }
+            Err(error) => std::iter::successors(std::error::Error::source(&error), |&cause| cause.source())
+                .fold(error.to_string(), |message, cause| format!("{message}\n> {cause}")),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let report = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::Dependencies { configuration: None },
+    );
+    assert_fixture_snapshot!(IVY, format!("{report}\n{files}\n"));
+}

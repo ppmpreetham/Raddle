@@ -1,5 +1,6 @@
 mod capability;
 mod chooser;
+mod ivy;
 mod platform;
 mod select;
 mod selector;

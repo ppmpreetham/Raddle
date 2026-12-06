@@ -31,7 +31,14 @@ impl<'a> ResolveState<'a> {
             let exclusions = self.exclusions(edge);
             Some(intersection.map_or(exclusions, |known| self.exclusions.all_of(known, exclusions)))
         });
-        let result = edge_exclusions.unwrap_or(ExcludeSpec::NOTHING);
+        let edges = edge_exclusions.unwrap_or(ExcludeSpec::NOTHING);
+        let result = match self.node_excludes(node) {
+            [] => edges,
+            excludes => {
+                let own = self.exclusions.exclude_any(excludes);
+                self.exclusions.any_of(edges, own)
+            }
+        };
         let state = &mut self.nodes[node];
         state.previous_incoming = incoming;
         state.filter = Some(result);
