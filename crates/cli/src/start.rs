@@ -37,6 +37,8 @@ pub struct Start {
         help = "Specifies the Raddle user home directory. Default is ~/.gradle."
     )]
     user_home: Option<PathBuf>,
+    #[arg(long = "offline", help = "Execute the build without accessing network resources.")]
+    offline: bool,
 }
 
 impl Start {
@@ -56,6 +58,7 @@ impl Start {
             self.system_properties,
             self.project_properties,
         )
+        .offline(self.offline)
     }
 }
 

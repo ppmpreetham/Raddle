@@ -58,25 +58,20 @@ pub fn into_files<'b>(
                 version,
                 repository,
                 variant,
-            } => {
-                let root = resolution.root(repository)?;
-                variant.files.iter().try_for_each(|file| {
-                    let path = repository::variant_file(root, module.group, module.name, version, file.url);
-                    match path.filter(|path| path.is_file()) {
-                        Some(path) => {
-                            files.push(File::Path(path));
-                            Ok(())
-                        }
-                        None => Err(Failure::Artifact {
-                            file: file.name.to_owned(),
-                            notation: format!("{module}{MODULE_SEPARATOR}{version}"),
-                            locations: repository::variant_file(root, module.group, module.name, version, file.url)
-                                .into_iter()
-                                .collect(),
-                        }),
-                    }
-                })
-            }
+            } => variant.files.iter().try_for_each(|file| {
+                let found = resolution.find(repository, (module.group, module.name, version), |root| {
+                    repository::variant_file(root, module.group, module.name, version, file.url)
+                        .into_iter()
+                        .collect()
+                })?;
+                found
+                    .map(|path| files.push(File::Path(path)))
+                    .map_err(|locations| Failure::Artifact {
+                        file: file.name.to_owned(),
+                        notation: format!("{module}{MODULE_SEPARATOR}{version}"),
+                        locations,
+                    })
+            }),
             Visit::Unresolved => Ok(()),
         })
         .map_err(failed)?;
@@ -90,29 +85,29 @@ fn module_file(
     artifact: Option<Artifact<'_>>,
     files: &mut Vec<File<'_>>,
 ) -> Result<(), Failure> {
-    let root = resolution.root(metadata.repository)?;
     let classifier = artifact.and_then(|artifact| artifact.classifier);
     let extension = artifact.and_then(|artifact| artifact.extension);
     let optional = artifact.is_none() && metadata.packaging == POM_EXTENSION;
-    let mut candidates = repository::artifacts(
-        root,
-        module.group,
-        module.name,
-        version,
-        classifier,
-        extension.unwrap_or(JAR_EXTENSION),
-    );
-    match candidates.iter().position(|candidate| candidate.is_file()) {
-        Some(found) => {
-            files.push(File::Path(candidates.swap_remove(found)));
+    let found = resolution.find(metadata.repository, (module.group, module.name, version), |root| {
+        repository::artifacts(
+            root,
+            module.group,
+            module.name,
+            version,
+            classifier,
+            extension.unwrap_or(JAR_EXTENSION),
+        )
+    })?;
+    match found {
+        Ok(path) => {
+            files.push(File::Path(path));
             Ok(())
         }
-        None if optional => Ok(()),
-        None => Err(Failure::Artifact {
+        Err(_) if optional => Ok(()),
+        Err(candidates) => Err(Failure::Artifact {
             file: candidates
                 .first()
-                .and_then(|candidate| candidate.file_name())
-                .map_or_default(|name| name.to_string_lossy().into_owned()),
+                .map_or_default(|candidate| candidate.file_name().to_owned()),
             notation: format!("{module}{MODULE_SEPARATOR}{version}"),
             locations: candidates,
         }),

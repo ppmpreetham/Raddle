@@ -1,10 +1,12 @@
 # P0
 
 - `onlyIf` is missing: gradle takes a closure, there is no declarative form yet
-- repositories are local directories; gradle also fetches over http and keeps a module cache
+- remote maven repositories fetch over http(s) with no credentials, proxies, redirect rules or `--refresh-dependencies`; files land in gradle's `caches/modules-2/files-2.1` layout but version listings are cached in `caches/modules-2/raddle-listings-1` and never expire; there is no `metadata-2.x` binary store
+- remote resource failures are reported without gradle's `Could not resolve g:n:v.` wrapper, and searched locations show plain paths and urls
 - `maven-local` reads `localRepository` from the user `settings.xml`, else from `$M2_HOME/conf/settings.xml`; maven merges both files and gradle makes a drive-relative windows path absolute
 - pom metadata is read for the legacy runtime view: `compile` and `runtime` scopes; with the `java` plugin gradle derives api and runtime variants from scopes
 - gradle module metadata is read only when the pom carries gradle's marker; repositories cannot change their metadata sources
+- the module metadata parser accepts any `formatVersion`, ignores component-level attributes and status, dependency `reason` and `requestedCapabilities`, constraint attributes and classifier tie-breaks between files
 - attribute matching compares values for equality: there are no compatibility or disambiguation rules and no attribute precedence, which ecosystem plugins such as `java` register
 - variant capabilities are not compared for conflicts, dependencies cannot request capabilities or declare attributes in the build file, and the derived enforced platform capability is not marked as shadowed
 - variant selection failures use gradle's texts without styling, without the one-line form for a single child, and without the suggestions gradle adds under "Try"
@@ -15,7 +17,7 @@
 - maven repositories list versions from `maven-metadata.xml` only and have no unique snapshot versions; flat dir repositories list no versions; parent and bom versions are exact paths, not maven selectors
 - pom entities beyond xml's own are rejected, a `${...}` cycle is left unexpanded instead of failing, and optional and managed dependencies are not kept as variants or constraints
 - `latest.release` and `latest.integration` decide status by the `-SNAPSHOT` suffix; project components have no status
-- the graph builder has no capability conflicts, virtual platforms or endorsed strict versions yet, and every external module has one legacy `runtime` variant
+- the graph builder has no capability conflicts, virtual platforms or endorsed strict versions yet; a module without gradle module metadata has one legacy `runtime` variant
 - a rich version is declared with a `version` table on a `module` dependency; gradle's `version { }` block also applies to catalog libraries and project dependencies, and constraints only take modules and libraries
 - project components are keyed by project, not by their `group:name` coordinates, so a project never conflicts with an external module and excludes never match projects
 - configurations have no excludes of their own and the root configuration may be selected as a variant; gradle fails when a resolvable root is also consumed

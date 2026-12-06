@@ -1,4 +1,10 @@
-use std::{collections::BTreeMap, ffi::OsString, fs::File, io::ErrorKind, path::Path as FsPath};
+use std::{
+    collections::BTreeMap,
+    ffi::OsString,
+    fs::File,
+    io::ErrorKind,
+    path::{Path as FsPath, PathBuf},
+};
 
 use itertools::{Either, Itertools};
 use typed_index_collections::TiVec;
@@ -23,6 +29,7 @@ struct Overrides {
 #[derive(Debug, Default)]
 pub struct StartParameter<'a> {
     user_home: Option<&'a FsPath>,
+    offline: bool,
     overrides: Overrides,
 }
 
@@ -64,13 +71,25 @@ impl<'a> StartParameter<'a> {
             system_project: named(system_project),
             project: named(project.into_iter().collect()),
         };
-        Self { user_home, overrides }
+        Self {
+            user_home,
+            offline: false,
+            overrides,
+        }
+    }
+
+    #[must_use]
+    pub const fn offline(mut self, offline: bool) -> Self {
+        self.offline = offline;
+        self
     }
 }
 
 #[derive(Debug)]
 pub struct Properties {
     overrides: Overrides,
+    gradle_user_home: Option<PathBuf>,
+    offline: bool,
     user_home: Layer,
     projects: TiVec<ProjectId, Layer>,
 }
@@ -84,9 +103,21 @@ impl Properties {
             .collect::<Result<_, _>>()?;
         Ok(Self {
             overrides: start.overrides,
+            gradle_user_home: start.user_home.map(FsPath::to_path_buf),
+            offline: start.offline,
             user_home,
             projects,
         })
+    }
+
+    #[must_use]
+    pub fn gradle_user_home(&self) -> Option<&FsPath> {
+        self.gradle_user_home.as_deref()
+    }
+
+    #[must_use]
+    pub const fn is_offline(&self) -> bool {
+        self.offline
     }
 
     #[must_use]

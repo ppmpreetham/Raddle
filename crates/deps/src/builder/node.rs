@@ -162,7 +162,7 @@ impl<'a> ResolveState<'a> {
             self.edges.push(EdgeState {
                 from: node,
                 requested: requested.target,
-                forced,
+                forced: forced || dependency.options.force,
                 dependency,
                 transitive: transitive && dependency.transitive,
                 selector: None,

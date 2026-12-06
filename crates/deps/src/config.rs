@@ -79,3 +79,7 @@ pub(crate) const REGULAR_PLATFORM: &str = "platform";
 pub(crate) const ENFORCED_PLATFORM: &str = "enforced-platform";
 pub(crate) const ENFORCED_PREFIX: &str = "enforced";
 pub(crate) const BACKSLASH: char = '\\';
+pub(crate) const FILES_STORE: &str = "caches/modules-2/files-2.1";
+pub(crate) const TEMPORARY_STORE: &str = "raddle-files";
+pub(crate) const NOT_FOUND: u16 = 404;
+pub(crate) const LISTINGS_STORE: &str = "caches/modules-2/raddle-listings-1";

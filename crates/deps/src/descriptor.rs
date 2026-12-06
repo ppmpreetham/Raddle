@@ -1,10 +1,10 @@
-use std::fmt;
+use std::{fmt, path::PathBuf};
 
 use bumpalo::{Bump, collections::Vec as ArenaVec};
 use raddle_model::{Build, ConfigurationId, Declared, Exclude as DeclaredExclude, Module, ProjectId};
 
 use super::{
-    config::{MODULE_SEPARATOR, WILDCARD},
+    config::{MODULE_SEPARATOR, PATH_SEPARATOR, WILDCARD},
     version::Requested,
 };
 
@@ -101,14 +101,20 @@ pub struct Variant<'a> {
     pub capabilities: &'a [Capability<'a>],
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Options {
+    pub changing: bool,
+    pub force: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Dependency<'a> {
     pub target: Target<'a>,
     pub configuration: Option<ConfigurationId>,
     pub artifact: Option<Artifact<'a>>,
     pub transitive: bool,
     pub constraint: bool,
-    pub changing: bool,
+    pub options: Options,
     pub excludes: &'a [Exclude<'a>],
     pub attributes: &'a [Attribute<'a>],
 }
@@ -147,7 +153,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 artifact: artifact.map(|(classifier, extension)| Artifact { classifier, extension }),
                 transitive,
                 constraint: false,
-                changing,
+                options: Options { changing, force: false },
                 excludes: excludes(declared),
                 attributes: &[],
             }),
@@ -157,7 +163,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 artifact: None,
                 transitive: true,
                 constraint: false,
-                changing: false,
+                options: Options::default(),
                 excludes: &[],
                 attributes: &[],
             }),
@@ -170,11 +176,35 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 artifact: None,
                 transitive: false,
                 constraint: true,
-                changing: false,
+                options: Options::default(),
                 excludes: &[],
                 attributes: &[],
             }),
             Declared::Files(_) => None,
         });
     ArenaVec::from_iter_in(dependencies, arena).into_bump_slice()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Location {
+    Path(PathBuf),
+    Url(String),
+}
+
+impl Location {
+    pub fn file_name(&self) -> &str {
+        match self {
+            Self::Path(path) => path.file_name().and_then(|name| name.to_str()).unwrap_or_default(),
+            Self::Url(url) => url.rsplit(PATH_SEPARATOR).next().unwrap_or_default(),
+        }
+    }
+}
+
+impl fmt::Display for Location {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Path(path) => write!(f, "{}", path.display()),
+            Self::Url(url) => f.write_str(url),
+        }
+    }
 }

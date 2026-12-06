@@ -2,9 +2,9 @@ use std::{fmt, path::PathBuf};
 
 use thiserror::Error;
 
-use super::config::SIZE_LIMIT;
+use super::{config::SIZE_LIMIT, descriptor::Location};
 
-pub struct Locations<'a>(pub &'a [PathBuf]);
+pub struct Locations<'a>(pub &'a [Location]);
 
 impl fmt::Display for Locations<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -12,9 +12,7 @@ impl fmt::Display for Locations<'_> {
             return Ok(());
         }
         f.write_str("\nSearched in the following locations:")?;
-        self.0
-            .iter()
-            .try_for_each(|location| write!(f, "\n  - {}", location.display()))
+        self.0.iter().try_for_each(|location| write!(f, "\n  - {location}"))
     }
 }
 
@@ -65,18 +63,18 @@ pub enum Failure {
     #[error("{0}")]
     Local(String),
     #[error("Could not find {notation}.{}", Locations(.locations))]
-    NotFound { notation: String, locations: Vec<PathBuf> },
+    NotFound { notation: String, locations: Vec<Location> },
     #[error("Could not find any matches for {notation} as no versions of {module} are available.{}", Locations(.locations))]
     NoVersions {
         notation: String,
         module: String,
-        locations: Vec<PathBuf>,
+        locations: Vec<Location>,
     },
     #[error("Could not find any version that matches {notation}.{}{}", Unmatched(.unmatched), Locations(.locations))]
     NoMatch {
         notation: String,
         unmatched: Vec<String>,
-        locations: Vec<PathBuf>,
+        locations: Vec<Location>,
     },
     #[error("Could not resolve {selector}{}.", Requested(.requested.as_deref()))]
     Unresolved {
@@ -87,6 +85,14 @@ pub enum Failure {
     },
     #[error("Could not parse POM {}: its relocations or imports never end.", .path.display())]
     Cycle { path: PathBuf },
+    #[error("Could not get resource '{url}'.")]
+    Resource {
+        url: String,
+        #[source]
+        reason: Reason,
+    },
+    #[error("No cached resource '{url}' available for offline mode.")]
+    Offline { url: String },
     #[error("Could not parse module metadata {}: {message}", .path.display())]
     ModuleMetadata { path: PathBuf, message: String },
     #[error("Could not parse POM {}: {message}", .path.display())]
@@ -95,7 +101,7 @@ pub enum Failure {
     Artifact {
         file: String,
         notation: String,
-        locations: Vec<PathBuf>,
+        locations: Vec<Location>,
     },
 }
 

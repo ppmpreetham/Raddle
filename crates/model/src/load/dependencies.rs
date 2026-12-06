@@ -10,6 +10,7 @@ use toml::Spanned;
 
 use super::{
     AttributeValue, Exclude, ModuleDependency, NotationError, Repository, RichVersion,
+    config::{GOOGLE_URL, MAVEN_CENTRAL_URL, REMOTE_SCHEMES},
     name::{Configuration as ConfigurationNoun, Name},
     resolution::FailOn,
 };
@@ -34,14 +35,19 @@ pub struct ConfigurationFile {
 pub enum RepositoryFile {
     Maven(String),
     MavenLocal,
+    MavenCentral,
+    Google,
     FlatDir(Vec<String>),
 }
 
 impl RepositoryFile {
     pub fn located(self, dir: &FsPath) -> Repository {
         match self {
+            Self::Maven(url) if REMOTE_SCHEMES.iter().any(|scheme| url.starts_with(scheme)) => Repository::Remote(url),
             Self::Maven(url) => Repository::Maven(dir.join(url)),
             Self::MavenLocal => Repository::MavenLocal,
+            Self::MavenCentral => Repository::Remote(MAVEN_CENTRAL_URL.to_owned()),
+            Self::Google => Repository::Remote(GOOGLE_URL.to_owned()),
             Self::FlatDir(dirs) => Repository::FlatDir(dirs.into_iter().map(|path| dir.join(path)).collect()),
         }
     }

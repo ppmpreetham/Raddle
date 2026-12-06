@@ -32,3 +32,6 @@ pub(crate) const CATALOG_SEPARATORS: [char; 2] = ['_', '.'];
 pub(crate) const CATALOG_SEPARATOR: char = '-';
 pub(crate) const STRICT_MARKER: &str = "!!";
 pub(crate) const REJECT_ALL: &str = "+";
+pub(crate) const REMOTE_SCHEMES: [&str; 2] = ["http://", "https://"];
+pub(crate) const MAVEN_CENTRAL_URL: &str = "https://repo.maven.apache.org/maven2/";
+pub(crate) const GOOGLE_URL: &str = "https://dl.google.com/dl/android/maven2/";

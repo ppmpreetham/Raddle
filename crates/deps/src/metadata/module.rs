@@ -11,7 +11,8 @@ use super::{
         LIBRARY_ELEMENTS_ATTRIBUTE, REGULAR_PLATFORM, USAGE_ATTRIBUTE,
     },
     descriptor::{
-        Artifact, Attribute, AttributeValue, Capability, Coordinates, Dependency, Exclude, Target, Variant, VariantFile,
+        Artifact, Attribute, AttributeValue, Capability, Coordinates, Dependency, Exclude, Options, Target, Variant,
+        VariantFile,
     },
     version::{Requested, Rich},
 };
@@ -116,7 +117,7 @@ impl<'a> Arena<'a> {
             artifact,
             transitive: !constraint,
             constraint,
-            changing: false,
+            options: Options::default(),
             excludes: ArenaVec::from_iter_in(excludes, self.0).into_bump_slice(),
             attributes: self.attributes(dependency.attributes),
         })
@@ -178,25 +179,32 @@ impl<'a> Arena<'a> {
                 artifact: None,
                 transitive: true,
                 constraint: false,
-                changing: false,
+                options: Options::default(),
                 excludes: &[],
                 attributes: &[],
             });
         }
-        variant
-            .dependencies
-            .into_iter()
-            .enumerate()
-            .try_for_each(|(index, dependency)| {
-                dependencies.push(self.dependency(dependency, false, &format!("{at}/dependencies/{index}"))?);
-                Ok::<_, String>(())
-            })?;
+        let listed = if dependencies.is_empty() {
+            variant.dependencies
+        } else {
+            Vec::new()
+        };
+        listed.into_iter().enumerate().try_for_each(|(index, dependency)| {
+            let dependency = self.dependency(dependency, false, &format!("{at}/dependencies/{index}"))?;
+            if !dependencies.contains(&dependency) {
+                dependencies.push(dependency);
+            }
+            Ok::<_, String>(())
+        })?;
         variant
             .dependency_constraints
             .into_iter()
             .enumerate()
             .try_for_each(|(index, dependency)| {
-                dependencies.push(self.dependency(dependency, true, &format!("{at}/dependencyConstraints/{index}"))?);
+                let dependency = self.dependency(dependency, true, &format!("{at}/dependencyConstraints/{index}"))?;
+                if !dependencies.contains(&dependency) {
+                    dependencies.push(dependency);
+                }
                 Ok::<_, String>(())
             })?;
         Ok(Variant {
@@ -255,9 +263,20 @@ pub fn parse<'a>(
             let mut name = String::from(ENFORCED_PREFIX);
             name.extend(variant.name.chars().next().into_iter().flat_map(char::to_uppercase));
             name.push_str(&variant.name[variant.name.chars().next().map_or(0, char::len_utf8)..]);
+            let forced = ArenaVec::from_iter_in(
+                variant.dependencies.iter().map(|dependency| Dependency {
+                    options: Options {
+                        force: true,
+                        ..dependency.options
+                    },
+                    ..*dependency
+                }),
+                arena,
+            );
             all.push(Variant {
                 name: arena.alloc_str(&name),
                 attributes: attributes.into_bump_slice(),
+                dependencies: forced.into_bump_slice(),
                 capabilities: arena.alloc_slice_copy(&[Capability {
                     group: module.group,
                     name: module.name,

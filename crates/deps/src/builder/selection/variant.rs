@@ -136,7 +136,9 @@ impl<'a> ResolveState<'a> {
                 ),
             );
         }
-        metadata.variants.iter().for_each(|variant| {
+        let mut variants = metadata.variants.iter().collect::<Vec<_>>();
+        variants.sort_by(|left, right| left.name.cmp(right.name));
+        variants.into_iter().for_each(|variant| {
             let mut compatible = Vec::new();
             let mut provided = Vec::new();
             let mut needed = Vec::new();
@@ -156,7 +158,13 @@ impl<'a> ResolveState<'a> {
             } else {
                 format!(" declares {}", describe(&mut compatible))
             };
-            tree.node(1, format_args!("Variant '{}'{declares}:", variant.name));
+            missing.sort();
+            let colon = if provided.is_empty() && missing.is_empty() {
+                ""
+            } else {
+                ":"
+            };
+            tree.node(1, format_args!("Variant '{}'{declares}{colon}", variant.name));
             if !provided.is_empty() {
                 tree.node(
                     2,

@@ -66,6 +66,7 @@ pub enum AttributeValue {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Repository {
     Maven(PathBuf),
+    Remote(String),
     MavenLocal,
     FlatDir(Vec<PathBuf>),
 }

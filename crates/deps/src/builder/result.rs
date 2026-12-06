@@ -1,9 +1,9 @@
-use std::fmt;
+use std::{fmt, path::PathBuf};
 
 use raddle_model::ConfigurationId;
 
 use super::{
-    descriptor::{Artifact, Coordinates, Metadata, Target, Variant as ModuleVariant},
+    descriptor::{Artifact, Coordinates, Location, Metadata, Target, Variant as ModuleVariant},
     entities::{ComponentKey, EdgeId, NodeId, ROOT, Resolved, Variant},
     error::Failure,
     repository::Root,
@@ -107,8 +107,13 @@ impl<'a> ResolveState<'a> {
         })
     }
 
-    pub fn root(&self, repository: usize) -> Result<Root<'_>, Failure> {
-        self.repositories.root(repository)
+    pub fn find(
+        &self,
+        repository: usize,
+        key: (&str, &str, &str),
+        locate: impl FnOnce(Root<'_>) -> Vec<Location>,
+    ) -> Result<Result<PathBuf, Vec<Location>>, Failure> {
+        self.repositories.find(repository, key, locate)
     }
 
     #[must_use]

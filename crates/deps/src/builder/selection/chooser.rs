@@ -3,7 +3,6 @@ use super::{
     descriptor::{Coordinates, Target},
     entities::{Choice, ComponentKey, IdResult, ModuleId, SelectorId},
     error::Failure,
-    repository,
     state::ResolveState,
     version::{Constraint, Requested, Selector, compare},
 };
@@ -105,14 +104,17 @@ impl<'a> ResolveState<'a> {
         selector: Selector<'_>,
     ) -> Result<(&'a str, bool), Failure> {
         let notation = || format!("{coordinates}{MODULE_SEPARATOR}{requested}");
-        let mut versions = Vec::new();
-        let locations = self
-            .repositories
-            .roots()
-            .filter_map(|(_, root)| {
-                repository::versions(root.ok()?, coordinates.group, coordinates.name, &mut versions)
-            })
-            .collect::<Vec<_>>();
+        let mut versions: Vec<String> = Vec::new();
+        let mut locations = Vec::new();
+        for (_, root) in self.repositories.roots() {
+            let Ok(root) = root else {
+                continue;
+            };
+            locations.extend(
+                self.repositories
+                    .versions(root, (coordinates.group, coordinates.name), &mut versions)?,
+            );
+        }
         if versions.is_empty() {
             return Err(Failure::NoVersions {
                 notation: notation(),

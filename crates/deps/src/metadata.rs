@@ -15,7 +15,7 @@ use super::{
         self, GRADLE_METADATA_MARKERS, JAR_EXTENSION, JAR_TYPES, KNOWN_SCOPES, MAVEN_SELECTORS, MODULE_SEPARATOR,
         PARENT_DEPTH, POM_EXTENSION, RUNTIME_SCOPES, SNAPSHOT_SUFFIX, TYPE_CLASSIFIERS, WILDCARD,
     },
-    descriptor::{self, Artifact, Coordinates, Dependency, Exclude, Metadata, Target},
+    descriptor::{self, Artifact, Coordinates, Dependency, Exclude, Metadata, Options, Target},
     error::Failure,
     repository::{self, Repositories, Root},
     version::{self, Requested},
@@ -31,16 +31,19 @@ pub fn located<'a>(
     let mut locations = Vec::new();
     for (index, root) in repositories.roots() {
         let root = root?;
-        if let Some(path) = repository::pom(root, group, name, version) {
-            if path.is_file() {
-                return redirected(root, arena, (index, module, version), &path)
-                    .unwrap_or_else(|| pom(repositories, arena, index, path, 0));
+        if let Some(location) = repository::pom(root, group, name, version) {
+            if let Some(path) = repositories.fetch(&location, (group, name, version))? {
+                return redirected(repositories, root, arena, (index, module, version), &path)
+                    .unwrap_or_else(|| pom(repositories, arena, index, path.into_owned(), 0));
             }
-            locations.push(path);
+            locations.push(location);
             continue;
         }
         let candidates = repository::artifacts(root, group, name, version, None, JAR_EXTENSION);
-        if candidates.iter().any(|candidate| candidate.is_file()) {
+        let found = candidates.iter().try_fold(false, |found, candidate| {
+            Ok::<_, Failure>(found || repositories.fetch(candidate, (group, name, version))?.is_some())
+        })?;
+        if found {
             return Ok(arena.alloc(Metadata {
                 repository: index,
                 changing: version.ends_with(SNAPSHOT_SUFFIX),
@@ -58,6 +61,7 @@ pub fn located<'a>(
 }
 
 fn redirected<'a>(
+    repositories: &Repositories<'_>,
     root: Root<'_>,
     arena: &'a Bump,
     (repository, module, version): (usize, Coordinates<'_>, &str),
@@ -67,7 +71,11 @@ fn redirected<'a>(
     if !GRADLE_METADATA_MARKERS.iter().any(|marker| text.contains(marker)) {
         return None;
     }
-    let path = repository::module(root, module.group, module.name, version).filter(|path| path.is_file())?;
+    let location = repository::module(root, module.group, module.name, version)?;
+    let path = match repositories.fetch(&location, (module.group, module.name, version)) {
+        Ok(path) => path?,
+        Err(failure) => return Some(Err(failure)),
+    };
     let module = Coordinates {
         group: arena.alloc_str(module.group),
         name: arena.alloc_str(module.name),
@@ -84,7 +92,10 @@ fn redirected<'a>(
                     variants,
                 })
             })
-            .map_err(|message| Failure::ModuleMetadata { path, message }),
+            .map_err(|message| Failure::ModuleMetadata {
+                path: path.into_owned(),
+                message,
+            }),
     )
 }
 
@@ -129,7 +140,7 @@ fn pom<'a>(
                 artifact: None,
                 transitive: true,
                 constraint: false,
-                changing: false,
+                options: Options::default(),
                 excludes: &[],
                 attributes: &[],
             }]),
@@ -194,20 +205,23 @@ fn imports(
 }
 
 fn find_pom(repositories: &Repositories<'_>, group: &str, artifact: &str, version: &str) -> Result<PathBuf, Failure> {
-    let mut candidates = repositories
-        .roots()
-        .filter_map(|(_, root)| {
-            root.ok()
-                .and_then(|root| repository::pom(root, group, artifact, version))
-        })
-        .collect::<Vec<_>>();
-    match candidates.iter().position(|candidate| candidate.is_file()) {
-        Some(found) => Ok(candidates.swap_remove(found)),
-        None => Err(Failure::NotFound {
-            notation: format!("{group}{MODULE_SEPARATOR}{artifact}{MODULE_SEPARATOR}{version}"),
-            locations: candidates,
-        }),
+    let mut locations = Vec::new();
+    for (_, root) in repositories.roots() {
+        let Some(location) = root
+            .ok()
+            .and_then(|root| repository::pom(root, group, artifact, version))
+        else {
+            continue;
+        };
+        if let Some(path) = repositories.fetch(&location, (group, artifact, version))? {
+            return Ok(path.into_owned());
+        }
+        locations.push(location);
     }
+    Err(Failure::NotFound {
+        notation: format!("{group}{MODULE_SEPARATOR}{artifact}{MODULE_SEPARATOR}{version}"),
+        locations,
+    })
 }
 
 fn parse(path: PathBuf) -> Result<Pom, Failure> {
@@ -259,7 +273,7 @@ fn dependency(arena: &Bump, declared: PomDependency) -> Dependency<'_> {
         }),
         transitive: true,
         constraint: false,
-        changing: false,
+        options: Options::default(),
         excludes: arena.alloc_slice_fill_iter(exclusions.iter().map(|(group, module)| Exclude {
             group: wildcard(group),
             module: wildcard(module),

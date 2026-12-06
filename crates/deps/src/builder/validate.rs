@@ -76,7 +76,7 @@ impl ResolveState<'_> {
     fn validate_changing_versions(&mut self, selected: ComponentId) {
         let changing = matches!(self.components[selected].resolved, Resolved::Module(metadata) if metadata.changing);
         self.each_incoming(selected, |state, edge| {
-            if changing || state.edges[edge].dependency.changing {
+            if changing || state.edges[edge].dependency.options.changing {
                 let reason = format!(
                     "Could not resolve {}: Resolution strategy disallows usage of changing versions",
                     state.attempted_display(edge)
