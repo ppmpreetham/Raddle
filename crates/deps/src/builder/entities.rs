@@ -220,6 +220,7 @@ pub struct SelectorState<'a> {
     pub(super) reuse: Reuse,
     pub(super) edges: usize,
     pub(super) forcing: usize,
+    pub(super) locking: usize,
     pub(super) result: Option<IdResult<'a>>,
     pub(super) prefer: Option<IdResult<'a>>,
 }

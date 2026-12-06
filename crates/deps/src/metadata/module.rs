@@ -11,8 +11,8 @@ use super::{
         LEGACY_USAGES, LIBRARY_ELEMENTS_ATTRIBUTE, REGULAR_PLATFORM, USAGE_ATTRIBUTE,
     },
     descriptor::{
-        Artifact, Attribute, AttributeValue, Capability, Coordinates, Dependency, Exclude, Options, Target, Variant,
-        VariantFile,
+        Artifact, Attribute, AttributeValue, Capability, Coordinates, Dependency, Exclude, Options, Pin, Target,
+        Variant, VariantFile,
     },
     version::{Requested, Rich},
 };
@@ -270,7 +270,7 @@ pub fn parse<'a>(
             let forced = ArenaVec::from_iter_in(
                 variant.dependencies.iter().map(|dependency| Dependency {
                     options: Options {
-                        force: true,
+                        pin: Pin::Forced,
                         ..dependency.options
                     },
                     ..*dependency

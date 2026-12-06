@@ -1,7 +1,7 @@
 use super::{
     entities::{Choice, ComponentId, IdResult, ModuleId, SelectorId},
     state::ResolveState,
-    version::{compare, latest},
+    version::{Selector, compare, latest},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,7 +114,10 @@ impl<'a> ResolveState<'a> {
     fn resolve_require_constraint(&mut self, results: &mut Vec<Registration>, selector: SelectorId) {
         let found = results
             .iter()
-            .find(|registration| self.accepts(selector, self.result(registration.source)))
+            .find(|registration| {
+                let locked = self.selectors[registration.selector].locking > 0;
+                self.accepts(selector, self.result(registration.source), locked)
+            })
             .map(|registration| registration.source);
         if let Some(source) = found {
             self.selectors[selector].requires_selection = false;
@@ -139,12 +142,13 @@ impl<'a> ResolveState<'a> {
         let Some(chosen) = component(candidate) else {
             return false;
         };
+        let locked = self.selectors[candidate.selector].locking > 0;
         let mut replaces = false;
         results.iter_mut().for_each(|registration| {
             let better = component(registration.source).is_some_and(|previous| {
                 previous.version().is_empty()
                     || previous == chosen
-                    || (self.accepts(registration.selector, self.result(candidate))
+                    || (self.accepts(registration.selector, self.result(candidate), locked)
                         && compare(chosen.version(), previous.version()).is_lt())
             });
             if better {
@@ -155,7 +159,7 @@ impl<'a> ResolveState<'a> {
         replaces
     }
 
-    fn accepts(&self, selector: SelectorId, candidate: Option<IdResult<'a>>) -> bool {
+    fn accepts(&self, selector: SelectorId, candidate: Option<IdResult<'a>>, locked: bool) -> bool {
         let Some(Ok(candidate)) = candidate else {
             return false;
         };
@@ -163,10 +167,15 @@ impl<'a> ResolveState<'a> {
         match state.constraint {
             None => candidate.component.module() == state.target.module(),
             Some(constraint) => {
+                let required = constraint.required();
+                if !locked && !required.can_short_circuit() {
+                    return false;
+                }
+                if locked && matches!(required, Selector::Latest(_)) {
+                    return true;
+                }
                 let version = candidate.component.version();
-                constraint.required().can_short_circuit()
-                    && !version.is_empty()
-                    && constraint.required().accepts(version)
+                !version.is_empty() && required.accepts(version)
             }
         }
     }

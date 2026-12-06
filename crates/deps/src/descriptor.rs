@@ -113,10 +113,18 @@ pub struct Variant<'a> {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Pin {
+    #[default]
+    Free,
+    Forced,
+    Locked,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Options {
     pub changing: bool,
-    pub force: bool,
     pub endorse: bool,
+    pub pin: Pin,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -181,8 +189,8 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 constraint: false,
                 options: Options {
                     changing,
-                    force: false,
                     endorse,
+                    pin: Pin::Free,
                 },
                 excludes: excludes(declared),
                 attributes: &[],

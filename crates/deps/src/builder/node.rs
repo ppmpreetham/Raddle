@@ -1,5 +1,5 @@
 use super::{
-    descriptor::Target,
+    descriptor::{Pin, Target},
     entities::{EdgeId, EdgeState, ModuleId, NodeId, ROOT, StrictVersions, Visited},
     exclude::ExcludeSpec,
     state::ResolveState,
@@ -184,7 +184,7 @@ impl<'a> ResolveState<'a> {
             self.edges.push(EdgeState {
                 from: node,
                 requested: requested.target,
-                forced: forced || dependency.options.force,
+                forced: forced || dependency.options.pin == Pin::Forced,
                 dependency,
                 transitive: transitive && dependency.transitive,
                 selector: None,

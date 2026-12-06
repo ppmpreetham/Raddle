@@ -31,7 +31,7 @@ fn parse(path: &Path, text: &str) -> Result<LockFile, Failure> {
             empty.extend(ids.split(LOCK_ID_SEPARATOR).filter(|id| !id.is_empty()));
             continue;
         }
-        let mut parts = line.split(LOCK_ENTRY_SEPARATOR);
+        let mut parts = line.trim_end_matches(LOCK_ENTRY_SEPARATOR).split(LOCK_ENTRY_SEPARATOR);
         let (Some(dependency), Some(ids), None) = (parts.next(), parts.next(), parts.next()) else {
             return Err(Failure::LockFileLine {
                 path: path.to_path_buf(),

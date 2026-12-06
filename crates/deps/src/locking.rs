@@ -6,7 +6,7 @@ use raddle_model::{Build, ConfigurationId, FailOn, LockMode};
 use super::{
     builder::{Resolution, Visit},
     config::{self, LOCK_ID_SEPARATOR, LOCK_TASK, MODULE_SEPARATOR, WILDCARD},
-    descriptor::{Coordinates, Dependency, Options, Target},
+    descriptor::{Coordinates, Dependency, Options, Pin, Target},
     error::{self, Failure, Reason},
     version::{Requested, Rich},
 };
@@ -37,7 +37,7 @@ impl<'a> Filter<'a> {
         let mut filters = Vec::new();
         for notations in notations {
             for notation in notations.split(LOCK_ID_SEPARATOR) {
-                let mut parts = notation.split(MODULE_SEPARATOR);
+                let mut parts = notation.trim_end_matches(MODULE_SEPARATOR).split(MODULE_SEPARATOR);
                 let (Some(group), Some(name), None) = (parts.next(), parts.next(), parts.next()) else {
                     return Err(invalid(notation));
                 };
@@ -128,7 +128,7 @@ pub fn load<'a>(
         return Ok(Some(lock));
     };
     for entry in entries {
-        let mut parts = entry.split(MODULE_SEPARATOR);
+        let mut parts = entry.trim_end_matches(MODULE_SEPARATOR).split(MODULE_SEPARATOR);
         let (Some(group), Some(module), Some(version), None) = (parts.next(), parts.next(), parts.next(), parts.next())
         else {
             return Err(Failure::LockState {
@@ -143,6 +143,7 @@ pub fn load<'a>(
             name: arena.alloc_str(module),
         };
         if !lock.ignored.matches(module) && !update.matches(module) {
+            lock.locked.retain(|&(known, _)| known != module);
             lock.locked.push((module, arena.alloc_str(version)));
         }
     }
@@ -166,7 +167,10 @@ pub fn load<'a>(
         artifact: None,
         transitive: false,
         constraint: true,
-        options: Options::default(),
+        options: Options {
+            pin: Pin::Locked,
+            ..Options::default()
+        },
         excludes: &[],
         attributes: &[],
     }));
@@ -200,8 +204,7 @@ pub fn check(build: &Build, configuration: ConfigurationId, resolution: &mut Res
             }
         }
     }
-    let failure = remaining
-        .first()
+    let failure = remaining.first().filter(|_| lock.validate)
         .map(|(module, version)| {
             format!("Did not resolve '{module}{MODULE_SEPARATOR}{version}' which is part of the dependency lock state")
         })

@@ -1,19 +1,11 @@
 use std::cmp::Ordering;
 
 use super::{
-    descriptor::Target,
+    descriptor::{Pin, Target},
     entities::{ComponentId, EdgeId, ModuleId, Replacement, Reuse, SelectorId, StrictVersions},
     state::ResolveState,
     version::{Constraint, Selector, compare},
 };
-
-struct Ranking<'a> {
-    project: bool,
-    latest: bool,
-    dynamic: bool,
-    required: &'a str,
-    preferred: &'a str,
-}
 
 const fn exact(selector: Option<Selector<'_>>) -> &str {
     match selector {
@@ -22,34 +14,31 @@ const fn exact(selector: Option<Selector<'_>>) -> &str {
     }
 }
 
-fn ranking(constraint: Option<Constraint<'_>>) -> Ranking<'_> {
-    constraint.map_or(
-        Ranking {
-            project: true,
-            latest: false,
-            dynamic: false,
-            required: "",
-            preferred: "",
-        },
-        |constraint| Ranking {
-            project: false,
-            latest: matches!(constraint.required(), Selector::Latest(_)),
-            dynamic: constraint.is_dynamic(),
-            required: exact(Some(constraint.required())),
-            preferred: exact(constraint.preferred()),
-        },
-    )
+type Ranking<'a> = (bool, bool, bool, bool, &'a str, &'a str);
+
+fn ranking(constraint: Option<Constraint<'_>>, locked: bool) -> Ranking<'_> {
+    constraint.map_or((true, locked, false, false, "", ""), |constraint| {
+        (
+            false,
+            locked,
+            matches!(constraint.required(), Selector::Latest(_)),
+            constraint.is_dynamic(),
+            exact(Some(constraint.required())),
+            exact(constraint.preferred()),
+        )
+    })
 }
 
-fn compare_selectors(left: Option<Constraint<'_>>, right: Option<Constraint<'_>>) -> Ordering {
-    let (left, right) = (ranking(left), ranking(right));
-    right
-        .project
-        .cmp(&left.project)
-        .then_with(|| right.latest.cmp(&left.latest))
-        .then_with(|| left.dynamic.cmp(&right.dynamic))
-        .then_with(|| compare(right.required, left.required))
-        .then_with(|| compare(right.preferred, left.preferred))
+fn compare_selectors(left: Ranking<'_>, right: Ranking<'_>) -> Ordering {
+    let (left_project, left_locked, left_latest, left_dynamic, left_required, left_preferred) = left;
+    let (right_project, right_locked, right_latest, right_dynamic, right_required, right_preferred) = right;
+    right_project
+        .cmp(&left_project)
+        .then_with(|| right_locked.cmp(&left_locked))
+        .then_with(|| right_latest.cmp(&left_latest))
+        .then_with(|| left_dynamic.cmp(&right_dynamic))
+        .then_with(|| compare(right_required, left_required))
+        .then_with(|| compare(right_preferred, left_preferred))
 }
 
 impl<'a> ResolveState<'a> {
@@ -64,23 +53,34 @@ impl<'a> ResolveState<'a> {
             return false;
         }
         self.clear_selector(edge);
-        self.use_selector(selector, self.edges[edge].forced, defer);
+        let pins = (
+            self.edges[edge].forced,
+            self.edges[edge].dependency.options.pin == Pin::Locked,
+        );
+        self.use_selector(selector, pins, defer);
         self.edges[edge].selector = Some(selector);
         true
     }
 
     pub fn clear_selector(&mut self, edge: EdgeId) -> bool {
-        self.edges[edge]
-            .selector
-            .take()
-            .is_some_and(|selector| self.release_selector(selector, self.edges[edge].forced))
+        self.edges[edge].selector.take().is_some_and(|selector| {
+            let pins = (
+                self.edges[edge].forced,
+                self.edges[edge].dependency.options.pin == Pin::Locked,
+            );
+            self.release_selector(selector, pins)
+        })
     }
 
-    fn use_selector(&mut self, selector: SelectorId, forced: bool, defer: bool) {
+    fn use_selector(&mut self, selector: SelectorId, (forced, locked): (bool, bool), defer: bool) {
         let state = &mut self.selectors[selector];
         if forced {
             state.forcing += 1;
             state.requires_selection |= state.forcing == 1;
+        }
+        if locked {
+            state.locking += 1;
+            state.requires_selection |= state.locking == 1;
         }
         self.selectors[selector].edges += 1;
         if self.selectors[selector].edges == 1 {
@@ -88,12 +88,17 @@ impl<'a> ResolveState<'a> {
         }
     }
 
-    fn release_selector(&mut self, selector: SelectorId, forced: bool) -> bool {
+    fn release_selector(&mut self, selector: SelectorId, (forced, locked): (bool, bool)) -> bool {
         let state = &mut self.selectors[selector];
         let no_longer_forced = forced && {
             state.forcing -= 1;
             state.forcing == 0
         };
+        let no_longer_locked = locked && {
+            state.locking -= 1;
+            state.locking == 0
+        };
+        let no_longer_forced = no_longer_forced || no_longer_locked;
         state.edges -= 1;
         if state.edges > 0 {
             state.requires_selection |= no_longer_forced;
@@ -119,11 +124,16 @@ impl<'a> ResolveState<'a> {
     }
 
     pub fn add_selector(&mut self, module: ModuleId, selector: SelectorId, defer: bool) {
-        let target = self.selectors[selector].constraint;
         let selectors = &self.selectors;
+        let target = ranking(selectors[selector].constraint, selectors[selector].locking > 0);
         let state = &mut self.modules[module].selectors;
         state.defer = defer;
-        let rank = |known: &SelectorId| compare_selectors(selectors[*known].constraint, target);
+        let rank = |known: &SelectorId| {
+            compare_selectors(
+                ranking(selectors[*known].constraint, selectors[*known].locking > 0),
+                target,
+            )
+        };
         let index = match state.list.as_slice() {
             [] => 0,
             _ if state.forced => state.list.len(),

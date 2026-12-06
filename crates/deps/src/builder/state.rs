@@ -192,6 +192,7 @@ impl<'a> ResolveState<'a> {
                     reuse: Reuse::Never,
                     edges: 0,
                     forcing: 0,
+                    locking: 0,
                     result: None,
                     prefer: None,
                 })

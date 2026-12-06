@@ -20,6 +20,8 @@ const LOCKING: &str = indoc! {r#"
     <project><groupId>g</groupId><artifactId>a</artifactId><version>3</version></project>
     --- repo/g/a/3/a-3.jar
     a3
+    --- repo/g/b/maven-metadata.xml
+    <metadata><versioning><versions><version>1</version></versions></versioning></metadata>
     --- repo/g/b/1/b-1.pom
     <project><groupId>g</groupId><artifactId>b</artifactId><version>1</version></project>
     --- repo/g/b/1/b-1.jar
@@ -107,6 +109,25 @@ fn dependency_locks_resolve_like_gradle() {
     fs::write(root.join("gradle.lockfile"), "g:a=runtime\n").expect("lockfile is writable");
     step("invalid notation", resolve(root, false, &[]));
     step("bad update", resolve(root, false, &["g"]));
+    step("trailing separator", resolve(root, false, &["g:"]));
+    let pinned = BUILD.replace(r#"runtime = ["g:a:+"]"#, r#"runtime = ["g:a:+", "g:b:+"]"#);
+    fs::write(
+        root.join("gradle.lockfile"),
+        "g:a:2=runtime\ng:b:1=runtime\nempty=free\n",
+    )
+    .expect("lockfile is writable");
+    fs::write(
+        root.join("build.toml"),
+        pinned.replace(
+            "lock-all-configurations = true",
+            "lock-all-configurations = true\nlock-mode = \"lenient\"",
+        ),
+    )
+    .expect("build file is writable");
+    step("lenient", resolve(root, false, &[]));
+    fs::write(root.join("build.toml"), &pinned).expect("build file is writable");
+    step("partial update", resolve(root, false, &["g:b"]));
+    step("lockfile after partial update", lockfile(root));
     assert_fixture_snapshot!(
         LOCKING,
         out.replace(&*root.to_string_lossy(), "<dir>").replace('\\', "/")
