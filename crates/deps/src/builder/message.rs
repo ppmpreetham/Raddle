@@ -1,7 +1,7 @@
 use std::fmt::{self, Write};
 
 use super::{
-    config::{CONSTRAINT_PATH, DEPENDENCY_PATH, MODULE_SEPARATOR, PATH_ARROW, RUNTIME_VARIANT},
+    config::{CONSTRAINT_PATH, DEPENDENCY_PATH, MODULE_SEPARATOR, NULL_VERSION, PATH_ARROW, RUNTIME_VARIANT},
     descriptor::Target,
     entities::{ComponentId, ComponentKey, EdgeId, ModuleId, ModuleKey, NodeId, Resolved, Variant},
     error::{Failure, Reason},
@@ -84,21 +84,52 @@ impl ResolveState<'_> {
         })
     }
 
-    fn node_display(&self, node: NodeId) -> impl fmt::Display {
+    pub fn node_display(&self, node: NodeId) -> impl fmt::Display {
         fmt::from_fn(move |f| {
-            let state = &self.nodes[node];
-            write!(f, "{}", self.component_display(state.component))?;
-            match state.variant {
-                Variant::Configuration(configuration) => {
-                    write!(f, " ({})", self.build.configurations().get(configuration).name())
-                }
-                Variant::Runtime => write!(f, " ({RUNTIME_VARIANT})"),
-                Variant::Module(index) => match self.components[state.component].resolved {
-                    Resolved::Module(metadata) => write!(f, " ({})", metadata.variants[index].name),
-                    Resolved::Pending | Resolved::Project | Resolved::Failed(_) => Ok(()),
-                },
+            write!(f, "{}", self.component_display(self.nodes[node].component))?;
+            match self.variant_name(node) {
+                "" => Ok(()),
+                name => write!(f, " ({name})"),
             }
         })
+    }
+
+    pub fn variant_name(&self, node: NodeId) -> &str {
+        let state = &self.nodes[node];
+        match state.variant {
+            Variant::Configuration(configuration) => self.build.configurations().get(configuration).name(),
+            Variant::Runtime => RUNTIME_VARIANT,
+            Variant::Module(index) => match self.components[state.component].resolved {
+                Resolved::Module(metadata) => metadata.variants[index].name,
+                Resolved::Pending | Resolved::Project | Resolved::Failed(_) => "",
+            },
+        }
+    }
+
+    pub fn capability_rejection(&self, node: NodeId) -> String {
+        let Some((capability, conflicted)) = &self.nodes[node].capability_reject else {
+            return String::new();
+        };
+        let module = self.components[self.nodes[node].component].module;
+        let (noun, providers, group) = match conflicted.as_slice() {
+            [single] => ("conflict", self.node_display(*single).to_string(), "Both"),
+            many => {
+                let mut names = many
+                    .iter()
+                    .map(|&other| self.node_display(other).to_string())
+                    .collect::<Vec<_>>();
+                names.sort();
+                ("conflicts", format!("[{}]", names.join(", ")), "All")
+            }
+        };
+        format!(
+            "Module '{}' has been rejected:
+   Cannot select module because of {noun} with {providers}. {group} provide capability '{}:{}:{}'.",
+            self.module_display(module),
+            capability.group,
+            capability.name,
+            capability.version.unwrap_or(NULL_VERSION)
+        )
     }
 
     pub fn component_display(&self, component: ComponentId) -> impl fmt::Display {

@@ -51,14 +51,20 @@ impl<'a> DependencyGraphBuilder<'a, Traversing> {
                 continue;
             }
             let Some(node) = state.pop() else {
-                if !state.has_conflicts() {
-                    break;
+                if state.has_conflicts() {
+                    state.resolve_next_conflict();
+                    continue;
                 }
-                state.resolve_next_conflict();
-                continue;
+                if state.has_capability_conflicts() && state.resolve_next_capability_conflict() {
+                    continue;
+                }
+                break;
             };
             if !state.should_build_subgraph(node) {
                 state.remove_outgoing_edges(node);
+                continue;
+            }
+            if state.register_capability_candidate(node) {
                 continue;
             }
             edges.clear();

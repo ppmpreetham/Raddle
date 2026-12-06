@@ -20,6 +20,7 @@ impl ResolveState<'_> {
         if let Some(previous) = previous.filter(|&previous| previous != selected) {
             (0..self.components[previous].nodes.len()).for_each(|index| {
                 let node = self.components[previous].nodes[index];
+                let node = self.capability_target(node);
                 self.restart_incoming_edges(node);
             });
         }

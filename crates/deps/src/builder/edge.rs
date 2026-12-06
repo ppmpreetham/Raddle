@@ -79,6 +79,7 @@ impl<'a> ResolveState<'a> {
             },
         };
         let node = self.node(target, variant);
+        let node = self.capability_target(node);
         self.edges[edge].targets.push(node);
     }
 
@@ -96,7 +97,8 @@ impl<'a> ResolveState<'a> {
         });
         (0..self.components[target].nodes.len()).for_each(|index| {
             let node = self.components[target].nodes[index];
-            if node != ROOT && self.is_selected(node) {
+            let node = self.capability_target(node);
+            if node != ROOT && self.is_selected(node) && !self.edges[edge].targets.contains(&node) {
                 self.edges[edge].targets.push(node);
             }
         });

@@ -62,10 +62,14 @@ fn capability_rule(file: CapabilityRuleFile) -> Result<CapabilityRule, Unresolve
 fn coordinates(reference: &Reference) -> Result<(Module, Option<String>), Unresolved> {
     let mut parts = reference.get_ref().split(MODULE_SEPARATOR);
     match (parts.next(), parts.next(), parts.next(), parts.next()) {
-        (Some(group), Some(name), version, None) if !group.is_empty() && !name.is_empty() => Ok((
-            Module::new(group.to_owned(), name.to_owned()),
-            version.map(str::to_owned),
-        )),
+        (Some(group), Some(name), version, None)
+            if !group.is_empty() && !name.is_empty() && version.is_none_or(|version| !version.is_empty()) =>
+        {
+            Ok((
+                Module::new(group.to_owned(), name.to_owned()),
+                version.map(str::to_owned),
+            ))
+        }
         _ => Err(Unresolved {
             reason: NotationError(reference.get_ref().to_owned()).into(),
             span: reference.span().into(),

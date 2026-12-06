@@ -95,3 +95,4 @@ pub(crate) const RESERVED_FILE_NAMES: [&str; 22] = [
     "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ];
 pub(crate) const DOWNLOADS_STORE: &str = "caches/modules-2/raddle-downloads-1";
+pub(crate) const NULL_VERSION: &str = "null";

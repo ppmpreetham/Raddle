@@ -1,3 +1,4 @@
+mod capability;
 mod chooser;
 mod select;
 mod selector;

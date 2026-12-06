@@ -1,0 +1,130 @@
+use raddle_model::{Projects, StartParameter, load};
+use raddle_plan::Invocation;
+use raddle_testing::{assert_fixture_snapshot, indoc, unpack};
+
+const CAPABILITIES: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/a/1/a-1.pom
+    <project>
+      <!-- do_not_remove: published-with-gradle-metadata -->
+      <groupId>g</groupId><artifactId>a</artifactId><version>1</version>
+    </project>
+    --- repo/g/a/1/a-1.module
+    {
+      "formatVersion": "1.1",
+      "component": { "group": "g", "module": "a", "version": "1" },
+      "variants": [
+        {
+          "name": "runtime",
+          "attributes": { "org.gradle.usage": "java-runtime" },
+          "capabilities": [{ "group": "g", "name": "a", "version": "1" }, { "group": "g", "name": "logging", "version": "1" }],
+          "files": [{ "name": "a-1.jar", "url": "a-1.jar" }]
+        }
+      ]
+    }
+    --- repo/g/a/1/a-1.jar
+    a
+    --- repo/g/b/2/b-2.pom
+    <project>
+      <!-- do_not_remove: published-with-gradle-metadata -->
+      <groupId>g</groupId><artifactId>b</artifactId><version>2</version>
+    </project>
+    --- repo/g/b/2/b-2.module
+    {
+      "formatVersion": "1.1",
+      "component": { "group": "g", "module": "b", "version": "2" },
+      "variants": [
+        {
+          "name": "runtime",
+          "attributes": { "org.gradle.usage": "java-runtime" },
+          "capabilities": [{ "group": "g", "name": "b", "version": "2" }, { "group": "g", "name": "logging", "version": "2" }],
+          "files": [{ "name": "b-2.jar", "url": "b-2.jar" }]
+        }
+      ]
+    }
+    --- repo/g/b/2/b-2.jar
+    b
+    --- repo/g/c/1/c-1.pom
+    <project>
+      <!-- do_not_remove: published-with-gradle-metadata -->
+      <groupId>g</groupId><artifactId>c</artifactId><version>1</version>
+    </project>
+    --- repo/g/c/1/c-1.module
+    {
+      "formatVersion": "1.1",
+      "component": { "group": "g", "module": "c", "version": "1" },
+      "variants": [
+        {
+          "name": "runtime",
+          "attributes": { "org.gradle.usage": "java-runtime" },
+          "capabilities": [
+            { "group": "g", "name": "c", "version": "1" },
+            { "group": "g", "name": "d", "version": "1" }
+          ],
+          "files": [{ "name": "c-1.jar", "url": "c-1.jar" }]
+        }
+      ]
+    }
+    --- repo/g/c/1/c-1.jar
+    c
+    --- repo/g/d/1/d-1.pom
+    <project><groupId>g</groupId><artifactId>d</artifactId><version>1</version></project>
+    --- repo/g/d/1/d-1.jar
+    d
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.plain]
+    [configurations.highest.resolution-strategy]
+    capabilities = [{ capability = "g:logging", select-highest-version = true }]
+    [configurations.chosen.resolution-strategy]
+    capabilities = [{ select = "g:a", because = "prefers a" }]
+    [configurations.variant.resolution-strategy]
+    capabilities = [{ capability = "g:logging", select = "g:b:2", variant = "runtime" }]
+    [configurations.implicit]
+    [configurations.implicit-chosen.resolution-strategy]
+    capabilities = [{ capability = "g:d", select = "g:d" }]
+    [configurations.invalid.resolution-strategy]
+    capabilities = [{ select = "g:z" }]
+    [dependencies]
+    plain = ["g:a:1", "g:b:2"]
+    highest = ["g:a:1", "g:b:2"]
+    chosen = ["g:a:1", "g:b:2"]
+    variant = ["g:a:1", "g:b:2"]
+    implicit = ["g:c:1", "g:d:1"]
+    implicit-chosen = ["g:c:1", "g:d:1"]
+    invalid = ["g:a:1", "g:b:2"]
+"#};
+
+#[test]
+fn capability_conflicts_resolve_like_gradle() {
+    let dir = unpack(CAPABILITIES).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let configurations = build.configurations();
+    let files = configurations
+        .of(Projects::ROOT)
+        .map(|id| match raddle_deps::files(&build, id) {
+            Ok(files) => {
+                let names = files
+                    .iter()
+                    .filter_map(|file| match file {
+                        raddle_deps::File::Path(path) => {
+                            path.file_name().map(|name| name.to_string_lossy().into_owned())
+                        }
+                        raddle_deps::File::Pattern(..) => None,
+                    })
+                    .collect::<Vec<_>>();
+                format!("{}: {}", configurations.get(id).name(), names.join(" "))
+            }
+            Err(error) => std::iter::successors(std::error::Error::source(&error), |&cause| cause.source())
+                .fold(error.to_string(), |message, cause| format!("{message}\n> {cause}")),
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let report = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::Dependencies { configuration: None },
+    );
+    assert_fixture_snapshot!(CAPABILITIES, format!("{report}\n{files}\n"));
+}

@@ -42,6 +42,7 @@ fn segment(part: &str) -> Cow<'_, str> {
     let reserved = part.chars().all(|character| character == '.')
         || RESERVED_FILE_NAMES.iter().any(|name| name.eq_ignore_ascii_case(stem));
     if !reserved
+        && !part.ends_with(['.', ' '])
         && !part.contains(|character: char| UNSAFE_PATH_CHARACTERS.contains(&character) || character.is_control())
     {
         return Cow::Borrowed(part);
@@ -50,7 +51,12 @@ fn segment(part: &str) -> Cow<'_, str> {
         part.chars()
             .enumerate()
             .fold(String::with_capacity(part.len() + 2), |mut safe, (index, character)| {
-                if (reserved && index == 0) || UNSAFE_PATH_CHARACTERS.contains(&character) || character.is_control() {
+                let trailing = index + 1 == part.chars().count() && matches!(character, '.' | ' ');
+                if (reserved && index == 0)
+                    || trailing
+                    || UNSAFE_PATH_CHARACTERS.contains(&character)
+                    || character.is_control()
+                {
                     write!(safe, "%{:02X}", u32::from(character)).ok();
                 } else {
                     safe.push(character);
@@ -109,7 +115,7 @@ impl Remote {
     pub fn fetch(&self, url: &str, key: &[&str]) -> Result<Option<PathBuf>, Failure> {
         let file = file_name(url);
         let dir = within(&self.store, key);
-        if let Some(path) = cached(&dir, file) {
+        if let Some(path) = cached(&dir, &segment(file)) {
             return Ok(Some(path));
         }
         let marker = self.missing.join(hex(&Sha1::digest(url.as_bytes())));

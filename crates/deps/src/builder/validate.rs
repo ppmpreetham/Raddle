@@ -25,6 +25,23 @@ impl ResolveState<'_> {
                 });
                 return;
             }
+            let replaced = (0..self.components[selected].nodes.len()).all(|index| {
+                let node = self.components[selected].nodes[index];
+                self.capability_target(node) != node
+            });
+            if replaced {
+                return;
+            }
+            (0..self.components[selected].nodes.len()).for_each(|index| {
+                let node = self.components[selected].nodes[index];
+                if self.nodes[node].capability_reject.is_some() {
+                    (0..self.nodes[node].incoming.len()).for_each(|edge| {
+                        let edge = self.nodes[node].incoming[edge];
+                        let reason = self.capability_rejection(node);
+                        self.fail_edge(edge, reason);
+                    });
+                }
+            });
             if strategy.fails_on(FailOn::DynamicVersions) {
                 self.validate_dynamic_selectors(module, selected);
             }

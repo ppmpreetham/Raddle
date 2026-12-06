@@ -5,7 +5,7 @@ use raddle_model::{ConfigurationId, ProjectId};
 
 use super::{
     config::PROJECT_VERSION,
-    descriptor::{Coordinates, Dependency, Metadata, Target},
+    descriptor::{Capability, Coordinates, Dependency, Metadata, Target},
     exclude::ExcludeSpec,
     version::Constraint,
 };
@@ -171,6 +171,9 @@ pub struct NodeState<'a> {
     pub(super) activated: Vec<(ModuleId, EdgeId)>,
     pub(super) upcoming: Vec<ModuleId>,
     pub(super) recompute: Vec<EdgeId>,
+    pub(super) capability_conflicts: usize,
+    pub(super) capability_replacement: Option<NodeId>,
+    pub(super) capability_reject: Option<(Capability<'a>, Vec<NodeId>)>,
 }
 
 #[derive(Debug)]
@@ -226,4 +229,25 @@ pub struct Conflicts {
     pub(super) pending: VecDeque<Vec<ModuleId>>,
     pub(super) seen: Vec<ModuleId>,
     pub(super) replaced: Vec<(ModuleId, ModuleId)>,
+}
+
+#[derive(Debug, Default)]
+pub struct CapabilityConflict {
+    pub(super) nodes: Vec<NodeId>,
+    pub(super) dependents: Vec<(NodeId, Vec<NodeId>)>,
+}
+
+#[derive(Debug)]
+pub struct CapabilityTracker<'a> {
+    pub(super) group: &'a str,
+    pub(super) name: &'a str,
+    pub(super) candidates: Vec<NodeId>,
+    pub(super) previous: Vec<Vec<NodeId>>,
+    pub(super) pending: Option<CapabilityConflict>,
+}
+
+#[derive(Debug, Default)]
+pub struct CapabilityConflicts<'a> {
+    pub(super) trackers: Vec<CapabilityTracker<'a>>,
+    pub(super) queue: VecDeque<usize>,
 }

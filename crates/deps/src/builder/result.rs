@@ -55,11 +55,12 @@ impl<'a> ResolveState<'a> {
     }
 
     pub fn into_failure(mut self) -> Result<Self, Failure> {
-        let failure = self
-            .order
-            .iter()
-            .flat_map(|&node| &self.nodes[node].outgoing)
-            .find_map(|&edge| self.failure(edge));
+        let failure = self.aborted.or_else(|| {
+            self.order
+                .iter()
+                .flat_map(|&node| &self.nodes[node].outgoing)
+                .find_map(|&edge| self.failure(edge))
+        });
         match failure {
             Some(failure) => Err(self.failures.swap_remove(failure)),
             None => Ok(self),

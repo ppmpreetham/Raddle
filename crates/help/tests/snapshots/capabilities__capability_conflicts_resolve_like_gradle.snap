@@ -1,0 +1,59 @@
+---
+source: crates/help/tests/capabilities.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/1/a-1.pom\n<project>\n  <!-- do_not_remove: published-with-gradle-metadata -->\n  <groupId>g</groupId><artifactId>a</artifactId><version>1</version>\n</project>\n--- repo/g/a/1/a-1.module\n{\n  \"formatVersion\": \"1.1\",\n  \"component\": { \"group\": \"g\", \"module\": \"a\", \"version\": \"1\" },\n  \"variants\": [\n    {\n      \"name\": \"runtime\",\n      \"attributes\": { \"org.gradle.usage\": \"java-runtime\" },\n      \"capabilities\": [{ \"group\": \"g\", \"name\": \"a\", \"version\": \"1\" }, { \"group\": \"g\", \"name\": \"logging\", \"version\": \"1\" }],\n      \"files\": [{ \"name\": \"a-1.jar\", \"url\": \"a-1.jar\" }]\n    }\n  ]\n}\n--- repo/g/a/1/a-1.jar\na\n--- repo/g/b/2/b-2.pom\n<project>\n  <!-- do_not_remove: published-with-gradle-metadata -->\n  <groupId>g</groupId><artifactId>b</artifactId><version>2</version>\n</project>\n--- repo/g/b/2/b-2.module\n{\n  \"formatVersion\": \"1.1\",\n  \"component\": { \"group\": \"g\", \"module\": \"b\", \"version\": \"2\" },\n  \"variants\": [\n    {\n      \"name\": \"runtime\",\n      \"attributes\": { \"org.gradle.usage\": \"java-runtime\" },\n      \"capabilities\": [{ \"group\": \"g\", \"name\": \"b\", \"version\": \"2\" }, { \"group\": \"g\", \"name\": \"logging\", \"version\": \"2\" }],\n      \"files\": [{ \"name\": \"b-2.jar\", \"url\": \"b-2.jar\" }]\n    }\n  ]\n}\n--- repo/g/b/2/b-2.jar\nb\n--- repo/g/c/1/c-1.pom\n<project>\n  <!-- do_not_remove: published-with-gradle-metadata -->\n  <groupId>g</groupId><artifactId>c</artifactId><version>1</version>\n</project>\n--- repo/g/c/1/c-1.module\n{\n  \"formatVersion\": \"1.1\",\n  \"component\": { \"group\": \"g\", \"module\": \"c\", \"version\": \"1\" },\n  \"variants\": [\n    {\n      \"name\": \"runtime\",\n      \"attributes\": { \"org.gradle.usage\": \"java-runtime\" },\n      \"capabilities\": [\n        { \"group\": \"g\", \"name\": \"c\", \"version\": \"1\" },\n        { \"group\": \"g\", \"name\": \"d\", \"version\": \"1\" }\n      ],\n      \"files\": [{ \"name\": \"c-1.jar\", \"url\": \"c-1.jar\" }]\n    }\n  ]\n}\n--- repo/g/c/1/c-1.jar\nc\n--- repo/g/d/1/d-1.pom\n<project><groupId>g</groupId><artifactId>d</artifactId><version>1</version></project>\n--- repo/g/d/1/d-1.jar\nd\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.plain]\n[configurations.highest.resolution-strategy]\ncapabilities = [{ capability = \"g:logging\", select-highest-version = true }]\n[configurations.chosen.resolution-strategy]\ncapabilities = [{ select = \"g:a\", because = \"prefers a\" }]\n[configurations.variant.resolution-strategy]\ncapabilities = [{ capability = \"g:logging\", select = \"g:b:2\", variant = \"runtime\" }]\n[configurations.implicit]\n[configurations.implicit-chosen.resolution-strategy]\ncapabilities = [{ capability = \"g:d\", select = \"g:d\" }]\n[configurations.invalid.resolution-strategy]\ncapabilities = [{ select = \"g:z\" }]\n[dependencies]\nplain = [\"g:a:1\", \"g:b:2\"]\nhighest = [\"g:a:1\", \"g:b:2\"]\nchosen = [\"g:a:1\", \"g:b:2\"]\nvariant = [\"g:a:1\", \"g:b:2\"]\nimplicit = [\"g:c:1\", \"g:d:1\"]\nimplicit-chosen = [\"g:c:1\", \"g:d:1\"]\ninvalid = [\"g:a:1\", \"g:b:2\"]\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+chosen
++--- g:a:1
+\--- g:b:2 -> g:a:1
+
+highest
++--- g:a:1 -> g:b:2
+\--- g:b:2
+
+implicit
++--- g:c:1 FAILED
+\--- g:d:1 FAILED
+
+implicit-chosen
++--- g:c:1 -> g:d:1
+\--- g:d:1
+
+invalid
++--- g:a:1
+\--- g:b:2
+
+plain
++--- g:a:1 FAILED
+\--- g:b:2 FAILED
+
+variant
++--- g:a:1 -> g:b:2
+\--- g:b:2
+
+(*) - Indicates repeated occurrences of a transitive dependency subtree. Gradle expands transitive dependency subtrees only once per project; repeat occurrences only display the root of the subtree, followed by this annotation.
+
+chosen: a-1.jar
+
+highest: b-2.jar
+
+Could not resolve all files for configuration ':implicit'.
+> Could not resolve g:c:1.
+> Module 'g:c' has been rejected:
+   Cannot select module because of conflict with g:d:1 (runtime). Both provide capability 'g:d:1'.
+
+implicit-chosen: d-1.jar
+
+Could not resolve all files for configuration ':invalid'.
+> g:z is not a valid candidate for conflict resolution on capability 'g:logging': candidates are [g:a:1 (runtime), g:b:2 (runtime)]
+
+Could not resolve all files for configuration ':plain'.
+> Could not resolve g:a:1.
+> Module 'g:a' has been rejected:
+   Cannot select module because of conflict with g:b:2 (runtime). Both provide capability 'g:logging:1'.
+
+variant: b-2.jar

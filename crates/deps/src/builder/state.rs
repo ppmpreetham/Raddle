@@ -8,8 +8,9 @@ use typed_index_collections::TiVec;
 use super::{
     descriptor::{Attribute, AttributeValue as DeclaredValue, Dependency, Target, declared},
     entities::{
-        ComponentId, ComponentKey, ComponentState, Conflicts, EdgeId, EdgeState, ModuleId, ModuleKey, ModuleState,
-        NodeId, NodeState, ROOT, Replacement, Resolved, Reuse, SelectorId, SelectorState, Selectors, Variant, Visited,
+        CapabilityConflicts, ComponentId, ComponentKey, ComponentState, Conflicts, EdgeId, EdgeState, ModuleId,
+        ModuleKey, ModuleState, NodeId, NodeState, ROOT, Replacement, Resolved, Reuse, SelectorId, SelectorState,
+        Selectors, Variant, Visited,
     },
     error::Failure,
     exclude::Exclusions,
@@ -33,6 +34,8 @@ pub struct ResolveState<'a> {
     pub(super) queue: VecDeque<NodeId>,
     pub(super) strict_resets: VecDeque<NodeId>,
     pub(super) conflicts: Conflicts,
+    pub(super) capabilities: CapabilityConflicts<'a>,
+    pub(super) aborted: Option<usize>,
     pub(super) order: Vec<NodeId>,
 }
 
@@ -68,6 +71,8 @@ impl<'a> ResolveState<'a> {
             queue: VecDeque::new(),
             strict_resets: VecDeque::new(),
             conflicts: Conflicts::default(),
+            capabilities: CapabilityConflicts::default(),
+            aborted: None,
             order: Vec::new(),
         };
         let module = state.module(ModuleKey::Project(project));
@@ -154,6 +159,9 @@ impl<'a> ResolveState<'a> {
                 activated: Vec::new(),
                 upcoming: Vec::new(),
                 recompute: Vec::new(),
+                capability_conflicts: 0,
+                capability_replacement: None,
+                capability_reject: None,
             });
             self.components[component].nodes.push(node);
             node
@@ -274,7 +282,9 @@ impl<'a> ResolveState<'a> {
 
     pub fn should_build_subgraph(&self, node: NodeId) -> bool {
         let module = self.components[self.nodes[node].component].module;
-        self.is_selected(node) && !(self.modules[module].in_conflict && node != ROOT)
+        self.is_selected(node)
+            && self.nodes[node].capability_conflicts == 0
+            && !(self.modules[module].in_conflict && node != ROOT)
     }
 
     pub fn is_selected(&self, node: NodeId) -> bool {
