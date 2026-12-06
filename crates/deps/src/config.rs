@@ -129,3 +129,4 @@ pub(crate) const EMBEDDED_BUNDLING: &str = "embedded";
 pub(crate) const SHADOWED_BUNDLING: &str = "shadowed";
 pub(crate) const STANDARD_JVM: &str = "standard-jvm";
 pub(crate) const LIBRARY_CATEGORY: &str = "library";
+pub(crate) const PLUGIN_API_ATTRIBUTE: &str = "org.gradle.plugin.api-version";

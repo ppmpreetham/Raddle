@@ -109,7 +109,9 @@ const ENDORSE: &str = indoc! {r#"
     [configurations.transitive]
     attributes = { "org.gradle.category" = "platform" }
     [configurations.both]
+    [configurations.unqualified]
     [dependencies]
+    unqualified = ["g:bom:1"]
     both = ["g:x:1", "g:y:1"]
     endorsed = [{ module = "g:bom:1", endorse-strict-versions = true }, "g:other:1"]
     plain = ["g:bom:1", "g:other:1"]

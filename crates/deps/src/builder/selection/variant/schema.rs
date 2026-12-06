@@ -2,8 +2,8 @@ use super::{
     config::{
         BUNDLING_ATTRIBUTE, CATEGORY_ATTRIBUTE, CLASS_ELEMENTS, EMBEDDED_BUNDLING, EXTERNAL_BUNDLING, JAR_ELEMENTS,
         JAVA_API, JAVA_API_JARS, JAVA_RUNTIME, JAVA_RUNTIME_JARS, JVM_ENVIRONMENT_ATTRIBUTE, JVM_PRECEDENCE,
-        JVM_VERSION_ATTRIBUTE, LIBRARY_CATEGORY, LIBRARY_ELEMENTS_ATTRIBUTE, REGULAR_PLATFORM, SHADOWED_BUNDLING,
-        STANDARD_JVM, USAGE_ATTRIBUTE,
+        JVM_VERSION_ATTRIBUTE, LIBRARY_CATEGORY, LIBRARY_ELEMENTS_ATTRIBUTE, PLUGIN_API_ATTRIBUTE, REGULAR_PLATFORM,
+        SHADOWED_BUNDLING, STANDARD_JVM, USAGE_ATTRIBUTE,
     },
     descriptor::{Attribute, AttributeValue},
 };
@@ -143,6 +143,9 @@ impl Schema {
                 .find(|(known, _)| *known == name)
                 .map(|&(_, value)| value)
         };
+        if requested.iter().any(|(name, _)| *name == PLUGIN_API_ATTRIBUTE) {
+            return None;
+        }
         let wanted = requested
             .iter()
             .find(|(name, _)| *name == JVM_VERSION_ATTRIBUTE)

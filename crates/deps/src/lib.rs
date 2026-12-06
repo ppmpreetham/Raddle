@@ -2,10 +2,9 @@ mod builder;
 mod config;
 mod descriptor;
 mod error;
-mod files;
-mod locking;
 mod metadata;
 mod repository;
+mod result;
 mod version;
 
 use std::fmt;
@@ -17,23 +16,23 @@ use builder::DependencyGraphBuilder;
 pub use builder::{EdgeId, NodeId, ROOT, Resolution};
 pub use bumpalo::Bump as Arena;
 pub use error::{Failure, ResolveError};
-pub use files::File;
+pub use result::File;
 pub use version::{Selector, compare};
 
 #[must_use]
 pub fn resolve<'a>(build: &'a Build, arena: &'a Arena, configuration: ConfigurationId) -> Resolution<'a> {
-    let lock = locking::load(build, arena, configuration);
+    let lock = result::load(build, arena, configuration);
     let constraints = lock
         .as_ref()
         .ok()
         .and_then(Option::as_ref)
-        .map_or(&[][..], locking::Lock::constraints);
+        .map_or(&[][..], result::Lock::constraints);
     let mut resolution = DependencyGraphBuilder::new(build, arena, configuration, constraints)
         .traverse()
         .validate()
         .assemble();
     match lock {
-        Ok(Some(lock)) => locking::check(build, configuration, &mut resolution, &lock),
+        Ok(Some(lock)) => result::check(build, configuration, &mut resolution, &lock),
         Ok(None) => {}
         Err(failure) => resolution.abort(failure),
     }
@@ -51,7 +50,7 @@ pub fn files(build: &Build, configuration: ConfigurationId) -> Result<Vec<File<'
         });
     }
     let arena = Arena::new();
-    files::into_files(resolve(build, &arena, configuration), build, configuration)
+    result::into_files(resolve(build, &arena, configuration), build, configuration)
 }
 
 pub fn declared(build: &Build, configuration: ConfigurationId) -> impl Iterator<Item = impl fmt::Display> {
