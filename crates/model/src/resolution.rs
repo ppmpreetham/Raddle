@@ -37,6 +37,63 @@ pub struct ResolutionStrategy {
     pub(crate) forced: Vec<(Module, VersionConstraint)>,
     pub(crate) fail_on: Vec<FailOn>,
     pub(crate) substitutions: Vec<Substitution>,
+    pub(crate) capabilities: Vec<CapabilityRule>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapabilitySelect {
+    pub(crate) module: Module,
+    pub(crate) version: Option<String>,
+    pub(crate) variant: Option<String>,
+}
+
+impl CapabilitySelect {
+    #[must_use]
+    pub const fn module(&self) -> &Module {
+        &self.module
+    }
+
+    #[must_use]
+    pub fn version(&self) -> Option<&str> {
+        self.version.as_deref()
+    }
+
+    #[must_use]
+    pub fn variant(&self) -> Option<&str> {
+        self.variant.as_deref()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapabilityRule {
+    pub(crate) capability: Option<Module>,
+    pub(crate) highest: bool,
+    pub(crate) selected: Option<CapabilitySelect>,
+    pub(crate) because: Option<String>,
+}
+
+impl CapabilityRule {
+    #[must_use]
+    pub fn applies_to(&self, group: &str, name: &str) -> bool {
+        self.capability
+            .as_ref()
+            .is_none_or(|capability| capability.group() == group && capability.name() == name)
+    }
+
+    #[must_use]
+    pub const fn selects_highest_version(&self) -> bool {
+        self.highest
+    }
+
+    #[must_use]
+    pub const fn selected(&self) -> Option<&CapabilitySelect> {
+        self.selected.as_ref()
+    }
+
+    #[must_use]
+    pub fn because(&self) -> Option<&str> {
+        self.because.as_deref()
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -53,6 +110,11 @@ impl ResolutionStrategy {
             .rev()
             .find(|(module, _)| module.group() == group && module.name() == name)
             .map(|(_, version)| version)
+    }
+
+    #[must_use]
+    pub fn capability_rules(&self) -> &[CapabilityRule] {
+        &self.capabilities
     }
 
     #[must_use]

@@ -1,21 +1,28 @@
 use std::{
+    borrow::Cow,
     env,
-    fmt::Write,
-    fs,
+    fmt::Write as _,
+    fs::{self, File},
+    io::{Read, Write},
     path::{Path, PathBuf},
+    process, thread,
 };
 
 use sha1::{Digest, Sha1};
 use ureq::{Agent, Error, http::StatusCode};
 
 use super::{
-    config::{FILES_STORE, LISTINGS_STORE, NOT_FOUND, PATH_SEPARATOR, TEMPORARY_STORE},
+    config::{
+        CACHE_EXPIRY, COPY_BUFFER, FILES_STORE, LISTINGS_STORE, MISSING_MARKER, MISSING_STORE, NETWORK_TIMEOUT,
+        NOT_FOUND, PART_SUFFIX, PATH_SEPARATOR, TEMPORARY_STORE, UNSAFE_PATH_CHARACTERS,
+    },
     error::{Failure, Reason},
 };
 
 pub struct Remote {
     store: PathBuf,
     listings: PathBuf,
+    missing: PathBuf,
     offline: bool,
     agent: Agent,
 }
@@ -28,14 +35,23 @@ fn cached(dir: &Path, file: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-fn within(root: &Path, key: &[&str]) -> PathBuf {
-    let mut dir = root.join(key.first().copied().unwrap_or_default());
-    key.iter().skip(1).for_each(|part| dir.push(part));
-    dir
+fn segment(part: &str) -> Cow<'_, str> {
+    if part.contains(UNSAFE_PATH_CHARACTERS) || part.chars().all(|character| character == '.') {
+        let mut safe = String::from("_");
+        safe.push_str(&part.replace(UNSAFE_PATH_CHARACTERS, "_"));
+        return Cow::Owned(safe);
+    }
+    Cow::Borrowed(part)
 }
 
-fn hash(bytes: &[u8]) -> String {
-    let digest = Sha1::digest(bytes);
+fn within(root: &Path, key: &[&str]) -> PathBuf {
+    key.iter().fold(root.to_path_buf(), |mut dir, part| {
+        dir.push(&*segment(part));
+        dir
+    })
+}
+
+fn hex(digest: &[u8]) -> String {
     let hex = digest.iter().fold(String::with_capacity(40), |mut hex, byte| {
         write!(hex, "{byte:02x}").ok();
         hex
@@ -46,85 +62,147 @@ fn hash(bytes: &[u8]) -> String {
     }
 }
 
+fn file_name(url: &str) -> &str {
+    url.rsplit(PATH_SEPARATOR).next().unwrap_or(url)
+}
+
+fn is_fresh(path: &Path) -> bool {
+    fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .is_ok_and(|modified| modified.elapsed().is_ok_and(|age| age < CACHE_EXPIRY))
+}
+
 impl Remote {
     pub fn new(home: Option<&Path>, offline: bool) -> Self {
         let home = home.map_or_else(|| env::temp_dir().join(TEMPORARY_STORE), Path::to_path_buf);
+        let config = Agent::config_builder()
+            .timeout_connect(Some(NETWORK_TIMEOUT))
+            .timeout_recv_response(Some(NETWORK_TIMEOUT))
+            .timeout_recv_body(Some(NETWORK_TIMEOUT))
+            .build();
         Self {
             store: home.join(FILES_STORE),
             listings: home.join(LISTINGS_STORE),
+            missing: home.join(MISSING_STORE),
             offline,
-            agent: Agent::new_with_defaults(),
+            agent: config.into(),
         }
     }
 
     pub fn fetch(&self, url: &str, key: &[&str]) -> Result<Option<PathBuf>, Failure> {
-        let file = url.rsplit(PATH_SEPARATOR).next().unwrap_or(url);
+        let file = file_name(url);
         let dir = within(&self.store, key);
         if let Some(path) = cached(&dir, file) {
             return Ok(Some(path));
         }
-        if self.offline {
-            return Err(Failure::Offline { url: url.to_owned() });
-        }
-        let Some(bytes) = self.download(url).map_err(|reason| Failure::Resource {
-            url: url.to_owned(),
-            reason: Reason(reason),
-        })?
-        else {
+        let marker = within(&self.missing, key).join(&*segment(file));
+        if self.is_missing(&marker) {
             return Ok(None);
-        };
-        let dir = dir.join(hash(&bytes));
-        let path = dir.join(file);
-        fs::create_dir_all(&dir)
-            .and_then(|()| fs::write(&path, &bytes))
-            .map_err(|error| Failure::Resource {
-                url: url.to_owned(),
-                reason: Reason(error.to_string()),
-            })?;
-        Ok(Some(path))
+        }
+        if self.offline {
+            return Err(Failure::Offline);
+        }
+        self.download(url, &dir, true)?
+            .map_or_else(|| self.mark_missing(url, &marker), |path| Ok(Some(path)))
     }
 
-    pub fn text(&self, url: &str, key: &[&str]) -> Result<Option<String>, Failure> {
-        let file = url.rsplit(PATH_SEPARATOR).next().unwrap_or(url);
-        let dir = within(&self.listings, key);
-        if self.offline {
-            return cached(&dir, file)
-                .and_then(|path| fs::read_to_string(path).ok())
-                .map(Some)
-                .ok_or_else(|| Failure::Offline { url: url.to_owned() });
+    pub fn text(&self, url: &str) -> Result<Option<String>, Failure> {
+        let dir = self.listings.join(hex(&Sha1::digest(url.as_bytes())));
+        let path = dir.join(&*segment(file_name(url)));
+        let read = |path: &Path| {
+            fs::read(path)
+                .map(|bytes| Some(String::from_utf8_lossy(&bytes).into_owned()))
+                .map_err(|error| resource(url, error.to_string()))
+        };
+        if path.is_file() && (self.offline || is_fresh(&path)) {
+            return read(&path);
         }
-        let resource = |reason| Failure::Resource {
-            url: url.to_owned(),
-            reason: Reason(reason),
-        };
-        let Some(bytes) = self.download(url).map_err(resource)? else {
+        let marker = dir.join(MISSING_MARKER);
+        if self.is_missing(&marker) {
             return Ok(None);
-        };
-        let stored = dir.join(hash(&bytes));
-        fs::create_dir_all(&stored)
-            .and_then(|()| fs::write(stored.join(file), &bytes))
-            .map_err(|error| resource(error.to_string()))?;
-        Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+        }
+        if self.offline {
+            return Err(Failure::Offline);
+        }
+        match self.download(url, &dir, false)? {
+            Some(path) => read(&path),
+            None => self.mark_missing(url, &marker),
+        }
     }
 
-    fn download(&self, url: &str) -> Result<Option<Vec<u8>>, String> {
-        match self.agent.get(url).call() {
-            Ok(mut response) => response
-                .body_mut()
-                .read_to_vec()
-                .map(Some)
-                .map_err(|error| format!("Could not GET '{url}'. {error}")),
-            Err(Error::StatusCode(NOT_FOUND)) => Ok(None),
+    fn is_missing(&self, marker: &Path) -> bool {
+        marker.is_file() && (self.offline || is_fresh(marker))
+    }
+
+    fn mark_missing<T>(&self, url: &str, marker: &Path) -> Result<Option<T>, Failure> {
+        marker
+            .parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| fs::write(marker, []))
+            .map_err(|error| resource(url, error.to_string()))?;
+        Ok(None)
+    }
+
+    fn download(&self, url: &str, dir: &Path, by_hash: bool) -> Result<Option<PathBuf>, Failure> {
+        let mut response = match self.agent.get(url).call() {
+            Ok(response) => response,
+            Err(Error::StatusCode(NOT_FOUND)) => return Ok(None),
             Err(Error::StatusCode(code)) => {
                 let reason = StatusCode::from_u16(code)
                     .ok()
                     .and_then(|status| status.canonical_reason())
                     .unwrap_or_default();
-                Err(format!(
-                    "Could not GET '{url}'. Received status code {code} from server: {reason}"
-                ))
+                return Err(resource(
+                    url,
+                    format!("Could not GET '{url}'. Received status code {code} from server: {reason}"),
+                ));
             }
-            Err(error) => Err(format!("Could not GET '{url}'. {error}")),
-        }
+            Err(error) => return Err(resource(url, format!("Could not GET '{url}'. {error}"))),
+        };
+        let file = segment(file_name(url));
+        let failed = |error: &dyn std::fmt::Display| resource(url, format!("Could not GET '{url}'. {error}"));
+        fs::create_dir_all(dir).map_err(|error| failed(&error))?;
+        let temporary = dir.join(format!(
+            "{file}{PART_SUFFIX}{}{:?}",
+            process::id(),
+            thread::current().id()
+        ));
+        let copied = File::create(&temporary).and_then(|mut target| {
+            let mut reader = response.body_mut().as_reader();
+            let mut digest = Sha1::new();
+            let mut buffer = vec![0; COPY_BUFFER];
+            loop {
+                let read = reader.read(&mut buffer)?;
+                if read == 0 {
+                    break;
+                }
+                digest.update(&buffer[..read]);
+                target.write_all(&buffer[..read])?;
+            }
+            target.sync_all()?;
+            Ok(digest.finalize())
+        });
+        let stored = copied.and_then(|digest| {
+            let target = if by_hash {
+                dir.join(hex(&digest))
+            } else {
+                dir.to_path_buf()
+            };
+            fs::create_dir_all(&target)?;
+            let path = target.join(&*file);
+            fs::rename(&temporary, &path)?;
+            Ok(path)
+        });
+        stored.map(Some).map_err(|error| {
+            fs::remove_file(&temporary).ok();
+            failed(&error)
+        })
+    }
+}
+
+fn resource(url: &str, reason: String) -> Failure {
+    Failure::Resource {
+        url: url.to_owned(),
+        reason: Reason(reason),
     }
 }

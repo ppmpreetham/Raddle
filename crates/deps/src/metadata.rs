@@ -27,6 +27,16 @@ pub fn located<'a>(
     module: Coordinates<'_>,
     version: &str,
 ) -> Result<&'a Metadata<'a>, Failure> {
+    locate(repositories, arena, module, version)
+        .map_err(|failure| failure.offline_version(|| format!("{module}{MODULE_SEPARATOR}{version}")))
+}
+
+fn locate<'a>(
+    repositories: &Repositories<'_>,
+    arena: &'a Bump,
+    module: Coordinates<'_>,
+    version: &str,
+) -> Result<&'a Metadata<'a>, Failure> {
     let Coordinates { group, name } = module;
     let mut locations = Vec::new();
     for (index, root) in repositories.roots() {
@@ -213,7 +223,9 @@ fn find_pom(repositories: &Repositories<'_>, group: &str, artifact: &str, versio
         else {
             continue;
         };
-        if let Some(path) = repositories.fetch(&location, (group, artifact, version))? {
+        let notation = || format!("{group}{MODULE_SEPARATOR}{artifact}{MODULE_SEPARATOR}{version}");
+        let fetched = repositories.fetch(&location, (group, artifact, version));
+        if let Some(path) = fetched.map_err(|failure| failure.offline_version(notation))? {
             return Ok(path.into_owned());
         }
         locations.push(location);

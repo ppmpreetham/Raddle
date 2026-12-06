@@ -91,8 +91,12 @@ pub enum Failure {
         #[source]
         reason: Reason,
     },
-    #[error("No cached resource '{url}' available for offline mode.")]
-    Offline { url: String },
+    #[error("No cached version available for offline mode")]
+    Offline,
+    #[error("Could not download {file} ({notation}): No cached version available for offline mode")]
+    OfflineArtifact { file: String, notation: String },
+    #[error("Unable to load Maven meta-data from {location}.")]
+    MavenMetadata { location: Location },
     #[error("Could not parse module metadata {}: {message}", .path.display())]
     ModuleMetadata { path: PathBuf, message: String },
     #[error("Could not parse POM {}: {message}", .path.display())]
@@ -103,6 +107,30 @@ pub enum Failure {
         notation: String,
         locations: Vec<Location>,
     },
+}
+
+impl Failure {
+    #[must_use]
+    pub fn offline_version(self, notation: impl FnOnce() -> String) -> Self {
+        self.offline(notation, "No cached version of")
+    }
+
+    #[must_use]
+    pub fn offline_listing(self, notation: impl FnOnce() -> String) -> Self {
+        self.offline(notation, "No cached version listing for")
+    }
+
+    fn offline(self, notation: impl FnOnce() -> String, prefix: &str) -> Self {
+        let Self::Offline = self else {
+            return self;
+        };
+        let selector = notation();
+        Self::Unresolved {
+            reason: Reason(format!("{prefix} {selector} available for offline mode.")),
+            selector,
+            requested: None,
+        }
+    }
 }
 
 #[derive(Debug, Error)]

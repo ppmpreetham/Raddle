@@ -112,7 +112,8 @@ impl<'a> ResolveState<'a> {
             };
             locations.extend(
                 self.repositories
-                    .versions(root, (coordinates.group, coordinates.name), &mut versions)?,
+                    .versions(root, (coordinates.group, coordinates.name), &mut versions)
+                    .map_err(|failure| failure.offline_listing(notation))?,
             );
         }
         if versions.is_empty() {

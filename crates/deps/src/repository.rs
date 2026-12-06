@@ -10,7 +10,7 @@ use raddle_model::{Build, Repository};
 use roxmltree::Document;
 
 use super::{
-    config::{self, GROUP_SEPARATOR, METADATA_FILE, MODULE_EXTENSION, PATH_SEPARATOR, POM_EXTENSION},
+    config::{self, GROUP_SEPARATOR, METADATA_FILE, MODULE_EXTENSION, MODULE_SEPARATOR, PATH_SEPARATOR, POM_EXTENSION},
     descriptor::Location,
     error::{self, Failure},
     local,
@@ -147,7 +147,14 @@ impl<'b> Repositories<'b> {
         let candidates = locate(self.root(repository)?);
         let found = candidates.iter().try_fold(None, |found, candidate| match found {
             Some(path) => Ok::<_, Failure>(Some(path)),
-            None => Ok(self.fetch(candidate, key)?.map(Cow::into_owned)),
+            None => match self.fetch(candidate, key) {
+                Ok(path) => Ok(path.map(Cow::into_owned)),
+                Err(Failure::Offline) => Err(Failure::OfflineArtifact {
+                    file: candidate.file_name().to_owned(),
+                    notation: format!("{}{MODULE_SEPARATOR}{}{MODULE_SEPARATOR}{}", key.0, key.1, key.2),
+                }),
+                Err(failure) => Err(failure),
+            },
         })?;
         Ok(found.ok_or(candidates))
     }
@@ -163,9 +170,12 @@ impl<'b> Repositories<'b> {
         };
         let text = match &location {
             Location::Path(path) => fs::read_to_string(path).ok(),
-            Location::Url(url) => self.remote.text(url, &[group, name])?,
+            Location::Url(url) => self.remote.text(url)?,
         };
-        if let Some(document) = text.as_deref().and_then(|text| Document::parse(text).ok()) {
+        if let Some(text) = text {
+            let Ok(document) = Document::parse(&text) else {
+                return Err(Failure::MavenMetadata { location });
+            };
             versions.extend(
                 document
                     .descendants()

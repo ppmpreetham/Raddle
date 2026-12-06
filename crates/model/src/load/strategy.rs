@@ -3,10 +3,12 @@ use indexmap::IndexMap;
 use super::{
     ModuleDependency, NotationError, Path, ProjectId, Projects, ReferenceError,
     config::MODULE_SEPARATOR,
-    dependencies::{ModuleFile, SelectorFile, StrategyFile, SubstitutionFile},
+    dependencies::{CapabilityRuleFile, ModuleFile, SelectorFile, StrategyFile, SubstitutionFile},
     dependency::{Module, VersionConstraint},
     file::{Reference, Unresolved},
-    resolution::{ComponentSelector, Replacement, ResolutionStrategy, Substitute, Substitution},
+    resolution::{
+        CapabilityRule, CapabilitySelect, ComponentSelector, Replacement, ResolutionStrategy, Substitute, Substitution,
+    },
 };
 
 pub fn resolve(file: StrategyFile, projects: &Projects, owner: ProjectId) -> Result<ResolutionStrategy, Unresolved> {
@@ -14,6 +16,7 @@ pub fn resolve(file: StrategyFile, projects: &Projects, owner: ProjectId) -> Res
         force,
         fail_on,
         substitute,
+        capabilities,
     } = file;
     Ok(ResolutionStrategy {
         forced: force.iter().map(versioned).collect::<Result<_, _>>()?,
@@ -22,6 +25,38 @@ pub fn resolve(file: StrategyFile, projects: &Projects, owner: ProjectId) -> Res
             .into_iter()
             .map(|file| substitution(file, projects, owner))
             .collect::<Result<_, _>>()?,
+        capabilities: capabilities
+            .into_iter()
+            .map(capability_rule)
+            .collect::<Result<_, _>>()?,
+    })
+}
+
+fn capability_rule(file: CapabilityRuleFile) -> Result<CapabilityRule, Unresolved> {
+    let selected = file
+        .select
+        .map(|reference| {
+            let mut parts = reference.get_ref().split(MODULE_SEPARATOR);
+            match (parts.next(), parts.next(), parts.next(), parts.next()) {
+                (Some(group), Some(name), version, None) if !group.is_empty() && !name.is_empty() => {
+                    Ok(CapabilitySelect {
+                        module: Module::new(group.to_owned(), name.to_owned()),
+                        version: version.map(str::to_owned),
+                        variant: file.variant,
+                    })
+                }
+                _ => Err(Unresolved {
+                    reason: NotationError(reference.get_ref().to_owned()).into(),
+                    span: reference.span().into(),
+                }),
+            }
+        })
+        .transpose()?;
+    Ok(CapabilityRule {
+        capability: file.capability.as_ref().map(module).transpose()?,
+        highest: file.select_highest_version,
+        selected,
+        because: file.because,
     })
 }
 
@@ -82,22 +117,23 @@ fn versioned(reference: &Reference) -> Result<(Module, VersionConstraint), Unres
         })
 }
 
+fn module(reference: &Reference) -> Result<Module, Unresolved> {
+    let mut parts = reference.get_ref().split(MODULE_SEPARATOR);
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(group), Some(name), None) if !group.is_empty() && !name.is_empty() => {
+            Ok(Module::new(group.to_owned(), name.to_owned()))
+        }
+        _ => Err(Unresolved {
+            reason: NotationError(reference.get_ref().to_owned()).into(),
+            span: reference.span().into(),
+        }),
+    }
+}
+
 pub fn replacements(modules: IndexMap<Reference, ModuleFile>) -> Result<Vec<Replacement>, Unresolved> {
     modules
         .into_iter()
         .try_fold(Vec::new(), |mut replacements, (source, file)| {
-            let module = |reference: &Reference| {
-                let mut parts = reference.get_ref().split(MODULE_SEPARATOR);
-                match (parts.next(), parts.next(), parts.next()) {
-                    (Some(group), Some(name), None) if !group.is_empty() && !name.is_empty() => {
-                        Ok(Module::new(group.to_owned(), name.to_owned()))
-                    }
-                    _ => Err(Unresolved {
-                        reason: NotationError(reference.get_ref().to_owned()).into(),
-                        span: reference.span().into(),
-                    }),
-                }
-            };
             let (target, span) = (module(&file.replaced_by)?, file.replaced_by.span());
             let source = module(&source)?;
             let failed = |reason| Unresolved {

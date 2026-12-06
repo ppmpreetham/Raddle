@@ -210,6 +210,19 @@ pub struct StrategyFile {
     pub fail_on: Vec<FailOn>,
     #[serde(default)]
     pub substitute: Vec<SubstitutionFile>,
+    #[serde(default)]
+    pub capabilities: Vec<CapabilityRuleFile>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct CapabilityRuleFile {
+    pub capability: Option<Spanned<String>>,
+    #[serde(default)]
+    pub select_highest_version: bool,
+    pub select: Option<Spanned<String>>,
+    pub variant: Option<String>,
+    pub because: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

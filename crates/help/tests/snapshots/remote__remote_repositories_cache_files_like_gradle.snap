@@ -1,9 +1,17 @@
 ---
 source: crates/help/tests/remote.rs
-description: "--- settings.toml\nname = \"demo\"\n--- served/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>b</artifactId><version>[1,2)</version></dependency></dependencies>\n</project>\n--- served/g/a/1/a-1.jar\na\n--- served/g/b/maven-metadata.xml\n<metadata><versioning><versions><version>1.0</version><version>1.5</version></versions></versioning></metadata>\n--- served/g/b/1.5/b-1.5.pom\n<project><groupId>g</groupId><artifactId>b</artifactId><version>1.5</version></project>\n--- served/g/b/1.5/b-1.5.jar\nb\n"
+description: "--- settings.toml\nname = \"demo\"\n--- served/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version>\n  <dependencies>\n    <dependency><groupId>g</groupId><artifactId>b</artifactId><version>[1,2)</version></dependency>\n    <dependency><groupId>g</groupId><artifactId>p</artifactId><version>1</version></dependency>\n  </dependencies>\n</project>\n--- served/g/p/1/p-1.pom\n<project><groupId>g</groupId><artifactId>p</artifactId><version>1</version><packaging>pom</packaging></project>\n--- served/g/broken/maven-metadata.xml\n<metadata><versioning>\n--- served/g/a/1/a-1.jar\na\n--- served/g/b/maven-metadata.xml\n<metadata><versioning><versions><version>1.0</version><version>1.5</version></versions></versioning></metadata>\n--- served/g/b/1.5/b-1.5.pom\n<project><groupId>g</groupId><artifactId>b</artifactId><version>1.5</version></project>\n--- served/g/b/1.5/b-1.5.jar\nb\n"
 ---
-online: 8 8
-offline: 8 8
-stored: a-1.pom a-1.jar
-cold: Could not resolve all files for configuration ':runtime'.
-> No cached resource '<url>/g/a/1/a-1.pom' available for offline mode.
+online: Could not resolve all files for configuration ':broken'.
+> Unable to load Maven meta-data from <url>/g/broken/maven-metadata.xml.
+8 8
+offline: Could not resolve all files for configuration ':broken'.
+> Unable to load Maven meta-data from <url>/g/broken/maven-metadata.xml.
+8 8
+stored: a-1.jar a-1.pom
+cold: Could not resolve all files for configuration ':broken'.
+> Could not resolve g:broken:+.
+> No cached version listing for g:broken:+ available for offline mode.
+Could not resolve all files for configuration ':runtime'.
+> Could not resolve g:a:1.
+> No cached version of g:a:1 available for offline mode.

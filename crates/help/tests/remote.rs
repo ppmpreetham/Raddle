@@ -14,8 +14,15 @@ const REMOTE: &str = indoc! {r#"
     name = "demo"
     --- served/g/a/1/a-1.pom
     <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version>
-      <dependencies><dependency><groupId>g</groupId><artifactId>b</artifactId><version>[1,2)</version></dependency></dependencies>
+      <dependencies>
+        <dependency><groupId>g</groupId><artifactId>b</artifactId><version>[1,2)</version></dependency>
+        <dependency><groupId>g</groupId><artifactId>p</artifactId><version>1</version></dependency>
+      </dependencies>
     </project>
+    --- served/g/p/1/p-1.pom
+    <project><groupId>g</groupId><artifactId>p</artifactId><version>1</version><packaging>pom</packaging></project>
+    --- served/g/broken/maven-metadata.xml
+    <metadata><versioning>
     --- served/g/a/1/a-1.jar
     a
     --- served/g/b/maven-metadata.xml
@@ -82,19 +89,25 @@ fn remote_repositories_cache_files_like_gradle() {
     let url = serve(dir.path().join("served"));
     fs::write(
         dir.path().join("build.toml"),
-        format!("repositories = [{{ maven = \"{url}\" }}]\n[configurations.runtime]\n[dependencies]\nruntime = [\"g:a:1\"]\n"),
+        format!(
+            "repositories = [{{ maven = \"{url}\" }}]\n[configurations.runtime]\n[configurations.broken]\n[dependencies]\nruntime = [\"g:a:1\"]\nbroken = [\"g:broken:+\"]\n"
+        ),
     )
     .expect("build file is writable");
     let home = dir.path().join("home");
     let online = resolve(dir.path(), &home, false);
     let offline = resolve(dir.path(), &home, true);
     let cold = resolve(dir.path(), &dir.path().join("cold"), true).replace(&url, "<url>/");
+    let online = online.replace(&url, "<url>/");
+    let offline = offline.replace(&url, "<url>/");
     let cached = home.join("caches/modules-2/files-2.1/g/a/1");
     let stored = fs::read_dir(&cached)
         .expect("cache holds the module")
         .flatten()
         .flat_map(|entry| fs::read_dir(entry.path()).into_iter().flatten().flatten())
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
         .collect::<Vec<_>>()
         .join(" ");
     assert_fixture_snapshot!(
