@@ -31,8 +31,14 @@ fn respond(root: &Path, request: &[String]) -> Vec<u8> {
         .and_then(|line| line.split_whitespace().nth(1))
         .unwrap_or("/")
         .trim_start_matches('/');
-    let required = if path.starts_with("basic/") { BASIC } else { TOKEN };
-    if !request.iter().any(|line| line.to_lowercase() == required) {
+    let required = if path.starts_with("basic/") {
+        Some(BASIC)
+    } else if path.starts_with("token/") {
+        Some(TOKEN)
+    } else {
+        None
+    };
+    if required.is_some_and(|required| !request.iter().any(|line| line.to_lowercase() == required)) {
         return b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec();
     }
     match fs::read(root.join(path)) {
@@ -131,6 +137,18 @@ fn repository_credentials_authenticate_like_gradle() {
             "header properties",
             format!(r#"{{ maven = {{ url = "{url}token", name = "tokens", credentials = "header" }} }}"#),
             "tokensAuthHeaderName=X-Token\ntokensAuthHeaderValue=secret\n",
+        ),
+        (
+            "second maven name",
+            format!(r#"{{ maven = "libs" }}, {{ maven = {{ url = "{url}basic", credentials = "password" }} }}"#),
+            "maven2Username=user\nmaven2Password=pass\n",
+        ),
+        (
+            "credentials stay with their repository",
+            format!(
+                r#"{{ maven = {{ url = "{url}b", credentials = {{ username = "user", password = "pass" }} }} }}, {{ maven = "{url}basic" }}"#
+            ),
+            "",
         ),
         (
             "wrong password",

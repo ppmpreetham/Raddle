@@ -9,12 +9,15 @@ use std::{
 };
 
 use sha1::{Digest, Sha1};
-use ureq::{Agent, Error, http::StatusCode};
+use ureq::{
+    Agent, Body, Error,
+    http::{Response, StatusCode, header::LOCATION},
+};
 
 use super::{
     config::{
-        CACHE_EXPIRY, COPY_BUFFER, DOWNLOADS_STORE, FILES_STORE, LISTINGS_STORE, MISSING_MARKER, MISSING_STORE,
-        NETWORK_TIMEOUT, NOT_FOUND, PART_SUFFIX, PATH_SEPARATOR, RESERVED_FILE_NAMES, TEMPORARY_STORE,
+        CACHE_EXPIRY, COPY_BUFFER, DOWNLOADS_STORE, FILES_STORE, LISTINGS_STORE, MAX_REDIRECTS, MISSING_MARKER,
+        MISSING_STORE, NETWORK_TIMEOUT, NOT_FOUND, PART_SUFFIX, PATH_SEPARATOR, RESERVED_FILE_NAMES, TEMPORARY_STORE,
         UNSAFE_PATH_CHARACTERS,
     },
     error::{Failure, Reason},
@@ -167,6 +170,37 @@ impl Remote {
         Ok(None)
     }
 
+    fn call(&self, url: &str, header: Option<(&str, &str)>) -> Result<Response<Body>, Error> {
+        let Some((name, value)) = header else {
+            return self.agent.get(url).call();
+        };
+        let mut current = Cow::Borrowed(url);
+        let mut header = Some((name, value));
+        for _ in 0..MAX_REDIRECTS {
+            let request = self.agent.get(current.as_ref()).config().max_redirects(0).build();
+            let request = match header {
+                Some((name, value)) => request.header(name, value),
+                None => request,
+            };
+            let response = request.call()?;
+            let target = response
+                .status()
+                .is_redirection()
+                .then(|| response.headers().get(LOCATION))
+                .flatten()
+                .and_then(|location| location.to_str().ok());
+            let Some(target) = target else {
+                return Ok(response);
+            };
+            let next = redirect_target(&current, target);
+            if host(&next) != host(&current) {
+                header = None;
+            }
+            current = Cow::Owned(next);
+        }
+        Err(Error::TooManyRedirects)
+    }
+
     fn download(
         &self,
         url: &str,
@@ -174,12 +208,7 @@ impl Remote {
         by_hash: bool,
         header: Option<(&str, &str)>,
     ) -> Result<Option<PathBuf>, Failure> {
-        let request = self.agent.get(url);
-        let request = match header {
-            Some((name, value)) => request.header(name, value),
-            None => request,
-        };
-        let mut response = match request.call() {
+        let mut response = match self.call(url, header) {
             Ok(response) => response,
             Err(Error::StatusCode(NOT_FOUND)) => return Ok(None),
             Err(Error::StatusCode(code)) => {
@@ -245,4 +274,21 @@ fn resource(url: &str, reason: String) -> Failure {
         url: url.to_owned(),
         reason: Reason(reason),
     }
+}
+
+fn host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    rest.split(PATH_SEPARATOR).next().unwrap_or(rest)
+}
+
+fn redirect_target(current: &str, target: &str) -> String {
+    if target.contains("://") {
+        return target.to_owned();
+    }
+    let scheme = current.split_once("://").map_or("", |(scheme, _)| scheme);
+    if target.starts_with(PATH_SEPARATOR) {
+        return format!("{scheme}://{}{target}", host(current));
+    }
+    let base = current.rsplit_once(PATH_SEPARATOR).map_or(current, |(base, _)| base);
+    format!("{base}{PATH_SEPARATOR}{target}")
 }

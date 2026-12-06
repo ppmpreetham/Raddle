@@ -38,3 +38,7 @@ pub(crate) const GOOGLE_URL: &str = "https://dl.google.com/dl/android/maven2/";
 pub(crate) const LOCK_FILE: &str = "gradle.lockfile";
 pub(crate) const WILDCARD: &str = "*";
 pub(crate) const DEFAULT_REPOSITORY_NAME: &str = "maven";
+pub(crate) const MAVEN_LOCAL_NAME: &str = "MavenLocal";
+pub(crate) const MAVEN_CENTRAL_NAME: &str = "MavenRepo";
+pub(crate) const GOOGLE_NAME: &str = "Google";
+pub(crate) const FLAT_DIR_NAME: &str = "flatDir";

@@ -10,7 +10,10 @@ use toml::Spanned;
 
 use super::{
     AttributeValue, Credentials, Exclude, ModuleDependency, NotationError, Repository, RichVersion,
-    config::{DEFAULT_REPOSITORY_NAME, GOOGLE_URL, MAVEN_CENTRAL_URL, REMOTE_SCHEMES},
+    config::{
+        DEFAULT_REPOSITORY_NAME, FLAT_DIR_NAME, GOOGLE_NAME, GOOGLE_URL, MAVEN_CENTRAL_NAME, MAVEN_CENTRAL_URL,
+        MAVEN_LOCAL_NAME, REMOTE_SCHEMES,
+    },
     name::{Configuration as ConfigurationNoun, Name},
     resolution::{FailOn, LockMode},
 };
@@ -70,29 +73,50 @@ pub enum CredentialsFile {
     Header { header: String, value: String },
 }
 
+fn uniquify(proposed: &str, taken: &[String]) -> String {
+    if !taken.iter().any(|name| name == proposed) {
+        return proposed.to_owned();
+    }
+    (2..)
+        .map(|index| format!("{proposed}{index}"))
+        .find(|name| !taken.contains(name))
+        .unwrap_or_default()
+}
+
 impl RepositoryFile {
-    pub fn located(self, dir: &FsPath, unnamed: &mut usize) -> Repository {
+    const fn default_name(&self) -> &'static str {
         match self {
-            Self::Maven(MavenFile::Url(url)) => Self::Maven(MavenFile::Table(MavenTable {
-                url,
-                name: None,
-                credentials: None,
-            }))
-            .located(dir, unnamed),
-            Self::Maven(MavenFile::Table(MavenTable { url, name, credentials }))
+            Self::Maven(_) => DEFAULT_REPOSITORY_NAME,
+            Self::MavenLocal => MAVEN_LOCAL_NAME,
+            Self::MavenCentral => MAVEN_CENTRAL_NAME,
+            Self::Google => GOOGLE_NAME,
+            Self::FlatDir(_) => FLAT_DIR_NAME,
+        }
+    }
+
+    pub fn located(self, dir: &FsPath, taken: &mut Vec<String>) -> Repository {
+        let explicit = match &self {
+            Self::Maven(MavenFile::Table(MavenTable { name: Some(name), .. })) => Some(name.to_owned()),
+            Self::Maven(_) | Self::MavenLocal | Self::MavenCentral | Self::Google | Self::FlatDir(_) => None,
+        };
+        let name = explicit.unwrap_or_else(|| uniquify(self.default_name(), taken));
+        taken.push(name);
+        let name = taken.last().map_or(DEFAULT_REPOSITORY_NAME, String::as_str);
+        match self {
+            Self::Maven(MavenFile::Url(url)) if REMOTE_SCHEMES.iter().any(|scheme| url.starts_with(scheme)) => {
+                Repository::Remote(url, None)
+            }
+            Self::Maven(MavenFile::Url(url)) => Repository::Maven(dir.join(url)),
+            Self::Maven(MavenFile::Table(MavenTable { url, credentials, .. }))
                 if REMOTE_SCHEMES.iter().any(|scheme| url.starts_with(scheme)) =>
             {
-                let name = name.unwrap_or_else(|| {
-                    *unnamed += 1;
-                    if *unnamed == 1 {
-                        DEFAULT_REPOSITORY_NAME.to_owned()
-                    } else {
-                        format!("{DEFAULT_REPOSITORY_NAME}{unnamed}")
-                    }
-                });
                 let credentials = credentials.map(|credentials| match credentials {
-                    CredentialsFile::Properties(CredentialsKind::Password) => Credentials::PasswordProperties(name),
-                    CredentialsFile::Properties(CredentialsKind::Header) => Credentials::HeaderProperties(name),
+                    CredentialsFile::Properties(CredentialsKind::Password) => {
+                        Credentials::PasswordProperties(name.to_owned())
+                    }
+                    CredentialsFile::Properties(CredentialsKind::Header) => {
+                        Credentials::HeaderProperties(name.to_owned())
+                    }
                     CredentialsFile::Password { username, password } => Credentials::Password { username, password },
                     CredentialsFile::Header { header, value } => Credentials::Header { name: header, value },
                 });

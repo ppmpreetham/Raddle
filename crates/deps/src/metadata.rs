@@ -42,7 +42,7 @@ fn locate<'a>(
     for (index, root) in repositories.roots() {
         let root = root?;
         if let Some(location) = repository::pom(root, group, name, version) {
-            if let Some(path) = repositories.fetch(&location, (group, name, version))? {
+            if let Some(path) = repositories.fetch(index, &location, (group, name, version))? {
                 return redirected(repositories, root, arena, (index, module, version), &path)
                     .unwrap_or_else(|| pom(repositories, arena, index, path.into_owned(), 0));
             }
@@ -51,7 +51,7 @@ fn locate<'a>(
         }
         let candidates = repository::artifacts(root, group, name, version, None, JAR_EXTENSION);
         let found = candidates.iter().try_fold(false, |found, candidate| {
-            Ok::<_, Failure>(found || repositories.fetch(candidate, (group, name, version))?.is_some())
+            Ok::<_, Failure>(found || repositories.fetch(index, candidate, (group, name, version))?.is_some())
         })?;
         if found {
             return Ok(arena.alloc(Metadata {
@@ -82,7 +82,7 @@ fn redirected<'a>(
         return None;
     }
     let location = repository::module(root, module.group, module.name, version)?;
-    let path = match repositories.fetch(&location, (module.group, module.name, version)) {
+    let path = match repositories.fetch(repository, &location, (module.group, module.name, version)) {
         Ok(path) => path?,
         Err(failure) => return Some(Err(failure)),
     };
@@ -216,7 +216,7 @@ fn imports(
 
 fn find_pom(repositories: &Repositories<'_>, group: &str, artifact: &str, version: &str) -> Result<PathBuf, Failure> {
     let mut locations = Vec::new();
-    for (_, root) in repositories.roots() {
+    for (index, root) in repositories.roots() {
         let Some(location) = root
             .ok()
             .and_then(|root| repository::pom(root, group, artifact, version))
@@ -224,7 +224,7 @@ fn find_pom(repositories: &Repositories<'_>, group: &str, artifact: &str, versio
             continue;
         };
         let notation = || format!("{group}{MODULE_SEPARATOR}{artifact}{MODULE_SEPARATOR}{version}");
-        let fetched = repositories.fetch(&location, (group, artifact, version));
+        let fetched = repositories.fetch(index, &location, (group, artifact, version));
         if let Some(path) = fetched.map_err(|failure| failure.offline_version(notation))? {
             return Ok(path.into_owned());
         }

@@ -106,13 +106,13 @@ impl<'a> ResolveState<'a> {
         let notation = || format!("{coordinates}{MODULE_SEPARATOR}{requested}");
         let mut versions: Vec<String> = Vec::new();
         let mut locations = Vec::new();
-        for (_, root) in self.repositories.roots() {
+        for (index, root) in self.repositories.roots() {
             let Ok(root) = root else {
                 continue;
             };
             locations.extend(
                 self.repositories
-                    .versions(root, (coordinates.group, coordinates.name), &mut versions)
+                    .versions(index, root, (coordinates.group, coordinates.name), &mut versions)
                     .map_err(|failure| failure.offline_listing(notation))?,
             );
         }

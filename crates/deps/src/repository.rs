@@ -122,18 +122,11 @@ impl<'b> Repositories<'b> {
         }
     }
 
-    fn header(&self, url: &str) -> Option<(&str, &str)> {
-        self.declared
-            .iter()
-            .zip(&self.auth)
-            .find_map(|(repository, auth)| match (repository, auth) {
-                (Repository::Remote(base, _), Some(Ok((name, value))))
-                    if url.starts_with(base.trim_end_matches(PATH_SEPARATOR)) =>
-                {
-                    Some((name.as_str(), value.as_str()))
-                }
-                _ => None,
-            })
+    fn header(&self, repository: usize) -> Option<(&str, &str)> {
+        match &self.auth[repository] {
+            Some(Ok((name, value))) => Some((name.as_str(), value.as_str())),
+            Some(Err(_)) | None => None,
+        }
     }
 
     pub fn root(&self, index: usize) -> Result<Root<'_>, Failure> {
@@ -158,6 +151,7 @@ impl<'b> Repositories<'b> {
 
     pub fn fetch<'l>(
         &self,
+        repository: usize,
         location: &'l Location,
         (group, name, version): (&str, &str, &str),
     ) -> Result<Option<Cow<'l, Path>>, Failure> {
@@ -165,7 +159,7 @@ impl<'b> Repositories<'b> {
             Location::Path(path) => Ok(path.is_file().then_some(Cow::Borrowed(path.as_path()))),
             Location::Url(url) => Ok(self
                 .remote
-                .fetch(url, &[group, name, version], self.header(url))?
+                .fetch(url, &[group, name, version], self.header(repository))?
                 .map(Cow::Owned)),
         }
     }
@@ -179,7 +173,7 @@ impl<'b> Repositories<'b> {
         let candidates = locate(self.root(repository)?);
         let found = candidates.iter().try_fold(None, |found, candidate| match found {
             Some(path) => Ok::<_, Failure>(Some(path)),
-            None => match self.fetch(candidate, key) {
+            None => match self.fetch(repository, candidate, key) {
                 Ok(path) => Ok(path.map(Cow::into_owned)),
                 Err(Failure::Offline) => Err(Failure::OfflineArtifact {
                     file: candidate.file_name().to_owned(),
@@ -193,6 +187,7 @@ impl<'b> Repositories<'b> {
 
     pub fn versions(
         &self,
+        repository: usize,
         root: Root<'_>,
         (group, name): (&str, &str),
         versions: &mut Vec<String>,
@@ -202,7 +197,7 @@ impl<'b> Repositories<'b> {
         };
         let text = match &location {
             Location::Path(path) => fs::read_to_string(path).ok(),
-            Location::Url(url) => self.remote.text(url, self.header(url))?,
+            Location::Url(url) => self.remote.text(url, self.header(repository))?,
         };
         if let Some(text) = text {
             let Ok(document) = Document::parse(&text) else {

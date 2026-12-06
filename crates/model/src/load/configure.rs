@@ -131,10 +131,10 @@ fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>) -> Split 
         let dir = projects.dir(project);
         repositories.push(ProjectFiles {
             repositories: {
-                let mut unnamed = 0;
+                let mut taken = Vec::new();
                 declared
                     .into_iter()
-                    .map(|repository| repository.located(dir, &mut unnamed))
+                    .map(|repository| repository.located(dir, &mut taken))
                     .collect()
             },
             modules,
