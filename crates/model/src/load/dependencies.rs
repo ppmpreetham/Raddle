@@ -216,13 +216,56 @@ pub struct StrategyFile {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
-pub struct CapabilityRuleFile {
+pub struct CapabilityRuleTable {
     pub capability: Option<Spanned<String>>,
     #[serde(default)]
     pub select_highest_version: bool,
     pub select: Option<Spanned<String>>,
     pub variant: Option<String>,
     pub because: Option<String>,
+}
+
+#[derive(Debug)]
+pub enum CapabilityChoice {
+    Highest,
+    Select {
+        select: Spanned<String>,
+        variant: Option<String>,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(try_from = "CapabilityRuleTable")]
+pub struct CapabilityRuleFile {
+    pub capability: Option<Spanned<String>>,
+    pub choice: CapabilityChoice,
+    pub because: Option<String>,
+}
+
+#[derive(Debug, Error)]
+pub enum CapabilityRuleProblem {
+    #[error("A capability rule declares exactly one of 'select-highest-version' or 'select'.")]
+    Choice,
+    #[error("A capability rule declares 'variant' only together with 'select'.")]
+    Variant,
+}
+
+impl TryFrom<CapabilityRuleTable> for CapabilityRuleFile {
+    type Error = CapabilityRuleProblem;
+
+    fn try_from(table: CapabilityRuleTable) -> Result<Self, CapabilityRuleProblem> {
+        let choice = match (table.select_highest_version, table.select, table.variant) {
+            (true, None, None) => CapabilityChoice::Highest,
+            (true, None, Some(_)) => return Err(CapabilityRuleProblem::Variant),
+            (false, Some(select), variant) => CapabilityChoice::Select { select, variant },
+            (true, Some(_), _) | (false, None, _) => return Err(CapabilityRuleProblem::Choice),
+        };
+        Ok(Self {
+            capability: table.capability,
+            choice,
+            because: table.because,
+        })
+    }
 }
 
 #[derive(Debug, Deserialize)]

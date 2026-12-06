@@ -3,7 +3,7 @@ use indexmap::IndexMap;
 use super::{
     ModuleDependency, NotationError, Path, ProjectId, Projects, ReferenceError,
     config::MODULE_SEPARATOR,
-    dependencies::{CapabilityRuleFile, ModuleFile, SelectorFile, StrategyFile, SubstitutionFile},
+    dependencies::{CapabilityChoice, CapabilityRuleFile, ModuleFile, SelectorFile, StrategyFile, SubstitutionFile},
     dependency::{Module, VersionConstraint},
     file::{Reference, Unresolved},
     resolution::{
@@ -33,31 +33,44 @@ pub fn resolve(file: StrategyFile, projects: &Projects, owner: ProjectId) -> Res
 }
 
 fn capability_rule(file: CapabilityRuleFile) -> Result<CapabilityRule, Unresolved> {
-    let selected = file
-        .select
-        .map(|reference| {
-            let mut parts = reference.get_ref().split(MODULE_SEPARATOR);
-            match (parts.next(), parts.next(), parts.next(), parts.next()) {
-                (Some(group), Some(name), version, None) if !group.is_empty() && !name.is_empty() => {
-                    Ok(CapabilitySelect {
-                        module: Module::new(group.to_owned(), name.to_owned()),
-                        version: version.map(str::to_owned),
-                        variant: file.variant,
-                    })
-                }
-                _ => Err(Unresolved {
-                    reason: NotationError(reference.get_ref().to_owned()).into(),
-                    span: reference.span().into(),
+    let (highest, selected) = match file.choice {
+        CapabilityChoice::Highest => (true, None),
+        CapabilityChoice::Select { select, variant } => {
+            let (module, version) = coordinates(&select)?;
+            (
+                false,
+                Some(CapabilitySelect {
+                    module,
+                    version,
+                    variant,
                 }),
-            }
-        })
-        .transpose()?;
+            )
+        }
+    };
     Ok(CapabilityRule {
-        capability: file.capability.as_ref().map(module).transpose()?,
-        highest: file.select_highest_version,
+        capability: file
+            .capability
+            .as_ref()
+            .map(|capability| coordinates(capability).map(|(module, _)| module))
+            .transpose()?,
+        highest,
         selected,
         because: file.because,
     })
+}
+
+fn coordinates(reference: &Reference) -> Result<(Module, Option<String>), Unresolved> {
+    let mut parts = reference.get_ref().split(MODULE_SEPARATOR);
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(group), Some(name), version, None) if !group.is_empty() && !name.is_empty() => Ok((
+            Module::new(group.to_owned(), name.to_owned()),
+            version.map(str::to_owned),
+        )),
+        _ => Err(Unresolved {
+            reason: NotationError(reference.get_ref().to_owned()).into(),
+            span: reference.span().into(),
+        }),
+    }
 }
 
 fn substitution(file: SubstitutionFile, projects: &Projects, owner: ProjectId) -> Result<Substitution, Unresolved> {

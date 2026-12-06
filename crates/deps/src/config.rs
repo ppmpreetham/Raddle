@@ -89,4 +89,9 @@ pub(crate) const NETWORK_TIMEOUT: std::time::Duration = std::time::Duration::fro
 pub(crate) const PART_SUFFIX: &str = ".part";
 pub(crate) const COPY_BUFFER: usize = 64 * 1024;
 pub(crate) const MISSING_MARKER: &str = ".missing";
-pub(crate) const UNSAFE_PATH_CHARACTERS: [char; 2] = ['/', BACKSLASH];
+pub(crate) const UNSAFE_PATH_CHARACTERS: [char; 10] = ['/', BACKSLASH, ':', '*', '?', '"', '<', '>', '|', '%'];
+pub(crate) const RESERVED_FILE_NAMES: [&str; 22] = [
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2",
+    "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+pub(crate) const DOWNLOADS_STORE: &str = "caches/modules-2/raddle-downloads-1";

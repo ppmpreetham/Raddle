@@ -13,8 +13,9 @@ use ureq::{Agent, Error, http::StatusCode};
 
 use super::{
     config::{
-        CACHE_EXPIRY, COPY_BUFFER, FILES_STORE, LISTINGS_STORE, MISSING_MARKER, MISSING_STORE, NETWORK_TIMEOUT,
-        NOT_FOUND, PART_SUFFIX, PATH_SEPARATOR, TEMPORARY_STORE, UNSAFE_PATH_CHARACTERS,
+        CACHE_EXPIRY, COPY_BUFFER, DOWNLOADS_STORE, FILES_STORE, LISTINGS_STORE, MISSING_MARKER, MISSING_STORE,
+        NETWORK_TIMEOUT, NOT_FOUND, PART_SUFFIX, PATH_SEPARATOR, RESERVED_FILE_NAMES, TEMPORARY_STORE,
+        UNSAFE_PATH_CHARACTERS,
     },
     error::{Failure, Reason},
 };
@@ -23,6 +24,7 @@ pub struct Remote {
     store: PathBuf,
     listings: PathBuf,
     missing: PathBuf,
+    downloads: PathBuf,
     offline: bool,
     agent: Agent,
 }
@@ -36,12 +38,26 @@ fn cached(dir: &Path, file: &str) -> Option<PathBuf> {
 }
 
 fn segment(part: &str) -> Cow<'_, str> {
-    if part.contains(UNSAFE_PATH_CHARACTERS) || part.chars().all(|character| character == '.') {
-        let mut safe = String::from("_");
-        safe.push_str(&part.replace(UNSAFE_PATH_CHARACTERS, "_"));
-        return Cow::Owned(safe);
+    let stem = part.split('.').next().unwrap_or(part);
+    let reserved = part.chars().all(|character| character == '.')
+        || RESERVED_FILE_NAMES.iter().any(|name| name.eq_ignore_ascii_case(stem));
+    if !reserved
+        && !part.contains(|character: char| UNSAFE_PATH_CHARACTERS.contains(&character) || character.is_control())
+    {
+        return Cow::Borrowed(part);
     }
-    Cow::Borrowed(part)
+    Cow::Owned(
+        part.chars()
+            .enumerate()
+            .fold(String::with_capacity(part.len() + 2), |mut safe, (index, character)| {
+                if (reserved && index == 0) || UNSAFE_PATH_CHARACTERS.contains(&character) || character.is_control() {
+                    write!(safe, "%{:02X}", u32::from(character)).ok();
+                } else {
+                    safe.push(character);
+                }
+                safe
+            }),
+    )
 }
 
 fn within(root: &Path, key: &[&str]) -> PathBuf {
@@ -78,12 +94,13 @@ impl Remote {
         let config = Agent::config_builder()
             .timeout_connect(Some(NETWORK_TIMEOUT))
             .timeout_recv_response(Some(NETWORK_TIMEOUT))
-            .timeout_recv_body(Some(NETWORK_TIMEOUT))
+            .timeout_per_read(Some(NETWORK_TIMEOUT))
             .build();
         Self {
             store: home.join(FILES_STORE),
             listings: home.join(LISTINGS_STORE),
             missing: home.join(MISSING_STORE),
+            downloads: home.join(DOWNLOADS_STORE),
             offline,
             agent: config.into(),
         }
@@ -95,7 +112,7 @@ impl Remote {
         if let Some(path) = cached(&dir, file) {
             return Ok(Some(path));
         }
-        let marker = within(&self.missing, key).join(&*segment(file));
+        let marker = self.missing.join(hex(&Sha1::digest(url.as_bytes())));
         if self.is_missing(&marker) {
             return Ok(None);
         }
@@ -161,8 +178,8 @@ impl Remote {
         };
         let file = segment(file_name(url));
         let failed = |error: &dyn std::fmt::Display| resource(url, format!("Could not GET '{url}'. {error}"));
-        fs::create_dir_all(dir).map_err(|error| failed(&error))?;
-        let temporary = dir.join(format!(
+        fs::create_dir_all(&self.downloads).map_err(|error| failed(&error))?;
+        let temporary = self.downloads.join(format!(
             "{file}{PART_SUFFIX}{}{:?}",
             process::id(),
             thread::current().id()
@@ -190,8 +207,13 @@ impl Remote {
             };
             fs::create_dir_all(&target)?;
             let path = target.join(&*file);
-            fs::rename(&temporary, &path)?;
-            Ok(path)
+            match fs::rename(&temporary, &path) {
+                Err(_) if path.is_file() => {
+                    fs::remove_file(&temporary).ok();
+                    Ok(path)
+                }
+                renamed => renamed.map(|()| path),
+            }
         });
         stored.map(Some).map_err(|error| {
             fs::remove_file(&temporary).ok();
