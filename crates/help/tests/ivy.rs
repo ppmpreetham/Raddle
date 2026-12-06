@@ -74,6 +74,7 @@ const IVY: &str = indoc! {r#"
         <dependency org="org" name="helper" rev="1.0" conf="compile"/>
         <dependency org="org" name="extras" rev="1.0" conf="compile->[revision=1.0]runtime(default)"/>
         <dependency org="org" name="unwanted" rev="1.0" conf="compile->[revision=9]default"/>
+        <dependency org="org" name="util" rev="2.0" conf="compile->"/>
       </dependencies>
     </ivy-module>
     --- ivy-repo/org/guess/1.0/guess-1.0.jar

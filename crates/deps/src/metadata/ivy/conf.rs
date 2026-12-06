@@ -38,13 +38,17 @@ pub fn add<'d>(mapping: &mut Mapping<'d>, from: &'d str, to: &'d str) {
 }
 
 impl Context<'_> {
-    fn invalid(&self, conf: &str) -> String {
+    fn revision_id(&self) -> String {
         format!(
-            "invalid conf {conf} for {}#{};{}",
+            "{}#{};{}",
             self.organisation,
             self.module,
             self.revision.unwrap_or_default()
         )
+    }
+
+    fn invalid(&self, conf: &str) -> String {
+        format!("invalid conf {conf} for dependency: {}", self.revision_id())
     }
 
     fn attribute(&self, name: &str) -> Option<&str> {
@@ -61,12 +65,13 @@ fn condition<'d>(conf: &'d str, context: &Context<'_>) -> Result<Option<&'d str>
     let Some(rest) = conf.strip_prefix('[') else {
         return Ok(Some(conf));
     };
-    let invalid = || context.invalid(conf);
-    let (condition, mapped) = rest.split_once(']').ok_or_else(invalid)?;
+    let (condition, mapped) = rest.split_once(']').ok_or_else(|| context.invalid(conf))?;
     let (left, right, negated) = if let Some((left, right)) = condition.split_once("!=") {
         (left, right, true)
     } else {
-        let (left, right) = condition.split_once('=').ok_or_else(invalid)?;
+        let (left, right) = condition
+            .split_once('=')
+            .ok_or_else(|| format!("invalid conf {conf} for {}", context.revision_id()))?;
         (left, right, false)
     };
     let matched = context.attribute(left.trim()) == Some(right.trim());
@@ -135,7 +140,7 @@ fn parse_parts<'d>(
         parse_with(default, context, false, false, &mut defaults)?;
     }
     for part in parts {
-        let mut operands = part.split(IVY_ARROW);
+        let mut operands = part.trim_end_matches(IVY_ARROW).split(IVY_ARROW);
         let (Some(left), right, None) = (operands.next(), operands.next(), operands.next()) else {
             return Err(context.invalid(part));
         };
