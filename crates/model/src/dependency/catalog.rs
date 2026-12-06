@@ -1,11 +1,11 @@
 use super::{
-    Module,
+    Module, VersionConstraint,
     config::{CATALOG_SEPARATOR, CATALOG_SEPARATORS},
 };
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum CatalogVersion {
-    Declared(String),
+    Declared(VersionConstraint),
     Reference(usize),
 }
 
@@ -17,13 +17,13 @@ pub(crate) struct Library {
 
 #[derive(Debug, Default)]
 pub(crate) struct Catalog {
-    pub(crate) versions: Vec<String>,
+    pub(crate) versions: Vec<VersionConstraint>,
     pub(crate) libraries: Vec<(String, Library)>,
     pub(crate) bundles: Vec<(String, Vec<usize>)>,
 }
 
 impl Catalog {
-    pub(super) fn library(&self, id: usize) -> (&Module, &str) {
+    pub(super) fn library(&self, id: usize) -> (&Module, &VersionConstraint) {
         let (_, Library { module, version }) = &self.libraries[id];
         let version = match version {
             CatalogVersion::Declared(version) => version,

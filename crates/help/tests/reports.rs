@@ -262,3 +262,55 @@ fn maven_local_follows_maven_repo_local_like_gradle() {
         )
     );
 }
+
+const RICH_VERSIONS: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/a/maven-metadata.xml
+    <metadata><versioning><versions><version>1</version><version>2</version><version>3</version></versions></versioning></metadata>
+    --- repo/g/a/1/a-1.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>
+    --- repo/g/a/2/a-2.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>2</version></project>
+    --- repo/g/a/3/a-3.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>3</version></project>
+    --- repo/g/b/1/b-1.pom
+    <project><groupId>g</groupId><artifactId>b</artifactId><version>1</version>
+      <dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId><version>3</version></dependency></dependencies>
+    </project>
+    --- repo/g/c/1/c-1.pom
+    <project><groupId>g</groupId><artifactId>c</artifactId><version>1</version>
+      <dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId><version>1</version></dependency></dependencies>
+    </project>
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.bang]
+    [configurations.constrained]
+    [configurations.dynamic]
+    [configurations.preferred]
+    [configurations.rejected]
+    [configurations.strict]
+    [dependencies]
+    bang = ["g:a:2!!", "g:b:1"]
+    constrained = ["g:b:1"]
+    dynamic = [{ module = "g:a:+", version = { reject = ["3"] } }]
+    preferred = [{ module = "g:a", version = { prefer = "1" } }, "g:c:1"]
+    rejected = [{ module = "g:a:3", version = { reject = ["3"] } }]
+    strict = [{ module = "g:a", version = { strictly = "[1,3[", prefer = "2" } }, "g:b:1"]
+    [constraints]
+    constrained = ["g:a:2", "g:z:1"]
+"#};
+
+#[test]
+fn rich_versions_and_constraints_resolve_like_gradle() {
+    let dir = unpack(RICH_VERSIONS).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    assert_fixture_snapshot!(
+        RICH_VERSIONS,
+        raddle_help::render(
+            &build,
+            Projects::ROOT,
+            &Invocation::Dependencies { configuration: None }
+        )
+    );
+}

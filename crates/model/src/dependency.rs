@@ -1,5 +1,6 @@
 mod catalog;
 mod module;
+mod version;
 
 use std::{fmt, iter, path::PathBuf, slice};
 
@@ -12,6 +13,7 @@ use typed_index_collections::{TiSlice, TiVec};
 pub(crate) use catalog::normalized;
 pub(crate) use catalog::{Catalog, CatalogVersion, Library};
 pub use module::{Exclude, Module, ModuleDependency};
+pub use version::{RichVersion, VersionConstraint};
 
 use super::{
     ConfigurationId, FilePattern, LoadError, LoadErrorKind, NotationError, ProjectId, Projects, TaskId, config,
@@ -28,12 +30,16 @@ pub enum Declared<'a> {
     Module(&'a ModuleDependency),
     Library {
         module: &'a Module,
-        version: &'a str,
+        version: &'a VersionConstraint,
         transitive: bool,
         excludes: &'a [Exclude],
     },
     Project(ConfigurationId),
     Files(&'a [FilePattern]),
+    Constraint {
+        module: &'a Module,
+        version: &'a VersionConstraint,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +49,8 @@ pub(crate) enum Dependency {
     Bundle { bundle: usize, options: Options },
     Project(ConfigurationId),
     Files(Vec<FilePattern>),
+    Constraint(ModuleDependency),
+    LibraryConstraint(usize),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,6 +166,16 @@ impl Configurations {
             Dependency::Module(module) => return Either::Left(iter::once(Declared::Module(module))),
             Dependency::Project(target) => return Either::Left(iter::once(Declared::Project(*target))),
             Dependency::Files(patterns) => return Either::Left(iter::once(Declared::Files(patterns))),
+            Dependency::Constraint(constraint) => {
+                return Either::Left(iter::once(Declared::Constraint {
+                    module: constraint.module(),
+                    version: constraint.version(),
+                }));
+            }
+            Dependency::LibraryConstraint(library) => {
+                let (module, version) = self.catalog.library(*library);
+                return Either::Left(iter::once(Declared::Constraint { module, version }));
+            }
             Dependency::Library { library, options } => (slice::from_ref(library), options),
             Dependency::Bundle { bundle, options } => (self.catalog.bundle(*bundle), options),
         };

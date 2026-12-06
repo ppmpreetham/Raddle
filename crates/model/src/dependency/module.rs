@@ -3,7 +3,7 @@ use std::{fmt, str::FromStr};
 use serde::Deserialize;
 
 use super::{
-    NotationError,
+    NotationError, RichVersion, VersionConstraint,
     config::{ARTIFACT_SEPARATOR, MODULE_SEPARATOR},
 };
 
@@ -63,7 +63,7 @@ impl Exclude {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleDependency {
     module: Module,
-    version: String,
+    version: VersionConstraint,
     classifier: Option<String>,
     extension: Option<String>,
     transitive: bool,
@@ -77,7 +77,7 @@ impl ModuleDependency {
     }
 
     #[must_use]
-    pub fn version(&self) -> &str {
+    pub const fn version(&self) -> &VersionConstraint {
         &self.version
     }
 
@@ -101,9 +101,17 @@ impl ModuleDependency {
         &self.excludes
     }
 
-    pub(crate) fn configured(mut self, transitive: Option<bool>, excludes: Vec<Exclude>) -> Self {
+    pub(crate) fn configured(
+        mut self,
+        transitive: Option<bool>,
+        excludes: Vec<Exclude>,
+        version: Option<RichVersion>,
+    ) -> Self {
         self.transitive = transitive.unwrap_or(self.transitive);
         self.excludes.extend(excludes);
+        if let Some(rich) = version {
+            self.version = self.version.configured(rich);
+        }
         self
     }
 }
@@ -139,7 +147,7 @@ impl FromStr for ModuleDependency {
         }
         Ok(Self {
             module: Module::new(group, name),
-            version: version.unwrap_or_default(),
+            version: VersionConstraint::parse(&version.unwrap_or_default()).ok_or_else(invalid)?,
             classifier,
             transitive: extension.is_none(),
             extension: extension.map(str::to_owned),

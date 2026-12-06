@@ -130,6 +130,8 @@ pub enum ReferenceError {
     Library(String),
     #[error("Bundle '{0}' not found in version catalog 'libs'.")]
     Bundle(String),
+    #[error("A dependency constraint declares a 'module' or a 'library'.")]
+    Constraint,
 }
 
 #[derive(Debug, Error)]

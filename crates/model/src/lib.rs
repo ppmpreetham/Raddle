@@ -15,7 +15,9 @@ mod task;
 pub use action::{Action, Command, FilePattern, FileSource, MissingValue};
 pub use builtin::Builtin;
 pub use config::SEPARATOR;
-pub use dependency::{Configuration, Configurations, Declared, Exclude, Module, ModuleDependency, Repository};
+pub use dependency::{
+    Configuration, Configurations, Declared, Exclude, Module, ModuleDependency, Repository, VersionConstraint,
+};
 pub use error::{CatalogError, LoadError, LoadErrorKind, NotationError, ReferenceError};
 pub use load::load;
 pub use option::{Argument, OptionError, TaskOption, Token};

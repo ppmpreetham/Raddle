@@ -2,6 +2,8 @@ use std::{fmt, path::PathBuf};
 
 use thiserror::Error;
 
+use super::config::SIZE_LIMIT;
+
 pub struct Locations<'a>(pub &'a [PathBuf]);
 
 impl fmt::Display for Locations<'_> {
@@ -16,6 +18,39 @@ impl fmt::Display for Locations<'_> {
     }
 }
 
+pub struct Unmatched<'a>(pub &'a [String]);
+
+impl fmt::Display for Unmatched<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0.is_empty() {
+            return Ok(());
+        }
+        f.write_str(
+            "
+Versions that do not match:",
+        )?;
+        self.0.iter().take(SIZE_LIMIT).try_for_each(|version| {
+            write!(
+                f,
+                "
+  - {version}"
+            )
+        })?;
+        match self.0.len().checked_sub(SIZE_LIMIT) {
+            Some(more) if more > 0 => write!(
+                f,
+                "
+  - + {more} more"
+            ),
+            _ => Ok(()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("{0}")]
+pub struct Reason(pub String);
+
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum Failure {
     #[error("{0}")]
@@ -28,8 +63,18 @@ pub enum Failure {
         module: String,
         locations: Vec<PathBuf>,
     },
-    #[error("Could not find any version that matches {notation}.")]
-    NoMatch { notation: String },
+    #[error("Could not find any version that matches {notation}.{}{}", Unmatched(.unmatched), Locations(.locations))]
+    NoMatch {
+        notation: String,
+        unmatched: Vec<String>,
+        locations: Vec<PathBuf>,
+    },
+    #[error("Could not resolve {selector}.")]
+    Rejected {
+        selector: String,
+        #[source]
+        reason: Reason,
+    },
     #[error("Could not parse POM {}: its relocations or imports never end.", .path.display())]
     Cycle { path: PathBuf },
     #[error("Could not parse POM {}: {message}", .path.display())]

@@ -8,3 +8,4 @@ pub(crate) const REPEATED_LEGEND: &str = "(*) - Indicates repeated occurrences o
 pub(crate) const UNRESOLVABLE_LEGEND: &str = "(n) - A dependency or dependency configuration that cannot be resolved.";
 pub(crate) const CONFIGURATION: &str = "configuration";
 pub(crate) const CONFIGURATIONS: &str = "configuration container";
+pub(crate) const CONSTRAINT_LEGEND: &str = "(c) - A dependency constraint, not a dependency. The dependency affected by the constraint occurs elsewhere in the tree.";

@@ -7,6 +7,7 @@ use super::{
     config::PROJECT_VERSION,
     descriptor::{Coordinates, Dependency, Metadata, Target},
     exclude::ExcludeSpec,
+    version::Constraint,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
@@ -103,6 +104,8 @@ pub struct ModuleState<'a> {
     pub(super) selectors: Selectors,
     pub(super) selected: Option<ComponentId>,
     pub(super) changes: usize,
+    pub(super) hard_edges: usize,
+    pub(super) providers: Vec<NodeId>,
 }
 
 #[derive(Debug)]
@@ -114,6 +117,17 @@ pub struct ComponentState<'a> {
     pub(super) evicted: bool,
     pub(super) rejected: bool,
     pub(super) conflict: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StrictVersions<'a>(pub(super) &'a [Coordinates<'a>]);
+
+impl StrictVersions<'_> {
+    pub const EMPTY: Self = Self(&[]);
+
+    pub fn contains(self, module: Coordinates<'_>) -> bool {
+        self.0.binary_search(&module).is_ok()
+    }
 }
 
 #[derive(Debug)]
@@ -139,10 +153,19 @@ pub struct NodeState<'a> {
     pub(super) filtered: Option<(ExcludeSpec<'a>, Vec<EdgeId>)>,
     pub(super) visited: Visited,
     pub(super) previous_filter: Option<ExcludeSpec<'a>>,
+    pub(super) own_strict: Option<StrictVersions<'a>>,
+    pub(super) ancestors_strict: Option<StrictVersions<'a>>,
+    pub(super) previous_ancestors: Option<StrictVersions<'a>>,
+    pub(super) inheritable: Option<StrictVersions<'a>>,
+    pub(super) endorsed: Option<StrictVersions<'a>>,
+    pub(super) activated: Vec<(ModuleId, EdgeId)>,
+    pub(super) upcoming: Vec<ModuleId>,
+    pub(super) recompute: Vec<EdgeId>,
 }
 
 #[derive(Debug)]
 pub struct EdgeState<'a> {
+    pub(super) from: NodeId,
     pub(super) dependency: &'a Dependency<'a>,
     pub(super) transitive: bool,
     pub(super) selector: Option<SelectorId>,
@@ -153,13 +176,34 @@ pub struct EdgeState<'a> {
     pub(super) failure: Option<usize>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reuse {
+    Never,
+    Reusable,
+    Spent,
+}
+
+impl Reuse {
+    pub fn mark(&mut self) -> bool {
+        std::mem::replace(self, Self::Reusable) == Self::Never
+    }
+
+    pub fn consume(&mut self) {
+        if *self == Self::Reusable {
+            *self = Self::Spent;
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct SelectorState<'a> {
     pub(super) target: Target<'a>,
+    pub(super) by_ancestor: bool,
+    pub(super) constraint: Option<Constraint<'a>>,
     pub(super) module: ModuleId,
     pub(super) requires_selection: bool,
-    pub(super) reusable: bool,
-    pub(super) marked_reusable: bool,
+    pub(super) reuse: Reuse,
     pub(super) edges: usize,
     pub(super) result: Option<IdResult<'a>>,
+    pub(super) prefer: Option<IdResult<'a>>,
 }

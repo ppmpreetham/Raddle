@@ -1,12 +1,16 @@
+mod chooser;
 mod edge;
 mod entities;
 mod filter;
 mod module;
 mod node;
+mod pending;
 mod result;
 mod select;
 mod selector;
 mod state;
+mod strict;
+mod validate;
 
 use std::marker::PhantomData;
 
@@ -22,6 +26,8 @@ use state::ResolveState;
 pub struct Traversing;
 
 pub struct Traversed;
+
+pub struct Validated;
 
 pub struct DependencyGraphBuilder<'a, Phase> {
     state: ResolveState<'a>,
@@ -40,7 +46,14 @@ impl<'a> DependencyGraphBuilder<'a, Traversing> {
         let state = &mut self.state;
         state.on_more_selected(ROOT);
         let mut edges = Vec::new();
-        while let Some(node) = state.pop() {
+        loop {
+            if let Some(node) = state.pop_strict_reset() {
+                state.reset_ancestors_strict(node);
+                continue;
+            }
+            let Some(node) = state.pop() else {
+                break;
+            };
             if !state.is_selected(node) {
                 state.remove_outgoing_edges(node);
                 continue;
@@ -49,6 +62,7 @@ impl<'a> DependencyGraphBuilder<'a, Traversing> {
             state.visit_outgoing_dependencies(node, &mut edges);
             state.perform_selection(&edges);
             edges.iter().for_each(|&edge| state.attach_to_target_nodes(edge));
+            state.update_inheritable_strict(node);
         }
         DependencyGraphBuilder {
             state: self.state,
@@ -58,6 +72,16 @@ impl<'a> DependencyGraphBuilder<'a, Traversing> {
 }
 
 impl<'a> DependencyGraphBuilder<'a, Traversed> {
+    pub fn validate(mut self) -> DependencyGraphBuilder<'a, Validated> {
+        self.state.validate();
+        DependencyGraphBuilder {
+            state: self.state,
+            phase: PhantomData,
+        }
+    }
+}
+
+impl<'a> DependencyGraphBuilder<'a, Validated> {
     pub fn assemble(self) -> Resolution<'a> {
         self.state.assemble()
     }

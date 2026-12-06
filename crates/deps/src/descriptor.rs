@@ -3,7 +3,10 @@ use std::fmt;
 use bumpalo::{Bump, collections::Vec as ArenaVec};
 use raddle_model::{Build, ConfigurationId, Declared, Exclude as DeclaredExclude, Module, ProjectId};
 
-use super::config::MODULE_SEPARATOR;
+use super::{
+    config::{MODULE_SEPARATOR, WILDCARD},
+    version::Requested,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Coordinates<'a> {
@@ -26,9 +29,12 @@ impl fmt::Display for Coordinates<'_> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target<'a> {
-    Module { module: Coordinates<'a>, version: &'a str },
+    Module {
+        module: Coordinates<'a>,
+        version: Requested<'a>,
+    },
     Project(ProjectId),
 }
 
@@ -46,9 +52,10 @@ pub struct Exclude<'a> {
 
 impl<'a> From<&'a DeclaredExclude> for Exclude<'a> {
     fn from(exclude: &'a DeclaredExclude) -> Self {
+        let named = |value: Option<&'a str>| value.filter(|value| *value != WILDCARD);
         Self {
-            group: exclude.group(),
-            module: exclude.module(),
+            group: named(exclude.group()),
+            module: named(exclude.module()),
         }
     }
 }
@@ -59,6 +66,7 @@ pub struct Dependency<'a> {
     pub configuration: Option<ConfigurationId>,
     pub artifact: Option<Artifact<'a>>,
     pub transitive: bool,
+    pub constraint: bool,
     pub excludes: &'a [Exclude<'a>],
 }
 
@@ -71,9 +79,9 @@ pub struct Metadata<'a> {
 
 pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: ConfigurationId) -> &'a [Dependency<'a>] {
     let configurations = build.configurations();
-    let module = |module: &'a Module, version: &'a str| Target::Module {
+    let module = |module: &'a Module, version| Target::Module {
         module: module.into(),
-        version,
+        version: Requested::Declared(version),
     };
     let excludes = |excludes: &'a [DeclaredExclude]| {
         arena.alloc_slice_fill_iter(excludes.iter().map(Exclude::from)) as &[Exclude<'a>]
@@ -89,6 +97,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                     extension: dependency.extension(),
                 }),
                 transitive: dependency.is_transitive(),
+                constraint: false,
                 excludes: excludes(dependency.excludes()),
             }),
             Declared::Library {
@@ -101,6 +110,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 configuration: None,
                 artifact: None,
                 transitive,
+                constraint: false,
                 excludes: excludes(declared),
             }),
             Declared::Project(target) => Some(Dependency {
@@ -108,6 +118,18 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 configuration: Some(target),
                 artifact: None,
                 transitive: true,
+                constraint: false,
+                excludes: &[],
+            }),
+            Declared::Constraint {
+                module: coordinates,
+                version,
+            } => Some(Dependency {
+                target: module(coordinates, version),
+                configuration: None,
+                artifact: None,
+                transitive: false,
+                constraint: true,
                 excludes: &[],
             }),
             Declared::Files(_) => None,

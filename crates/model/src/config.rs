@@ -31,3 +31,4 @@ pub(crate) const CATALOG_FILE: &str = "gradle/libs.versions.toml";
 pub(crate) const CATALOG_SEPARATORS: [char; 2] = ['_', '.'];
 pub(crate) const CATALOG_SEPARATOR: char = '-';
 pub(crate) const STRICT_MARKER: &str = "!!";
+pub(crate) const REJECT_ALL: &str = "+";

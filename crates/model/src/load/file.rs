@@ -53,6 +53,8 @@ pub struct BuildFile {
     pub configurations: BTreeMap<Name<ConfigurationNoun>, ConfigurationFile>,
     #[serde(default)]
     pub dependencies: BTreeMap<Spanned<String>, Vec<DependencyNotation>>,
+    #[serde(default)]
+    pub constraints: BTreeMap<Spanned<String>, Vec<DependencyNotation>>,
 }
 
 pub trait Resolve {

@@ -1,5 +1,5 @@
 use super::{
-    entities::{ComponentId, ComponentKey, EdgeId, ModuleId, NodeId, Resolved, Variant},
+    entities::{ComponentId, ComponentKey, EdgeId, ModuleId, NodeId, ROOT, Resolved, Variant},
     exclude::ExcludeSpec,
     metadata,
     state::ResolveState,
@@ -50,7 +50,14 @@ impl<'a> ResolveState<'a> {
     fn calculate_target_nodes(&mut self, edge: EdgeId, target: ComponentId) {
         self.edges[edge].targets.clear();
         self.edges[edge].failure = None;
-        let variant = match self.resolve_component(target) {
+        let resolved = self.resolve_component(target);
+        if self.edges[edge].dependency.constraint {
+            if !matches!(resolved, Resolved::Pending | Resolved::Failed(_)) {
+                self.calculate_constraint_targets(edge, target);
+            }
+            return;
+        }
+        let variant = match resolved {
             Resolved::Pending | Resolved::Failed(_) => return,
             Resolved::Module(_) => Variant::Runtime,
             Resolved::Project => match self.edges[edge].dependency.configuration {
@@ -60,6 +67,36 @@ impl<'a> ResolveState<'a> {
         };
         let node = self.node(target, variant);
         self.edges[edge].targets.push(node);
+    }
+
+    fn calculate_constraint_targets(&mut self, edge: EdgeId, target: ComponentId) {
+        let module = self.components[target].module;
+        (0..self.modules[module].unattached.len()).for_each(|index| {
+            let unattached = self.modules[module].unattached.get(index).copied();
+            if let Some(unattached) = unattached.filter(|&unattached| !self.edges[unattached].dependency.constraint) {
+                self.attach_to_target_nodes(unattached);
+            }
+        });
+        (0..self.components[target].nodes.len()).for_each(|index| {
+            let node = self.components[target].nodes[index];
+            if node != ROOT && self.is_selected(node) {
+                self.edges[edge].targets.push(node);
+            }
+        });
+        if !self.edges[edge].targets.is_empty() {
+            return;
+        }
+        let failure = self.modules[module]
+            .unattached
+            .iter()
+            .filter(|&&unattached| !self.edges[unattached].dependency.constraint)
+            .find_map(|&unattached| {
+                self.edges[unattached].failure.or_else(|| {
+                    let selector = self.edges[unattached].selector?;
+                    self.selectors[selector].result.and_then(Result::err)
+                })
+            });
+        self.edges[edge].failure = failure;
     }
 
     pub fn resolve_component(&mut self, component: ComponentId) -> Resolved<'a> {
@@ -170,6 +207,7 @@ impl<'a> ResolveState<'a> {
         state.filter = None;
         state.incoming_hash = state.incoming_hash.wrapping_sub(edge.into());
         state.transitive_edges -= usize::from(self.edges[edge].transitive);
+        self.strict_resets.push_back(node);
         self.on_fewer_selected(node);
     }
 }

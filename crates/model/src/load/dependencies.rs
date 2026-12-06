@@ -8,7 +8,7 @@ use thiserror::Error;
 use toml::Spanned;
 
 use super::{
-    Exclude, ModuleDependency, NotationError, Repository,
+    Exclude, ModuleDependency, NotationError, Repository, RichVersion,
     name::{Configuration as ConfigurationNoun, Name},
 };
 
@@ -47,6 +47,7 @@ pub struct DependencyFile {
     pub repositories: Vec<RepositoryFile>,
     pub configurations: BTreeMap<Name<ConfigurationNoun>, ConfigurationFile>,
     pub dependencies: BTreeMap<Spanned<String>, Vec<DependencyNotation>>,
+    pub constraints: BTreeMap<Spanned<String>, Vec<DependencyNotation>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +84,7 @@ struct DependencyTable {
     transitive: Option<bool>,
     #[serde(default)]
     exclude: Vec<Exclude>,
+    version: Option<RichVersion>,
 }
 
 #[derive(Debug, Error)]
@@ -93,6 +95,8 @@ pub enum NotationProblem {
     Configuration,
     #[error("'transitive' and 'exclude' apply to 'module', 'library' and 'bundle' dependencies.")]
     Options,
+    #[error("Only a 'module' dependency declares a rich 'version'.")]
+    Version,
     #[error(transparent)]
     Module(#[from] NotationError),
 }
@@ -110,7 +114,11 @@ impl TryFrom<DependencyTable> for DependencyNotation {
             files,
             transitive,
             exclude,
+            version,
         } = table;
+        if version.is_some() && module.is_none() {
+            return Err(NotationProblem::Version);
+        }
         let configurable = transitive.is_none() && exclude.is_empty();
         let catalog = match (library, bundle) {
             (None, None) => None,
@@ -123,7 +131,7 @@ impl TryFrom<DependencyTable> for DependencyNotation {
                 module
                     .into_inner()
                     .parse::<ModuleDependency>()?
-                    .configured(transitive, exclude),
+                    .configured(transitive, exclude, version),
             ),
             (None, Some((entry, alias)), None, None) => Self::Catalog {
                 entry,

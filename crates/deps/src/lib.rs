@@ -26,6 +26,7 @@ pub use version::{Selector, compare};
 pub fn resolve<'a>(build: &'a Build, arena: &'a Arena, configuration: ConfigurationId) -> Resolution<'a> {
     DependencyGraphBuilder::new(build, arena, configuration)
         .traverse()
+        .validate()
         .assemble()
 }
 
@@ -50,7 +51,9 @@ pub fn declared(build: &Build, configuration: ConfigurationId) -> impl Iterator<
         .map(move |dependency| {
             fmt::from_fn(move |f| match dependency {
                 Declared::Module(module) => write!(f, "{module}"),
-                Declared::Library { module, version, .. } => write!(f, "{module}{MODULE_SEPARATOR}{version}"),
+                Declared::Library { module, version, .. } | Declared::Constraint { module, version } => {
+                    write!(f, "{module}{MODULE_SEPARATOR}{version}")
+                }
                 Declared::Project(target) => {
                     let project = build.configurations().get(target).project();
                     write!(f, "project {}", build.projects().path(project))

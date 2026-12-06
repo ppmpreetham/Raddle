@@ -5,13 +5,14 @@
 - `maven-local` reads `localRepository` from the user `settings.xml`, else from `$M2_HOME/conf/settings.xml`; maven merges both files and gradle makes a drive-relative windows path absolute
 - pom metadata is read for the legacy runtime view: `compile` and `runtime` scopes; gradle selects variants by attributes and maps scopes to api and runtime variants
 - `dependencyManagement` entries are not applied as constraints; gradle adds them as `(c)` constraints on transitive modules
-- catalog rich versions keep `strictly`, `require` or `prefer` as a plain version; `reject` and `rejectAll` are ignored
+- dependencies and constraints have no `because` reason, so rejection messages never add gradle's "because of the following reason" text
 - `--configuration` that matches nothing prints the matcher text in the report instead of failing the task
 - the `dependencies` report leaves out gradle's closing line about `--scan`
 - maven repositories list versions from `maven-metadata.xml` only and have no unique snapshot versions; flat dir repositories list no versions; parent and bom versions are exact paths, not maven selectors
 - pom entities beyond xml's own are rejected, a `${...}` cycle is left unexpanded instead of failing, and optional and managed dependencies are not kept as variants or constraints
 - `latest.release` and `latest.integration` decide status by the `-SNAPSHOT` suffix; project components have no status
-- the graph builder has no capability conflicts, virtual platforms, dependency substitution, module replacements, strict versions or dependency constraints yet, and every external module has one legacy `runtime` variant
+- the graph builder has no capability conflicts, virtual platforms, dependency substitution, module replacements or endorsed strict versions yet, and every external module has one legacy `runtime` variant
+- a rich version is declared with a `version` table on a `module` dependency; gradle's `version { }` block also applies to catalog libraries and project dependencies, and constraints only take modules and libraries
 - project components are keyed by project, not by their `group:name` coordinates, so a project never conflicts with an external module and excludes never match projects
 - configurations have no excludes of their own and the root configuration may be selected as a variant; gradle fails when a resolvable root is also consumed
 - a module whose selection keeps changing stops after 50 changes without gradle's warning

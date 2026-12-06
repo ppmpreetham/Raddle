@@ -1,14 +1,19 @@
 use super::{
-    descriptor::Target,
     entities::{Choice, ComponentId, IdResult, ModuleId, SelectorId},
     state::ResolveState,
-    version::{Selector, compare, latest},
+    version::{compare, latest},
 };
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Source {
+    selector: SelectorId,
+    prefer: bool,
+}
 
 #[derive(Debug, Clone, Copy)]
 struct Registration {
     selector: SelectorId,
-    source: SelectorId,
+    source: Source,
 }
 
 impl<'a> ResolveState<'a> {
@@ -21,10 +26,19 @@ impl<'a> ResolveState<'a> {
         }
     }
 
+    fn result(&self, source: Source) -> Option<IdResult<'a>> {
+        let state = &self.selectors[source.selector];
+        if source.prefer { state.prefer } else { state.result }
+    }
+
     fn resolve_selectors(&mut self, module: ModuleId, candidates: &mut Vec<ComponentId>) -> Result<(), usize> {
         let selectors = &self.modules[module].selectors.list;
         let first = selectors[0];
-        if selectors.len() > 1 {
+        let single = selectors.len() == 1
+            && self.selectors[first]
+                .constraint
+                .is_none_or(|constraint| constraint.preferred().is_none());
+        if !single {
             self.build_resolve_results(module, candidates)?;
             if !candidates.is_empty() {
                 return Ok(());
@@ -36,17 +50,41 @@ impl<'a> ResolveState<'a> {
     }
 
     fn build_resolve_results(&mut self, module: ModuleId, candidates: &mut Vec<ComponentId>) -> Result<(), usize> {
-        let mut results: Vec<Registration> = Vec::with_capacity(self.modules[module].selectors.list.len());
-        (0..self.modules[module].selectors.list.len()).for_each(|index| {
+        let count = self.modules[module].selectors.list.len();
+        let mut results: Vec<Registration> = Vec::with_capacity(count);
+        let mut preferred: Vec<Source> = Vec::new();
+        (0..count).for_each(|index| {
             let selector = self.modules[module].selectors.list[index];
             self.resolve_require_constraint(&mut results, selector);
+            if let Some(Ok(choice)) = self.resolve_prefer(selector) {
+                let version = choice.component.version();
+                let position = preferred.binary_search_by(|known| {
+                    self.version_of(*known)
+                        .map_or(std::cmp::Ordering::Less, |known| compare(version, known))
+                });
+                if let Err(position) = position {
+                    preferred.insert(position, Source { selector, prefer: true });
+                }
+            }
         });
+        if let Some(&highest) = preferred.first() {
+            if results.is_empty() {
+                results.push(Registration {
+                    selector: self.modules[module].selectors.list[0],
+                    source: highest,
+                });
+            } else {
+                preferred
+                    .iter()
+                    .any(|&source| self.replace_with_better(&mut results, source));
+            }
+        }
         let mut failure = None;
         results.iter().enumerate().for_each(|(index, registration)| {
             if results[..index].iter().any(|seen| seen.source == registration.source) {
                 return;
             }
-            match self.selectors[registration.source].result {
+            match self.result(registration.source) {
                 Some(Ok(choice)) => candidates.push(self.component_for(module, choice)),
                 Some(Err(error)) => failure = failure.or(Some(error)),
                 None => {}
@@ -58,57 +96,69 @@ impl<'a> ResolveState<'a> {
         }
     }
 
+    fn version_of(&self, source: Source) -> Option<&'a str> {
+        match self.result(source) {
+            Some(Ok(choice)) => Some(choice.component.version()),
+            Some(Err(_)) | None => None,
+        }
+    }
+
     fn resolve_require_constraint(&mut self, results: &mut Vec<Registration>, selector: SelectorId) {
         let found = results
             .iter()
-            .find(|registration| self.accepts(selector, self.selectors[registration.source].result))
+            .find(|registration| self.accepts(selector, self.result(registration.source)))
             .map(|registration| registration.source);
         if let Some(source) = found {
             self.selectors[selector].requires_selection = false;
             results.push(Registration { selector, source });
             return;
         }
-        if self.resolve_selector(selector).is_ok() {
-            self.replace_with_better(results, selector);
-        }
-        results.push(Registration {
+        let source = Source {
             selector,
-            source: selector,
-        });
+            prefer: false,
+        };
+        if self.resolve_selector(selector).is_ok() {
+            self.replace_with_better(results, source);
+        }
+        results.push(Registration { selector, source });
     }
 
-    fn replace_with_better(&self, results: &mut [Registration], candidate: SelectorId) {
-        let version = |source: SelectorId| match self.selectors[source].result {
+    fn replace_with_better(&self, results: &mut [Registration], candidate: Source) -> bool {
+        let component = |source: Source| match self.result(source) {
             Some(Ok(choice)) => Some(choice.component),
             Some(Err(_)) | None => None,
         };
-        let Some(chosen) = version(candidate) else {
-            return;
+        let Some(chosen) = component(candidate) else {
+            return false;
         };
+        let mut replaces = false;
         results.iter_mut().for_each(|registration| {
-            let replaces = version(registration.source).is_some_and(|previous| {
+            let better = component(registration.source).is_some_and(|previous| {
                 previous.version().is_empty()
                     || previous == chosen
-                    || (self.accepts(registration.selector, self.selectors[candidate].result)
+                    || (self.accepts(registration.selector, self.result(candidate))
                         && compare(chosen.version(), previous.version()).is_lt())
             });
-            if replaces {
+            if better {
                 registration.source = candidate;
+                replaces = true;
             }
         });
+        replaces
     }
 
     fn accepts(&self, selector: SelectorId, candidate: Option<IdResult<'a>>) -> bool {
         let Some(Ok(candidate)) = candidate else {
             return false;
         };
-        match self.selectors[selector].target {
-            Target::Project(project) => candidate.component.module() == Target::Project(project).module(),
-            Target::Module { version, .. } => {
-                let selector = Selector::parse(version);
-                selector.can_short_circuit()
-                    && !candidate.component.version().is_empty()
-                    && selector.accepts(candidate.component.version())
+        let state = &self.selectors[selector];
+        match state.constraint {
+            None => candidate.component.module() == state.target.module(),
+            Some(constraint) => {
+                let version = candidate.component.version();
+                constraint.required().can_short_circuit()
+                    && !version.is_empty()
+                    && constraint.required().accepts(version)
             }
         }
     }

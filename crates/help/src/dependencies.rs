@@ -5,10 +5,11 @@ use raddle_model::{Build, ConfigurationId, ProjectId};
 use raddle_plan::NameMatcher;
 use raddle_text::{capitalized, forest, heading};
 
-use super::config::{CONFIGURATION, CONFIGURATIONS, REPEATED_LEGEND, UNRESOLVABLE_LEGEND};
+use super::config::{CONFIGURATION, CONFIGURATIONS, CONSTRAINT_LEGEND, REPEATED_LEGEND, UNRESOLVABLE_LEGEND};
 
 #[derive(Default)]
 struct Legend {
+    constraints: bool,
     repeated: bool,
     unresolvable: bool,
 }
@@ -39,6 +40,13 @@ pub fn report(out: &mut impl Write, build: &Build, project: ProjectId, configura
         }
         section(out, build, id, &mut legend)
     })?;
+    if legend.constraints {
+        write!(
+            out,
+            "
+{CONSTRAINT_LEGEND}"
+        )?;
+    }
     if legend.repeated {
         writeln!(out, "\n{REPEATED_LEGEND}")?;
     }
@@ -83,10 +91,11 @@ fn section(out: &mut impl Write, build: &Build, id: ConfigurationId, legend: &mu
     let (tree, repeated) = forest(
         root.iter().copied(),
         [ROOT],
-        |edge: EdgeId| resolution.target(edge),
+        |edge: EdgeId| resolution.target(edge).filter(|_| !resolution.is_constraint(edge)),
         |edge| {
             resolution
                 .target(edge)
+                .filter(|_| !resolution.is_constraint(edge))
                 .map_or(&[][..], |node| resolution.edges(node))
                 .iter()
                 .copied()
@@ -95,11 +104,13 @@ fn section(out: &mut impl Write, build: &Build, id: ConfigurationId, legend: &mu
             write!(out, "{}", resolution.label(edge))?;
             match resolution.target(edge) {
                 None => out.write_str(" FAILED"),
+                Some(_) if resolution.is_constraint(edge) => out.write_str(" (c)"),
                 Some(node) if repeated && !resolution.edges(node).is_empty() => out.write_str(" (*)"),
                 Some(_) => Ok(()),
             }
         },
     );
     legend.repeated |= repeated;
+    legend.constraints |= resolution.has_constraints();
     out.write_str(&tree)
 }

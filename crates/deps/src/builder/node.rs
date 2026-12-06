@@ -1,24 +1,36 @@
 use super::{
     descriptor::Target,
-    entities::{EdgeId, EdgeState, NodeId, ROOT, Visited},
+    entities::{EdgeId, EdgeState, ModuleId, NodeId, ROOT, StrictVersions, Visited},
     exclude::ExcludeSpec,
     state::ResolveState,
 };
 
 impl<'a> ResolveState<'a> {
-    pub fn is_selected(&self, node: NodeId) -> bool {
-        node == ROOT || !self.nodes[node].incoming.is_empty()
-    }
-
     pub fn visit_outgoing_dependencies(&mut self, node: NodeId, discovered: &mut Vec<EdgeId>) {
         let filter = self.module_resolution_filter(node);
-        if self.nodes[node]
-            .filtered
-            .as_ref()
-            .is_none_or(|(cached, _)| *cached != filter)
-        {
+        let state = &self.nodes[node];
+        if state.own_strict.is_none() || state.filtered.as_ref().is_none_or(|(cached, _)| *cached != filter) {
             self.update_filtered_edges(node, filter);
+            self.update_own_strict(node);
         }
+        let Some(ancestors) = self.update_ancestors_strict(node) else {
+            if !self.nodes[node].upcoming.is_empty() {
+                self.release_deferred_selections(node);
+            }
+            return;
+        };
+        self.visit_dependencies_of(node, filter, ancestors, discovered);
+        self.nodes[node].previous_filter = Some(filter);
+        self.nodes[node].previous_ancestors = Some(ancestors);
+    }
+
+    fn visit_dependencies_of(
+        &mut self,
+        node: NodeId,
+        filter: ExcludeSpec<'a>,
+        ancestors: StrictVersions<'a>,
+        discovered: &mut Vec<EdgeId>,
+    ) {
         let state = &self.nodes[node];
         let owner_edges_only = state.transitive_edges == 0 && node != ROOT;
         let same_edges = match (owner_edges_only, &state.visited, &state.filtered) {
@@ -27,34 +39,114 @@ impl<'a> ResolveState<'a> {
             (false, Visited::Previous(previous), Some((_, filtered))) => previous == filtered,
             (false, Visited::No | Visited::Previous(_), _) => false,
         };
-        if same_edges {
-            if self.nodes[node].previous_filter != Some(filter) {
-                (0..self.nodes[node].outgoing.len()).for_each(|index| {
-                    let edge = self.nodes[node].outgoing[index];
-                    self.update_transitive_excludes_and_requeue(edge, filter);
-                });
-            }
-        } else {
+        if !same_edges {
             self.remove_outgoing_edges(node);
             if !owner_edges_only {
-                self.visit_dependencies(node, filter, discovered);
+                self.visit_dependencies(node, filter, ancestors, discovered);
             }
+            return;
         }
-        self.nodes[node].previous_filter = Some(filter);
+        if self.nodes[node].previous_filter != Some(filter) {
+            (0..self.nodes[node].outgoing.len()).for_each(|index| {
+                let edge = self.nodes[node].outgoing[index];
+                self.update_transitive_excludes_and_requeue(edge, filter);
+            });
+        }
+        if self.nodes[node].previous_ancestors != Some(ancestors) {
+            (0..self.nodes[node].outgoing.len()).for_each(|index| {
+                let edge = self.nodes[node].outgoing[index];
+                if self.compute_selector(edge, ancestors, false) {
+                    discovered.push(edge);
+                }
+                (0..self.edges[edge].targets.len())
+                    .for_each(|target| self.on_more_selected(self.edges[edge].targets[target]));
+            });
+        }
+        self.visit_new_and_invalidated_dependencies(node, filter, ancestors, discovered);
     }
 
-    fn visit_dependencies(&mut self, node: NodeId, filter: ExcludeSpec<'a>, discovered: &mut Vec<EdgeId>) {
+    fn visit_new_and_invalidated_dependencies(
+        &mut self,
+        node: NodeId,
+        filter: ExcludeSpec<'a>,
+        ancestors: StrictVersions<'a>,
+        discovered: &mut Vec<EdgeId>,
+    ) {
+        if !self.nodes[node].upcoming.is_empty() && !self.nodes[node].activated.is_empty() {
+            let upcoming = std::mem::take(&mut self.nodes[node].upcoming);
+            upcoming.into_iter().for_each(|module| {
+                if !self.nodes[node].activated.iter().any(|&(known, _)| known == module) {
+                    return;
+                }
+                if self.is_pending(module) {
+                    self.register_constraint_provider(module, node);
+                    return;
+                }
+                (0..self.nodes[node].activated.len()).for_each(|index| {
+                    let (known, edge) = self.nodes[node].activated[index];
+                    if known == module {
+                        self.link_outgoing_edge(node, edge, module, (filter, ancestors, false), discovered);
+                    }
+                });
+            });
+        }
+        discovered.append(&mut self.nodes[node].recompute);
+    }
+
+    fn visit_dependencies(
+        &mut self,
+        node: NodeId,
+        filter: ExcludeSpec<'a>,
+        ancestors: StrictVersions<'a>,
+        discovered: &mut Vec<EdgeId>,
+    ) {
+        self.nodes[node].activated.clear();
+        self.nodes[node].upcoming.clear();
         let filtered = self.nodes[node].filtered.take();
         filtered.iter().flat_map(|(_, edges)| edges).for_each(|&edge| {
-            let module = self.module(self.edges[edge].dependency.target.module());
-            self.update_transitive_excludes(edge, filter);
-            self.compute_selector(edge);
-            self.add_unattached_edge(module, edge);
-            discovered.push(edge);
-            self.nodes[node].outgoing.push(edge);
+            self.register_outgoing_edge(node, edge, (filter, ancestors), discovered);
         });
         self.nodes[node].filtered = filtered;
         self.nodes[node].visited = Visited::Current;
+    }
+
+    fn register_outgoing_edge(
+        &mut self,
+        node: NodeId,
+        edge: EdgeId,
+        (filter, ancestors): (ExcludeSpec<'a>, StrictVersions<'a>),
+        discovered: &mut Vec<EdgeId>,
+    ) {
+        let constraint = self.edges[edge].dependency.constraint;
+        let module = self.module(self.edges[edge].dependency.target.module());
+        let defer = if constraint {
+            self.nodes[node].activated.push((module, edge));
+            false
+        } else {
+            self.add_incoming_hard_edge(module)
+        };
+        if constraint && self.is_pending(module) {
+            self.register_constraint_provider(module, node);
+        } else {
+            self.link_outgoing_edge(node, edge, module, (filter, ancestors, defer), discovered);
+        }
+    }
+
+    fn link_outgoing_edge(
+        &mut self,
+        node: NodeId,
+        edge: EdgeId,
+        module: ModuleId,
+        (filter, ancestors, defer): (ExcludeSpec<'a>, StrictVersions<'a>, bool),
+        discovered: &mut Vec<EdgeId>,
+    ) {
+        if !self.edges[edge].dependency.constraint {
+            self.update_transitive_excludes(edge, filter);
+        }
+        self.compute_selector(edge, ancestors, defer);
+        self.add_unattached_edge(module, edge);
+        discovered.push(edge);
+        self.nodes[node].outgoing.push(edge);
     }
 
     fn edges_of(&mut self, node: NodeId) -> (usize, usize) {
@@ -65,6 +157,7 @@ impl<'a> ResolveState<'a> {
         let start = self.edges.len();
         self.dependencies(node).iter().for_each(|dependency| {
             self.edges.push(EdgeState {
+                from: node,
                 dependency,
                 transitive: transitive && dependency.transitive,
                 selector: None,
@@ -108,13 +201,39 @@ impl<'a> ResolveState<'a> {
         outgoing.iter().for_each(|&edge| {
             self.detach_from_target_nodes(edge);
             if let Some(selector) = self.edges[edge].selector {
-                self.disconnect_incoming_edge(self.selectors[selector].module, edge);
+                self.disconnect_incoming_edge(self.selectors[selector].module, node, edge);
             }
         });
         outgoing.clear();
+        self.nodes[node].outgoing = outgoing;
+        self.cleanup_constraints(node);
         let state = &mut self.nodes[node];
-        state.outgoing = outgoing;
         state.previous_filter = None;
+        state.previous_ancestors = None;
         state.visited = Visited::No;
+        state.recompute.clear();
+    }
+
+    fn cleanup_constraints(&mut self, node: NodeId) {
+        if !self.nodes[node].upcoming.is_empty() {
+            self.release_deferred_selections(node);
+            self.nodes[node].upcoming.clear();
+        }
+        let state = &self.nodes[node];
+        let previous = match (&state.visited, &state.filtered) {
+            (Visited::Previous(previous), _) => previous.as_slice(),
+            (Visited::Current, Some((_, filtered))) => filtered.as_slice(),
+            (Visited::Current | Visited::No, _) => &[],
+        };
+        for &edge in previous.iter().filter(|&&edge| self.edges[edge].dependency.constraint) {
+            let key = self.edges[edge].dependency.target.module();
+            let Some(module) = self.modules.iter().position(|module| module.key == key) else {
+                continue;
+            };
+            let module = &mut self.modules[ModuleId::from(module)];
+            if module.hard_edges == 0 {
+                module.providers.retain(|&known| known != node);
+            }
+        }
     }
 }

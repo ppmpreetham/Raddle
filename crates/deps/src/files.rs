@@ -102,7 +102,9 @@ fn declared_files<'b>(build: &'b Build, configuration: ConfigurationId, files: &
             .dependencies(configuration)
             .filter_map(|dependency| match dependency {
                 Declared::Files(patterns) => Some(patterns),
-                Declared::Module(_) | Declared::Library { .. } | Declared::Project(_) => None,
+                Declared::Module(_) | Declared::Library { .. } | Declared::Project(_) | Declared::Constraint { .. } => {
+                    None
+                }
             })
             .flatten()
             .map(|pattern| File::Pattern(dir, pattern)),

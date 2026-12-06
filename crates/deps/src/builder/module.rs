@@ -31,11 +31,18 @@ impl ResolveState<'_> {
         });
     }
 
-    pub fn disconnect_incoming_edge(&mut self, module: ModuleId, edge: EdgeId) {
+    pub fn disconnect_incoming_edge(&mut self, module: ModuleId, removal: NodeId, edge: EdgeId) {
         self.remove_unattached_edge(module, edge);
         let needs_selection = self.clear_selector(edge);
+        let pending = !self.edges[edge].dependency.constraint && {
+            self.modules[module].hard_edges -= 1;
+            self.is_pending(module)
+        };
+        if pending {
+            self.clear_incoming_constraints(module, removal);
+        }
         let state = &self.modules[module];
-        if needs_selection && !state.selectors.list.is_empty() && state.selected.is_some() {
+        if needs_selection && !pending && !state.selectors.list.is_empty() && state.selected.is_some() {
             self.maybe_update_selection(module).ok();
         }
     }
@@ -70,12 +77,14 @@ impl ResolveState<'_> {
     }
 
     pub fn restart_incoming_edges(&mut self, node: NodeId) {
-        while let Some(&edge) = self.nodes[node].incoming.first() {
+        let mut cursor = 0;
+        (0..self.nodes[node].incoming.len()).for_each(|_| {
+            let Some(&edge) = self.nodes[node].incoming.get(cursor) else {
+                return;
+            };
             self.retarget(edge);
-            if self.nodes[node].incoming.first() == Some(&edge) {
-                break;
-            }
-        }
+            cursor += usize::from(self.nodes[node].incoming.get(cursor) == Some(&edge));
+        });
     }
 
     pub fn perform_selection(&mut self, edges: &[EdgeId]) {

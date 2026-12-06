@@ -3,7 +3,6 @@ use std::fmt;
 use raddle_model::ConfigurationId;
 
 use super::{
-    config::MODULE_SEPARATOR,
     descriptor::{Artifact, Coordinates, Metadata, Target},
     entities::{ComponentKey, EdgeId, NodeId, ROOT, Resolved, Variant},
     error::Failure,
@@ -37,6 +36,7 @@ impl<'a> ResolveState<'a> {
             self.nodes[node]
                 .outgoing
                 .iter()
+                .filter(|&&edge| !self.edges[edge].dependency.constraint)
                 .flat_map(|&edge| &self.edges[edge].targets)
                 .for_each(|&target| {
                     if !std::mem::replace(&mut seen[usize::from(target)], true) {
@@ -103,28 +103,38 @@ impl<'a> ResolveState<'a> {
     }
 
     #[must_use]
+    pub fn has_constraints(&self) -> bool {
+        self.order
+            .iter()
+            .flat_map(|&node| &self.nodes[node].outgoing)
+            .any(|&edge| self.edges[edge].dependency.constraint)
+    }
+
+    #[must_use]
+    pub fn is_constraint(&self, edge: EdgeId) -> bool {
+        self.edges[edge].dependency.constraint
+    }
+
+    #[must_use]
     pub fn target(&self, edge: EdgeId) -> Option<NodeId> {
         self.failure(edge).is_none().then(|| self.first_target(edge)).flatten()
     }
 
     #[must_use]
     pub fn label(&self, edge: EdgeId) -> impl fmt::Display {
-        fmt::from_fn(move |f| match self.edges[edge].dependency.target {
-            Target::Project(project) => write!(f, "project {}", self.build.projects().path(project)),
-            Target::Module { module, version } => {
-                write!(f, "{module}")?;
-                if !version.is_empty() {
-                    write!(f, "{MODULE_SEPARATOR}{version}")?;
+        fmt::from_fn(move |f| {
+            write!(f, "{}", self.selector_display(edge))?;
+            let Target::Module { version, .. } = self.edges[edge].dependency.target else {
+                return Ok(());
+            };
+            match self
+                .target(edge)
+                .map(|node| self.components[self.nodes[node].component].key)
+            {
+                Some(ComponentKey::Module { version: chosen, .. }) if chosen != version.required() => {
+                    write!(f, " -> {chosen}")
                 }
-                let selected = self
-                    .target(edge)
-                    .map(|node| self.components[self.nodes[node].component].key);
-                match selected {
-                    Some(ComponentKey::Module { version: chosen, .. }) if chosen != version => {
-                        write!(f, " -> {chosen}")
-                    }
-                    _ => Ok(()),
-                }
+                _ => Ok(()),
             }
         })
     }

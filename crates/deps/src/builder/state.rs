@@ -8,11 +8,12 @@ use super::{
     descriptor::{Dependency, Target, declared},
     entities::{
         ComponentId, ComponentKey, ComponentState, EdgeId, EdgeState, ModuleId, ModuleKey, ModuleState, NodeId,
-        NodeState, Resolved, SelectorId, SelectorState, Selectors, Variant, Visited,
+        NodeState, ROOT, Resolved, Reuse, SelectorId, SelectorState, Selectors, Variant, Visited,
     },
     error::Failure,
     exclude::Exclusions,
     repository::Repositories,
+    version::{Constraint, Requested},
 };
 
 pub struct ResolveState<'a> {
@@ -27,6 +28,7 @@ pub struct ResolveState<'a> {
     pub(super) selectors: TiVec<SelectorId, SelectorState<'a>>,
     pub(super) failures: Vec<Failure>,
     pub(super) queue: VecDeque<NodeId>,
+    pub(super) strict_resets: VecDeque<NodeId>,
     pub(super) order: Vec<NodeId>,
 }
 
@@ -46,6 +48,7 @@ impl<'a> ResolveState<'a> {
             selectors: TiVec::new(),
             failures: Vec::new(),
             queue: VecDeque::new(),
+            strict_resets: VecDeque::new(),
             order: Vec::new(),
         };
         let module = state.module(ModuleKey::Project(project));
@@ -67,6 +70,8 @@ impl<'a> ResolveState<'a> {
                     selectors: Selectors::default(),
                     selected: None,
                     changes: 0,
+                    hard_edges: 0,
+                    providers: Vec::new(),
                 })
             },
             ModuleId::from,
@@ -120,25 +125,43 @@ impl<'a> ResolveState<'a> {
                 filtered: None,
                 visited: Visited::No,
                 previous_filter: None,
+                own_strict: None,
+                ancestors_strict: None,
+                previous_ancestors: None,
+                inheritable: None,
+                endorsed: None,
+                activated: Vec::new(),
+                upcoming: Vec::new(),
+                recompute: Vec::new(),
             });
             self.components[component].nodes.push(node);
             node
         })
     }
 
-    pub fn selector(&mut self, target: Target<'a>) -> SelectorId {
-        let known = self.selectors.iter().position(|selector| selector.target == target);
+    pub fn selector(&mut self, target: Target<'a>, by_ancestor: bool) -> SelectorId {
+        let known = self
+            .selectors
+            .iter()
+            .position(|selector| selector.target == target && selector.by_ancestor == by_ancestor);
         known.map_or_else(
             || {
                 let module = self.module(target.module());
+                let constraint = match target {
+                    Target::Module { .. } if by_ancestor => Some(Constraint::new(Requested::Required(""))),
+                    Target::Module { version, .. } => Some(Constraint::new(version)),
+                    Target::Project(_) => None,
+                };
                 self.selectors.push_and_get_key(SelectorState {
                     target,
+                    by_ancestor,
+                    constraint,
                     module,
                     requires_selection: true,
-                    reusable: false,
-                    marked_reusable: false,
+                    reuse: Reuse::Never,
                     edges: 0,
                     result: None,
+                    prefer: None,
                 })
             },
             SelectorId::from,
@@ -169,6 +192,10 @@ impl<'a> ResolveState<'a> {
         }
     }
 
+    pub fn pop_strict_reset(&mut self) -> Option<NodeId> {
+        self.strict_resets.pop_front()
+    }
+
     pub fn pop(&mut self) -> Option<NodeId> {
         let node = self.queue.pop_front()?;
         self.nodes[node].queued = false;
@@ -196,5 +223,9 @@ impl<'a> ResolveState<'a> {
             .versions
             .iter()
             .for_each(|&version| components[version].evicted = version != selected);
+    }
+
+    pub fn is_selected(&self, node: NodeId) -> bool {
+        node == ROOT || !self.nodes[node].incoming.is_empty()
     }
 }

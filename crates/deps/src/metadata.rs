@@ -11,6 +11,7 @@ use super::{
     error::Failure,
     pom::{Chain, Pom, PomDependency, first_wins, with_defaults},
     repository::{self, Repositories},
+    version::Requested,
 };
 
 pub fn located<'a>(
@@ -78,11 +79,12 @@ fn pom<'a>(
                         group: arena.alloc_str(&relocated_group),
                         name: arena.alloc_str(&relocated_artifact),
                     },
-                    version: arena.alloc_str(&relocated_version),
+                    version: Requested::Required(arena.alloc_str(&relocated_version)),
                 },
                 configuration: None,
                 artifact: None,
                 transitive: true,
+                constraint: false,
                 excludes: &[],
             }]),
         }));
@@ -199,7 +201,7 @@ fn dependency(arena: &Bump, declared: PomDependency) -> Dependency<'_> {
                 group: arena.alloc_str(&group),
                 name: arena.alloc_str(&artifact),
             },
-            version: arena.alloc_str(selector),
+            version: Requested::Required(arena.alloc_str(selector)),
         },
         configuration: None,
         artifact: artifact_named.then(|| Artifact {
@@ -207,6 +209,7 @@ fn dependency(arena: &Bump, declared: PomDependency) -> Dependency<'_> {
             extension: Some(arena.alloc_str(extension)),
         }),
         transitive: true,
+        constraint: false,
         excludes: arena.alloc_slice_fill_iter(exclusions.iter().map(|(group, module)| Exclude {
             group: wildcard(group),
             module: wildcard(module),

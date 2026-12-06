@@ -30,6 +30,7 @@ pub fn configurations(
             repositories: declared,
             configurations: configuration_files,
             dependencies,
+            constraints,
         } = file;
         repositories.push(
             declared
@@ -54,7 +55,7 @@ pub fn configurations(
             });
             links.push((extends_from, artifacts));
         });
-        declarations.push(dependencies);
+        declarations.push((dependencies, constraints));
     });
     let built = links
         .iter_enumerated()
@@ -77,19 +78,26 @@ pub fn configurations(
         let mut pairs = Vec::new();
         declarations
             .into_iter_enumerated()
-            .try_for_each(|(project, declared)| {
+            .try_for_each(|(project, (dependencies, constraints))| {
+                let scope = Scope {
+                    projects,
+                    configurations: &configurations,
+                    catalog: &catalog,
+                    project,
+                };
+                let declared = dependencies.into_iter().map(|entry| (false, entry));
                 declared
-                    .into_iter()
-                    .try_for_each(|(key, notations)| {
+                    .chain(constraints.into_iter().map(|entry| (true, entry)))
+                    .try_for_each(|(constraint, (key, notations))| {
                         let configuration = local(&configurations, project, &key)?;
                         notations.into_iter().try_for_each(|notation| {
-                            let scope = Scope {
-                                projects,
-                                configurations: &configurations,
-                                catalog: &catalog,
-                                project,
-                            };
-                            scope.resolve(notation, &mut |dependency| pairs.push((configuration, dependency)))
+                            if constraint {
+                                scope
+                                    .constrain(notation, &key)
+                                    .map(|dependency| pairs.push((configuration, dependency)))
+                            } else {
+                                scope.resolve(notation, &mut |dependency| pairs.push((configuration, dependency)))
+                            }
                         })
                     })
                     .map_err(|error| (project, error))
@@ -132,6 +140,28 @@ struct Scope<'a> {
 }
 
 impl Scope<'_> {
+    fn constrain(&self, notation: DependencyNotation, key: &Reference) -> Result<Dependency, Unresolved> {
+        let unresolved = |reference: &Reference, reason| Unresolved {
+            reason,
+            span: reference.span().into(),
+        };
+        match notation {
+            DependencyNotation::Module(module) => Ok(Dependency::Constraint(module)),
+            DependencyNotation::Catalog {
+                entry: CatalogEntry::Library,
+                alias,
+                ..
+            } => self
+                .catalog
+                .find_library(alias.get_ref())
+                .map(Dependency::LibraryConstraint)
+                .ok_or_else(|| unresolved(&alias, ReferenceError::Library(alias.get_ref().to_owned()))),
+            DependencyNotation::Catalog { .. } | DependencyNotation::Project { .. } | DependencyNotation::Files(_) => {
+                Err(unresolved(key, ReferenceError::Constraint))
+            }
+        }
+    }
+
     fn resolve(&self, notation: DependencyNotation, add: &mut impl FnMut(Dependency)) -> Result<(), Unresolved> {
         let unresolved = |reference: &Reference, reason| Unresolved {
             reason,

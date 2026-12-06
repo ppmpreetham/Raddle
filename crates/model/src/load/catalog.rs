@@ -4,8 +4,7 @@ use itertools::Itertools;
 use serde::Deserialize;
 
 use super::{
-    Catalog, CatalogError, CatalogVersion, Library, Module,
-    config::{MODULE_SEPARATOR, STRICT_MARKER},
+    Catalog, CatalogError, CatalogVersion, Library, Module, RichVersion, VersionConstraint, config::MODULE_SEPARATOR,
     dependency::normalized,
 };
 
@@ -32,29 +31,11 @@ enum VersionValue {
 }
 
 impl VersionValue {
-    fn into_version(self) -> String {
+    fn into_version(self, alias: &str) -> Result<VersionConstraint, CatalogError> {
         match self {
-            Self::Plain(version) => required(version),
-            Self::Rich(rich) => rich.into_version(),
+            Self::Plain(version) => plain(alias, version),
+            Self::Rich(rich) => Ok(VersionConstraint::default().configured(rich)),
         }
-    }
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RichVersion {
-    strictly: Option<String>,
-    require: Option<String>,
-    prefer: Option<String>,
-    #[serde(rename = "reject")]
-    _reject: Option<Vec<String>>,
-    #[serde(rename = "rejectAll")]
-    _reject_all: Option<bool>,
-}
-
-impl RichVersion {
-    fn into_version(self) -> String {
-        self.strictly.or(self.require).or(self.prefer).unwrap_or_default()
     }
 }
 
@@ -94,8 +75,8 @@ impl TryFrom<CatalogFile> for Catalog {
         } = file;
         let mut versions = versions
             .into_iter()
-            .map(|(name, version)| (normalized(&name), version.into_version()))
-            .collect::<Vec<_>>();
+            .map(|(name, version)| Ok((normalized(&name), version.into_version(&name)?)))
+            .collect::<Result<Vec<_>, CatalogError>>()?;
         versions.sort_by(|(left, _), (right, _)| left.cmp(right));
         let (names, versions): (Vec<_>, Vec<_>) = versions.into_iter().unzip();
         let mut libraries = libraries
@@ -140,7 +121,7 @@ fn library(alias: &str, file: LibraryFile, names: &[String]) -> Result<Library, 
                     notation,
                 });
             };
-            let version = CatalogVersion::Declared(required(version.to_owned()));
+            let version = CatalogVersion::Declared(plain(alias, version.to_owned())?);
             return Ok(Library {
                 module: Module::new(group.to_owned(), name.to_owned()),
                 version,
@@ -169,8 +150,8 @@ fn library(alias: &str, file: LibraryFile, names: &[String]) -> Result<Library, 
         element,
     };
     let version = match version {
-        None => CatalogVersion::Declared(String::new()),
-        Some(VersionFile::Plain(version)) => CatalogVersion::Declared(required(version)),
+        None => CatalogVersion::Declared(VersionConstraint::default()),
+        Some(VersionFile::Plain(version)) => CatalogVersion::Declared(plain(alias, version)?),
         Some(VersionFile::Reference { reference }) => {
             let reference = normalized(&reference);
             names
@@ -178,7 +159,7 @@ fn library(alias: &str, file: LibraryFile, names: &[String]) -> Result<Library, 
                 .map(CatalogVersion::Reference)
                 .map_err(|_| CatalogError::Version(reference))?
         }
-        Some(VersionFile::Rich(rich)) => CatalogVersion::Declared(rich.into_version()),
+        Some(VersionFile::Rich(rich)) => CatalogVersion::Declared(VersionConstraint::default().configured(rich)),
     };
     Ok(Library {
         module: Module::new(
@@ -195,9 +176,9 @@ fn parts<const N: usize>(text: &str) -> Option<[&str; N]> {
         .filter(|parts: &[&str; N]| parts.iter().all(|part| !part.is_empty()))
 }
 
-fn required(mut version: String) -> String {
-    if let Some(end) = version.find(STRICT_MARKER) {
-        version.truncate(end);
-    }
-    version
+fn plain(alias: &str, version: String) -> Result<VersionConstraint, CatalogError> {
+    VersionConstraint::parse(&version).ok_or_else(|| CatalogError::Notation {
+        alias: alias.to_owned(),
+        notation: version,
+    })
 }
