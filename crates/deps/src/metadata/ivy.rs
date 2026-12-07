@@ -130,7 +130,7 @@ fn parse<'a>(
 pub fn read<'a>(
     repositories: &Repositories<'_>,
     arena: &'a Bump,
-    (index, location, path): (usize, &Location, &Path),
+    (index, path): (usize, &Path),
     (group, version): (&str, &str),
 ) -> Result<&'a Metadata<'a>, Failure> {
     let failed = |message: String| Failure::IvyFile {
@@ -139,21 +139,18 @@ pub fn read<'a>(
     };
     let text = fs::read_to_string(path).map_err(|error| failed(error.to_string()))?;
     let mut texts = vec![&*arena.alloc_str(&text)];
-    let mut base = (index, Cow::Borrowed(location));
+    let mut base = Cow::Borrowed(path);
     while texts.len() < PARENT_DEPTH {
         let document = Document::parse(texts[texts.len() - 1]).map_err(|error| failed(error.to_string()))?;
         let Some(extends) = parent::extends(document.root_element()) else {
             break;
         };
-        let (text, index, location) =
-            extends
-                .load(repositories, (base.0, &base.1))
-                .map_err(|failure| match failure {
-                    Failure::Local(message) => failed(message),
-                    other => other,
-                })?;
+        let (text, parent) = extends.load(repositories, &base).map_err(|failure| match failure {
+            Failure::Local(message) => failed(message),
+            other => other,
+        })?;
         texts.push(arena.alloc_str(&text));
-        base = (index, Cow::Owned(location));
+        base = Cow::Owned(parent);
     }
     parse(arena, &texts, index, (arena.alloc_str(group), arena.alloc_str(version))).map_err(failed)
 }

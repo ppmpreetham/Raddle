@@ -110,6 +110,20 @@ const IVY: &str = indoc! {r#"
     <ivy-module version="2.0">
       <info organisation="org" module="orphan" revision="1.0"><extends organisation="org" module="nothere" revision="1.0"/></info>
     </ivy-module>
+    --- ivy-repo/org/lazy/ivy.xml
+    <ivy-module version="2.0">
+      <info module="base" revision="1.0"/>
+      <dependencies><dependency org="org" name="helper" rev="1.0"/></dependencies>
+    </ivy-module>
+    --- ivy-repo/org/lazy/1.0/ivy-1.0.xml
+    <ivy-module version="2.0">
+      <info organisation="org" module="lazy" revision="1.0"><extends organisation="org" module="base" revision="1.0"/></info>
+    </ivy-module>
+    --- ivy-repo/org/base/1.0/ivy-1.0.xml
+    <ivy-module version="2.0">
+      <info organisation="org" module="base" revision="1.0"/>
+      <dependencies><dependency org="org" name="extras" rev="1.0"/></dependencies>
+    </ivy-module>
     --- pattern-repo/com/acme/thing/3/thing-3.ivy
     <ivy-module version="2.0"><info organisation="com.acme" module="thing" revision="3"/></ivy-module>
     --- pattern-repo/com/acme/thing/3/thing-3.jar
@@ -126,6 +140,7 @@ const IVY: &str = indoc! {r#"
     [configurations.inherit]
     [configurations.configs]
     [configurations.orphan]
+    [configurations.lazy]
     [configurations.invalid]
     [dependencies]
     runtime = ["org:lib:1.0"]
@@ -135,6 +150,7 @@ const IVY: &str = indoc! {r#"
     inherit = ["org:child:1.0"]
     configs = ["org:configs:1.0"]
     orphan = ["org:orphan:1.0"]
+    lazy = ["org:lazy:1.0"]
     invalid = ["org:invalid:1.0"]
 "#};
 

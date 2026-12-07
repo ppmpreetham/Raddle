@@ -1,4 +1,8 @@
-use std::fs;
+use std::{
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
 
 use roxmltree::{Document, Node};
 
@@ -55,49 +59,51 @@ impl Extends<'_> {
         )
     }
 
-    fn is_parent(&self, text: &str) -> bool {
-        let Ok(document) = Document::parse(text) else {
-            return false;
-        };
-        let info = element(document.root_element(), "info");
+    fn is_parent(&self, text: &str) -> Result<bool, Failure> {
+        let document = Document::parse(text).map_err(|_| Failure::Local(self.describe()))?;
+        let root = document.root_element();
+        let info = element(root, "info");
         let attribute = |name: &str| info.and_then(|info| info.attribute(name));
-        attribute("organisation").unwrap_or(self.organisation) == self.organisation
-            && attribute("module") == Some(self.module)
+        let inherited = extends(root)
+            .filter(|extends| extends.merge.info)
+            .map(|extends| extends.organisation);
+        let organisation = attribute("organisation").or(inherited);
+        Ok(organisation == Some(self.organisation) && attribute("module") == Some(self.module))
     }
 
-    fn relative(&self, base: &Location) -> Option<Location> {
-        match base {
-            Location::Path(path) => Some(Location::Path(path.parent()?.join(self.location))),
-            Location::Url(url) => url::Url::parse(url)
-                .and_then(|url| url.join(self.location))
-                .ok()
-                .map(|url| Location::Url(url.into())),
+    fn local(&self, base: &Path) -> Result<Option<String>, Failure> {
+        let Some(path) = base.parent().map(|parent| parent.join(self.location)) else {
+            return Ok(None);
+        };
+        match fs::read_to_string(path) {
+            Ok(text) => Ok(Some(text)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(_) => Err(Failure::Local(self.describe())),
         }
     }
 
-    fn read(
+    fn fetched(
         &self,
         repositories: &Repositories<'_>,
         index: usize,
         location: &Location,
-    ) -> Result<Option<String>, Failure> {
+    ) -> Result<Option<(String, PathBuf)>, Failure> {
         let key = (self.organisation, self.module, self.revision);
         let Some(path) = repositories.fetch(index, location, key)? else {
             return Ok(None);
         };
-        Ok(fs::read_to_string(path).ok())
+        let text = fs::read_to_string(&path).map_err(|_| Failure::Local(self.describe()))?;
+        Ok(Some((text, path.into_owned())))
     }
 
-    pub fn load(
-        &self,
-        repositories: &Repositories<'_>,
-        (index, base): (usize, &Location),
-    ) -> Result<(String, usize, Location), Failure> {
-        if let Some(location) = self.relative(base)
-            && let Some(text) = self.read(repositories, index, &location)?
-            && self.is_parent(&text)
+    pub fn load(&self, repositories: &Repositories<'_>, base: &Path) -> Result<(String, PathBuf), Failure> {
+        if let Some(text) = self.local(base)?
+            && self.is_parent(&text)?
         {
-            return Ok((text, index, location));
+            let path = base
+                .parent()
+                .map_or_else(PathBuf::new, |parent| parent.join(self.location));
+            return Ok((text, path));
         }
         for (index, root) in repositories.roots() {
             let Some(candidates) = repository::ivy_descriptors(root?, self.organisation, self.module, self.revision)
@@ -105,8 +111,8 @@ impl Extends<'_> {
                 continue;
             };
             for candidate in candidates {
-                if let Some(text) = self.read(repositories, index, &candidate)? {
-                    return Ok((text, index, candidate));
+                if let Some(found) = self.fetched(repositories, index, &candidate)? {
+                    return Ok(found);
                 }
             }
         }

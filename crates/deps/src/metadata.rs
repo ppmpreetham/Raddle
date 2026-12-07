@@ -50,7 +50,7 @@ fn locate<'a>(
         if let Some(candidates) = repository::ivy_descriptors(root, group, name, version) {
             for candidate in &candidates {
                 if let Some(path) = repositories.fetch(index, candidate, (group, name, version))? {
-                    return ivy::read(repositories, arena, (index, candidate, &path), (group, version));
+                    return ivy::read(repositories, arena, (index, &path), (group, version));
                 }
             }
             locations.extend(candidates);
