@@ -189,8 +189,12 @@ pub struct Dependency<'a> {
 pub struct Metadata<'a> {
     pub repository: usize,
     pub changing: bool,
+    pub status: &'a str,
+    pub status_scheme: &'a [&'a str],
     pub packaging: &'a str,
     pub dependencies: &'a [Dependency<'a>],
+    pub capabilities: &'a [Capability<'a>],
+    pub files: Option<&'a [VariantFile<'a>]>,
     pub variants: &'a [Variant<'a>],
 }
 

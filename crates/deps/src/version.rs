@@ -200,7 +200,7 @@ mod tests {
         assert!(accepts("[1.0,2.0)", "1.5") && !accepts("[1.0,2.0)", "2.0") && !accepts("[1.0,2.0)", "2.0-rc1"));
         assert!(accepts("[1.0,)", "9") && accepts("(,2.0]", "2.0") && !accepts("]1.0,2.0]", "1.0"));
         assert_eq!(Selector::parse("[1.5]"), Selector::Exact("1.5"));
-        assert!(accepts("latest.release", "1.0") && !accepts("latest.release", "1.1-SNAPSHOT"));
+        assert!(accepts("latest.release", "1.0") && accepts("latest.release", "1.1-SNAPSHOT"));
         assert!(accepts("latest.integration", "1.1-SNAPSHOT"));
     }
 }

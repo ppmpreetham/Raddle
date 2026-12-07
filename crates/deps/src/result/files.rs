@@ -5,7 +5,7 @@ use raddle_model::{Build, ConfigurationId, Declared, FilePattern};
 use super::{
     builder::{Resolution, Visit},
     config::{JAR_EXTENSION, MODULE_SEPARATOR, POM_EXTENSION},
-    descriptor::{Artifact, Coordinates, Metadata},
+    descriptor::{Artifact, Coordinates, Metadata, VariantFile},
     error::{Failure, ResolveError},
     repository,
 };
@@ -47,7 +47,12 @@ pub fn into_files<'b>(
             } => {
                 let mut artifacts = resolution.artifacts(node).map(Some).peekable();
                 if artifacts.peek().is_none() {
-                    return module_file(&resolution, metadata, (module, version), None, &mut files);
+                    return match metadata.files {
+                        Some(declared) => declared.iter().try_for_each(|file| {
+                            variant_file(&resolution, metadata.repository, (module, version), file, &mut files)
+                        }),
+                        None => module_file(&resolution, metadata, (module, version), None, &mut files),
+                    };
                 }
                 artifacts.try_for_each(|artifact| {
                     module_file(&resolution, metadata, (module, version), artifact, &mut files)
@@ -58,22 +63,33 @@ pub fn into_files<'b>(
                 version,
                 repository,
                 variant,
-            } => variant.files.iter().try_for_each(|file| {
-                let found = resolution.find(repository, (module.group, module.name, version), |root| {
-                    repository::variant_file(root, module.group, module.name, version, file)
-                })?;
-                found
-                    .map(|path| files.push(File::Path(path)))
-                    .map_err(|locations| Failure::Artifact {
-                        file: file.name.to_owned(),
-                        notation: format!("{module}{MODULE_SEPARATOR}{version}"),
-                        locations,
-                    })
-            }),
+            } => variant
+                .files
+                .iter()
+                .try_for_each(|file| variant_file(&resolution, repository, (module, version), file, &mut files)),
             Visit::Unresolved => Ok(()),
         })
         .map_err(failed)?;
     Ok(files)
+}
+
+fn variant_file(
+    resolution: &Resolution<'_>,
+    repository: usize,
+    (module, version): (Coordinates<'_>, &str),
+    file: &VariantFile<'_>,
+    files: &mut Vec<File<'_>>,
+) -> Result<(), Failure> {
+    let found = resolution.find(repository, (module.group, module.name, version), |root| {
+        repository::variant_file(root, module.group, module.name, version, file)
+    })?;
+    found
+        .map(|path| files.push(File::Path(path)))
+        .map_err(|locations| Failure::Artifact {
+            file: file.name.to_owned(),
+            notation: format!("{module}{MODULE_SEPARATOR}{version}"),
+            locations,
+        })
 }
 
 fn module_file(

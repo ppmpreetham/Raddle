@@ -75,11 +75,18 @@ pub fn capabilities<'a>(
     Ok(capabilities.into_bump_slice())
 }
 
+fn extension<'a>(file: &VariantFile<'a>) -> &'a str {
+    file.ivy.map_or_else(
+        || file.name.rsplit('.').next().unwrap_or_default(),
+        |artifact| artifact.ext,
+    )
+}
+
 pub fn files<'a>(
     arena: &'a Bump,
     existing: &'a [VariantFile<'a>],
     rules: impl Iterator<Item = &'a FileRules>,
-    artifacts: bool,
+    module_artifacts: bool,
 ) -> Result<&'a [VariantFile<'a>], String> {
     let mut clear = false;
     let mut added = Vec::<(&'a str, &'a str)>::new();
@@ -109,7 +116,7 @@ pub fn files<'a>(
     let kept = existing
         .iter()
         .filter(|_| !clear)
-        .filter(|file| !artifacts || file.ivy.is_none_or(|artifact| artifact.ext == JAR_EXTENSION))
+        .filter(|file| !module_artifacts || extension(file) == JAR_EXTENSION)
         .copied();
     let created = added
         .into_iter()

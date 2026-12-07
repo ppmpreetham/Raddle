@@ -7,4 +7,4 @@ mod selector;
 mod substitute;
 mod variant;
 
-use super::{config, descriptor, entities, error, state, version};
+use super::{config, descriptor, entities, error, metadata, state, version};

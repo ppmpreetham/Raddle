@@ -143,6 +143,22 @@ const RULES: &str = indoc! {r#"
     ivylib
     --- ivy-repo/org/ivylib/1.0/ivylib-extra-1.0.jar
     ivylibextra
+    --- repo/g/log4j/1/log4j-1.pom
+    <project><groupId>g</groupId><artifactId>log4j</artifactId><version>1</version></project>
+    --- repo/g/log4j/1/log4j-1.jar
+    log4j
+    --- repo/g/bridge/1/bridge-1.pom
+    <project><groupId>g</groupId><artifactId>bridge</artifactId><version>1</version></project>
+    --- repo/g/bridge/1/bridge-1.jar
+    bridge
+    --- repo/g/plainfiles/1/plainfiles-1.pom
+    <project><groupId>g</groupId><artifactId>plainfiles</artifactId><version>1</version></project>
+    --- repo/g/plainfiles/1/plainfiles-1.jar
+    plainfiles
+    --- repo/g/plainfiles/1/plainfiles-extra-1.jar
+    extra
+    --- ivy-repo/org/ivybase/1.0/ivy-1.0.xml
+    <ivy-module version="2.0"><info organisation="org" module="ivybase" revision="1.0"/></ivy-module>
     --- build.toml
     repositories = [{ maven = "repo" }, { ivy = "ivy-repo" }]
     [components."g:lib"]
@@ -183,6 +199,15 @@ const RULES: &str = indoc! {r#"
     name = "default"
     dependencies = { add = ["g:extra:1"] }
     files = { add = ["ivylib-extra-1.0.jar"] }
+    [[components."g:bridge".variants]]
+    capabilities = { add = ["g:log4j:9"] }
+    [[components."g:plainfiles".variants]]
+    name = "default"
+    files = { add = ["plainfiles-extra-1.jar"] }
+    [[components."org:ivybase".variants]]
+    name = "derived"
+    add = true
+    base = "nope"
     [configurations.deps]
     attributes = { "org.gradle.usage" = "java-runtime", flavor = "plain" }
     [configurations.special]
@@ -198,7 +223,13 @@ const RULES: &str = indoc! {r#"
     [configurations.cap]
     attributes = { flavor = "plain" }
     [configurations.ivy]
+    [configurations.pomcaps]
+    [configurations.pomfiles]
+    [configurations.ivybase]
     [dependencies]
+    pomcaps = ["g:log4j:1", "g:bridge:1"]
+    pomfiles = ["g:plainfiles:1"]
+    ivybase = ["org:ivybase:1.0"]
     deps = ["g:lib:1"]
     special = ["g:multi:1"]
     legacy = ["g:plain:1"]

@@ -53,8 +53,12 @@ fn parse<'a>(
     Ok(arena.alloc(Metadata {
         repository,
         changing: false,
+        status: arena.alloc_str(info.attribute("status").unwrap_or(config::INTEGRATION_STATUS)),
+        status_scheme: &config::DEFAULT_STATUS_SCHEME,
         packaging: config::JAR_EXTENSION,
         dependencies: &[],
+        capabilities: &[],
+        files: None,
         variants: ArenaVec::from_iter_in(variants, arena).into_bump_slice(),
     }))
 }

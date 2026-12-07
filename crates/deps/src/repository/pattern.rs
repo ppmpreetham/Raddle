@@ -159,7 +159,10 @@ pub fn artifacts(repository: &IvyRepository, tokens: &Tokens<'_>) -> Vec<Locatio
 }
 
 fn module_directory(pattern: &str) -> Option<&str> {
-    let last = pattern.rfind(PATH_SEPARATOR).filter(|&index| index > 0)?;
+    let last = pattern.rfind(PATH_SEPARATOR)?;
+    if last == 0 {
+        return Some("");
+    }
     let end = pattern[last..].find(ARTIFACT_SEGMENT)? + last;
     Some(&pattern[..end])
 }

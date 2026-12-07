@@ -1,3 +1,4 @@
+mod enforced;
 mod json;
 
 use std::{borrow::Cow, fs, path::Path};
@@ -8,7 +9,7 @@ use json::{AttributeJson, Attributes, CapabilityJson, DependencyJson, ModuleFile
 use super::{
     config::{
         BACKSLASH, CATEGORY_ATTRIBUTE, ENFORCED_APPENDIX, ENFORCED_PLATFORM, ENFORCED_PREFIX, FORMAT_VERSION,
-        LEGACY_USAGES, LIBRARY_ELEMENTS_ATTRIBUTE, REGULAR_PLATFORM, USAGE_ATTRIBUTE, WILDCARD,
+        LEGACY_USAGES, LIBRARY_ELEMENTS_ATTRIBUTE, REGULAR_PLATFORM, STATUS_ATTRIBUTE, USAGE_ATTRIBUTE, WILDCARD,
     },
     descriptor::{
         Artifact, Attribute, AttributeValue, Capability, Coordinates, Dependency, Exclude, Options, Pin, Target,
@@ -221,11 +222,19 @@ pub fn parse<'a>(
     path: &Path,
     module: Coordinates<'a>,
     version: &'a str,
-) -> Result<&'a [Variant<'a>], String> {
+) -> Result<(&'a [Variant<'a>], Option<&'a str>), String> {
     let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
     let text = arena.alloc_str(&text);
     let file: ModuleFile<'a> = serde_json::from_str(text).map_err(|error| error.to_string())?;
     let builder = Arena(arena);
+    let status = file
+        .component
+        .attributes
+        .into_iter()
+        .find_map(|(name, value)| match value {
+            AttributeJson::Text(text) if name == STATUS_ATTRIBUTE => Some(builder.text(text)),
+            AttributeJson::Text(_) | AttributeJson::Flag(_) | AttributeJson::Number(_) => None,
+        });
     let format = file
         .format_version
         .ok_or_else(|| "Module metadata should contain a 'formatVersion' value.".to_owned())?;
@@ -251,41 +260,8 @@ pub fn parse<'a>(
                 .iter()
                 .any(|&(name, value)| name == CATEGORY_ATTRIBUTE && value == AttributeValue::Text(REGULAR_PLATFORM))
         })
-        .for_each(|variant| {
-            let attributes = ArenaVec::from_iter_in(
-                variant.attributes.iter().map(|&(name, value)| match name {
-                    CATEGORY_ATTRIBUTE => (name, AttributeValue::Text(ENFORCED_PLATFORM)),
-                    _ => (name, value),
-                }),
-                arena,
-            );
-            let mut name = String::from(ENFORCED_PREFIX);
-            name.extend(variant.name.chars().next().into_iter().flat_map(char::to_uppercase));
-            name.push_str(&variant.name[variant.name.chars().next().map_or(0, char::len_utf8)..]);
-            let forced = ArenaVec::from_iter_in(
-                variant.dependencies.iter().map(|dependency| Dependency {
-                    options: Options {
-                        pin: Pin::Forced,
-                        ..dependency.options
-                    },
-                    ..*dependency
-                }),
-                arena,
-            );
-            all.push(Variant {
-                name: arena.alloc_str(&name),
-                attributes: attributes.into_bump_slice(),
-                dependencies: forced.into_bump_slice(),
-                capabilities: arena.alloc_slice_copy(&[Capability {
-                    group: module.group,
-                    name: module.name,
-                    version: Some(version),
-                    appendix: ENFORCED_APPENDIX,
-                }]),
-                ..*variant
-            });
-        });
-    Ok(all.into_bump_slice())
+        .for_each(|variant| all.push(enforced::variant(arena, variant, module, version)));
+    Ok((all.into_bump_slice(), status))
 }
 
 fn is_relative_file_url(url: &str) -> bool {

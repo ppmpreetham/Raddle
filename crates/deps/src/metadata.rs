@@ -16,8 +16,9 @@ pub use rules::apply as ruled;
 
 use super::{
     config::{
-        self, GRADLE_METADATA_MARKERS, JAR_EXTENSION, KNOWN_SCOPES, MODULE_SEPARATOR, PARENT_DEPTH, POM_EXTENSION,
-        RUNTIME_SCOPES, SNAPSHOT_SUFFIX,
+        self, DEFAULT_STATUS_SCHEME, GRADLE_METADATA_MARKERS, INTEGRATION_STATUS, JAR_EXTENSION, KNOWN_SCOPES,
+        MODULE_SEPARATOR, PARENT_DEPTH, POM_EXTENSION, RELEASE_STATUS, RUNTIME_SCOPES, SNAPSHOT_MARKER,
+        SNAPSHOT_SUFFIX,
     },
     descriptor::{self, Coordinates, Dependency, Metadata, Options, Target},
     error::Failure,
@@ -70,8 +71,12 @@ fn locate<'a>(
             return Ok(arena.alloc(Metadata {
                 repository: index,
                 changing: version.ends_with(SNAPSHOT_SUFFIX),
+                status: maven_status(version),
+                status_scheme: &DEFAULT_STATUS_SCHEME,
                 packaging: JAR_EXTENSION,
                 dependencies: &[],
+                capabilities: &[],
+                files: None,
                 variants: &[],
             }));
         }
@@ -81,6 +86,14 @@ fn locate<'a>(
         notation: format!("{group}{MODULE_SEPARATOR}{name}{MODULE_SEPARATOR}{version}"),
         locations,
     })
+}
+
+fn maven_status(version: &str) -> &'static str {
+    if version.ends_with(SNAPSHOT_MARKER) {
+        INTEGRATION_STATUS
+    } else {
+        RELEASE_STATUS
+    }
 }
 
 fn redirected<'a>(
@@ -106,12 +119,16 @@ fn redirected<'a>(
     let version = &*arena.alloc_str(version);
     Some(
         module::parse(arena, &path, module, version)
-            .map(|variants| {
+            .map(|(variants, status)| {
                 &*arena.alloc(Metadata {
                     repository,
                     changing: version.ends_with(SNAPSHOT_SUFFIX),
+                    status: status.unwrap_or(INTEGRATION_STATUS),
+                    status_scheme: &DEFAULT_STATUS_SCHEME,
                     packaging: JAR_EXTENSION,
                     dependencies: &[],
+                    capabilities: &[],
+                    files: None,
                     variants,
                 })
             })
@@ -142,14 +159,20 @@ fn pom<'a>(
             return Ok(arena.alloc(Metadata {
                 repository: relocated.repository,
                 changing: relocated.changing,
+                status: relocated.status,
+                status_scheme: relocated.status_scheme,
                 packaging: POM_EXTENSION,
                 dependencies: relocated.dependencies,
+                capabilities: relocated.capabilities,
+                files: relocated.files,
                 variants: relocated.variants,
             }));
         }
         return Ok(arena.alloc(Metadata {
             repository,
             changing: false,
+            status: maven_status(version),
+            status_scheme: &DEFAULT_STATUS_SCHEME,
             packaging: POM_EXTENSION,
             dependencies: arena.alloc_slice_fill_iter([Dependency {
                 target: Target::Module {
@@ -167,6 +190,8 @@ fn pom<'a>(
                 excludes: &[],
                 attributes: &[],
             }]),
+            capabilities: &[],
+            files: None,
             variants: &[],
         }));
     }
@@ -189,8 +214,12 @@ fn pom<'a>(
     Ok(arena.alloc(Metadata {
         repository,
         changing: version.ends_with(SNAPSHOT_SUFFIX),
+        status: maven_status(version),
+        status_scheme: &DEFAULT_STATUS_SCHEME,
         packaging: arena.alloc_str(&chain.packaging()),
         dependencies: ArenaVec::from_iter_in(dependencies, arena).into_bump_slice(),
+        capabilities: &[],
+        files: None,
         variants: &[],
     }))
 }

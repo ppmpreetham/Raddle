@@ -68,6 +68,8 @@ pub struct VariantRule {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ComponentDetails {
     pub changing: Option<bool>,
+    pub status: Option<String>,
+    pub status_scheme: Option<Vec<String>>,
     pub attributes: Vec<(String, AttributeValue)>,
     pub variants: Vec<VariantRule>,
 }

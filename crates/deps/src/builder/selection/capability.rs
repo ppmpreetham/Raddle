@@ -11,6 +11,7 @@ impl<'a> ResolveState<'a> {
             self.components[self.nodes[node].component].resolved,
         ) {
             (Variant::Module(index), Resolved::Module(metadata)) => metadata.variants[index].capabilities,
+            (_, Resolved::Module(metadata)) => metadata.capabilities,
             _ => &[],
         }
     }

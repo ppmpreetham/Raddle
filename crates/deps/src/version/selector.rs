@@ -1,8 +1,8 @@
 use super::{
     compare,
     config::{
-        INCLUSIVE_CLOSE, INCLUSIVE_OPEN, INTEGRATION_STATUS, LATEST_PREFIX, RANGE_CLOSE, RANGE_LOWER_INFINITE,
-        RANGE_OPEN, RANGE_SEPARATOR, RANGE_UPPER_INFINITE, SNAPSHOT_SUFFIX, SUB_VERSION,
+        INCLUSIVE_CLOSE, INCLUSIVE_OPEN, LATEST_PREFIX, RANGE_CLOSE, RANGE_LOWER_INFINITE, RANGE_OPEN, RANGE_SEPARATOR,
+        RANGE_UPPER_INFINITE, SUB_VERSION,
     },
 };
 
@@ -63,7 +63,7 @@ impl<'a> Selector<'a> {
                     }
                 })
             }
-            Self::Latest(status) => status == INTEGRATION_STATUS || !candidate.ends_with(SNAPSHOT_SUFFIX),
+            Self::Latest(_) => true,
         }
     }
 }

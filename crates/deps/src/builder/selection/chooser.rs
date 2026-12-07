@@ -1,8 +1,9 @@
 use super::{
     config::MODULE_SEPARATOR,
-    descriptor::{Coordinates, Target},
+    descriptor::{Coordinates, Metadata, Target},
     entities::{Choice, ComponentKey, IdResult, ModuleId, SelectorId},
-    error::Failure,
+    error::{Failure, Reason},
+    metadata,
     state::ResolveState,
     version::{Constraint, Requested, Selector, compare},
 };
@@ -96,6 +97,34 @@ impl<'a> ResolveState<'a> {
         }
     }
 
+    pub fn component_metadata(&self, module: Coordinates<'a>, version: &'a str) -> Result<&'a Metadata<'a>, Failure> {
+        let project = self.build.configurations().get(self.root).project();
+        let details = self
+            .build
+            .strategies()
+            .details(project, module.group, module.name)
+            .collect::<Vec<_>>();
+        let located = metadata::located(&self.repositories, self.arena, module, version)?;
+        metadata::ruled(self.arena, located, &details, (module.group, module.name, version)).map_err(|message| {
+            Failure::Unresolved {
+                selector: format!("{module}{MODULE_SEPARATOR}{version}"),
+                requested: None,
+                reason: Reason(message),
+            }
+        })
+    }
+
+    fn status_accepts(&self, coordinates: Coordinates<'a>, candidate: &str, selector: Selector<'_>) -> bool {
+        let Selector::Latest(wanted) = selector else {
+            return true;
+        };
+        self.component_metadata(coordinates, self.arena.alloc_str(candidate))
+            .is_ok_and(|metadata| {
+                let index = |status: &str| metadata.status_scheme.iter().position(|known| *known == status);
+                index(wanted).is_some_and(|wanted| index(metadata.status).is_some_and(|actual| wanted <= actual))
+            })
+    }
+
     fn choose(
         &self,
         module: ModuleId,
@@ -125,7 +154,11 @@ impl<'a> ResolveState<'a> {
         }
         versions.sort_by(|left, right| compare(right, left));
         versions.dedup();
-        let matching = || versions.iter().filter(|candidate| selector.accepts(candidate));
+        let matching = || {
+            versions.iter().filter(|candidate| {
+                selector.accepts(candidate) && self.status_accepts(coordinates, candidate, selector)
+            })
+        };
         if let Some(best) = matching().find(|candidate| !self.all_rejects(module, candidate)) {
             return Ok((self.arena.alloc_str(best), false));
         }

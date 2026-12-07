@@ -6,6 +6,8 @@ pub struct ComponentFile {
     #[serde(default)]
     pub belongs_to: Vec<OwnerFile>,
     pub changing: Option<bool>,
+    pub status: Option<String>,
+    pub status_scheme: Option<Vec<String>>,
     #[serde(default)]
     pub attributes: IndexMap<String, AttributeValue>,
     #[serde(default)]

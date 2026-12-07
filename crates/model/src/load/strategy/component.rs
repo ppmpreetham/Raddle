@@ -171,6 +171,8 @@ fn rule(key: &Reference, file: ComponentFile) -> Result<ComponentRule, Unresolve
         owners,
         details: ComponentDetails {
             changing: file.changing,
+            status: file.status,
+            status_scheme: file.status_scheme,
             attributes: attributes(file.attributes),
             variants,
         },

@@ -11,7 +11,15 @@ pub(super) struct ModuleFile<'a> {
     #[serde(borrow)]
     pub(super) format_version: Option<Text<'a>>,
     #[serde(default, borrow)]
+    pub(super) component: ComponentJson<'a>,
+    #[serde(default, borrow)]
     pub(super) variants: Vec<VariantJson<'a>>,
+}
+
+#[derive(Default, Deserialize)]
+pub(super) struct ComponentJson<'a> {
+    #[serde(default, borrow)]
+    pub(super) attributes: Attributes<'a>,
 }
 
 #[derive(Deserialize)]
