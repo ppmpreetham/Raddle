@@ -1,6 +1,6 @@
 use std::{fs, path::Path};
 
-use bumpalo::Bump;
+use bumpalo::{Bump, collections::Vec as ArenaVec};
 
 mod derive;
 mod ivy;
@@ -14,10 +14,11 @@ pub use rules::apply as ruled;
 
 use super::{
     config::{
-        self, DEFAULT_STATUS_SCHEME, GRADLE_METADATA_MARKERS, INTEGRATION_STATUS, JAR_EXTENSION, MODULE_SEPARATOR,
-        PARENT_DEPTH, POM_EXTENSION, RELEASE_STATUS, RUNTIME_SCOPES, SNAPSHOT_MARKER, SNAPSHOT_SUFFIX,
+        self, DEFAULT_STATUS_SCHEME, GRADLE_METADATA_MARKERS, INTEGRATION_STATUS, JAR_EXTENSION, MODULE_EXTENSION,
+        MODULE_SEPARATOR, PARENT_DEPTH, POM_EXTENSION, RELEASE_STATUS, RUNTIME_SCOPES, SNAPSHOT_MARKER,
+        SNAPSHOT_SUFFIX,
     },
-    descriptor::{self, Coordinates, Dependency, Metadata, Options, Target},
+    descriptor::{self, Coordinates, Dependency, Descriptor, Metadata, Options, Target},
     error::{Failure, Location},
     repository::{self, Repositories, Root},
     version::{self, Requested},
@@ -46,7 +47,7 @@ fn locate<'a>(
         if let Some(candidates) = repository::ivy_descriptors(root, group, name, version) {
             for candidate in &candidates {
                 if let Some(path) = repositories.fetch(index, candidate, (group, name, version))? {
-                    return ivy::read(repositories, arena, (index, &path), (group, version));
+                    return ivy::read(repositories, arena, (index, &path), (group, name, version));
                 }
             }
             locations.extend(candidates);
@@ -76,6 +77,7 @@ fn locate<'a>(
                 files: None,
                 maven: None,
                 relocated: false,
+                descriptors: &[],
                 variants: &[],
             }));
         }
@@ -108,6 +110,15 @@ fn redirected<'a>(
         name: arena.alloc_str(module.name),
     };
     let version = &*arena.alloc_str(version);
+    let coordinates = (module.group, module.name, version);
+    let files = [
+        (format!("{}-{version}.{POM_EXTENSION}", module.name), pom),
+        (format!("{}-{version}.{MODULE_EXTENSION}", module.name), &*path),
+    ];
+    let described = files
+        .iter()
+        .filter_map(|(file, path)| described(arena, coordinates, file, path));
+    let descriptors = ArenaVec::from_iter_in(described, arena).into_bump_slice();
     Some(
         module::parse(arena, &path, module, version)
             .map(|(variants, status)| {
@@ -122,6 +133,7 @@ fn redirected<'a>(
                     files: None,
                     maven: None,
                     relocated: false,
+                    descriptors,
                     variants,
                 })
             })
@@ -130,4 +142,18 @@ fn redirected<'a>(
                 message,
             }),
     )
+}
+
+fn described<'a>(
+    arena: &'a Bump,
+    (group, name, version): (&str, &str, &str),
+    file: &str,
+    path: &Path,
+) -> Option<Descriptor<'a>> {
+    let path = path.to_str()?;
+    Some((
+        (arena.alloc_str(group), arena.alloc_str(name), arena.alloc_str(version)),
+        arena.alloc_str(file),
+        arena.alloc_str(path),
+    ))
 }

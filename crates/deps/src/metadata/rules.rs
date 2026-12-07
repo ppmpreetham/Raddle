@@ -257,6 +257,7 @@ fn rewrite<'a>(
         files,
         maven: metadata.maven,
         relocated: metadata.relocated,
+        descriptors: metadata.descriptors,
         variants,
     }))
 }

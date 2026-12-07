@@ -1,0 +1,19 @@
+---
+source: crates/help/tests/verification.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n--- repo/g/a/1/a-1.jar\na1\n--- repo/g/p/1/p-1.pom\n<project><parent><groupId>g</groupId><artifactId>parent</artifactId><version>1</version></parent><artifactId>p</artifactId><version>1</version></project>\n--- repo/g/p/1/p-1.jar\np1\n--- repo/g/parent/1/parent-1.pom\n<project><groupId>g</groupId><artifactId>parent</artifactId><version>1</version><packaging>pom</packaging></project>\n--- gradle/verification-metadata.xml\n<verification-metadata>\n  <components>\n    <component group=\"g\" name=\"a\" version=\"1\">\n      <artifact name=\"a-1.jar\"><sha256 value=\"f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114\"/></artifact>\n      <artifact name=\"a-1.pom\"><sha256 value=\"624fe9e690ff2afd66a8890866ebb535f64cd49414efe0370b3b0587c1520e08\"/></artifact>\n    </component>\n    <component group=\"g\" name=\"p\" version=\"1\">\n      <artifact name=\"p-1.jar\"><sha256 value=\"f64551fcd6f07823cb87971cfb91446425da18286b3ab1ef935e0cbd7a69f68a\"/></artifact>\n      <artifact name=\"p-1.pom\"><sha256 value=\"f11549fbebd051e7e6ec9eddda833841130a8a3b43bdf84cffa2b1e8a15e124d\"/></artifact>\n    </component>\n  </components>\n</verification-metadata>\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.checked]\n[configurations.parented]\n[dependencies]\nchecked = [\"g:a:1\"]\nparented = [\"g:p:1\"]\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+checked
+\--- g:a:1
+
+parented
+\--- g:p:1
+
+checked: a-1.jar
+Dependency verification failed for configuration ':parented'
+One artifact failed verification: parent-1.pom (g:parent:1) from repository maven
+If the artifacts are trustworthy, you will need to update the gradle/verification-metadata.xml file. For more on how to do this, please refer to https://docs.gradle.org/current/userguide/securing_dependencies.html#sec:dealing-verification-failure in the Gradle documentation.

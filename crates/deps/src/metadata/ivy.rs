@@ -14,8 +14,11 @@ use read::{Configurations, IvyDependency};
 use variant::Module;
 
 use super::{
-    Failure, Location, Repositories, config, config::PARENT_DEPTH, descriptor, descriptor::Metadata, repository,
-    version,
+    Failure, Location, Repositories, config,
+    config::{IVY_DESCRIPTOR, IVY_EXTENSION, PARENT_DEPTH},
+    described, descriptor,
+    descriptor::Metadata,
+    repository, version,
 };
 
 struct Level<'d> {
@@ -123,6 +126,7 @@ fn parse<'a>(
         files: None,
         maven: None,
         relocated: false,
+        descriptors: &[],
         variants: ArenaVec::from_iter_in(variants, arena).into_bump_slice(),
     }))
 }
@@ -131,7 +135,7 @@ pub fn read<'a>(
     repositories: &Repositories<'_>,
     arena: &'a Bump,
     (index, path): (usize, &Path),
-    (group, version): (&str, &str),
+    (group, name, version): (&str, &str, &str),
 ) -> Result<&'a Metadata<'a>, Failure> {
     let failed = |message: String| Failure::IvyFile {
         path: path.to_path_buf(),
@@ -139,6 +143,8 @@ pub fn read<'a>(
     };
     let text = fs::read_to_string(path).map_err(|error| failed(error.to_string()))?;
     let mut texts = vec![&*arena.alloc_str(&text)];
+    let file = |revision: &str| format!("{IVY_DESCRIPTOR}-{revision}.{IVY_EXTENSION}");
+    let mut descriptors = ArenaVec::from_iter_in(described(arena, (group, name, version), &file(version), path), arena);
     let mut base = Cow::Borrowed(path);
     while texts.len() < PARENT_DEPTH {
         let document = Document::parse(texts[texts.len() - 1]).map_err(|error| failed(error.to_string()))?;
@@ -150,7 +156,13 @@ pub fn read<'a>(
             other => other,
         })?;
         texts.push(arena.alloc_str(&text));
+        let coordinates = (extends.organisation, extends.module, extends.revision);
+        descriptors.extend(described(arena, coordinates, &file(extends.revision), &parent));
         base = Cow::Owned(parent);
     }
-    parse(arena, &texts, index, (arena.alloc_str(group), arena.alloc_str(version))).map_err(failed)
+    let metadata = parse(arena, &texts, index, (arena.alloc_str(group), arena.alloc_str(version))).map_err(failed)?;
+    Ok(arena.alloc(Metadata {
+        descriptors: descriptors.into_bump_slice(),
+        ..*metadata
+    }))
 }

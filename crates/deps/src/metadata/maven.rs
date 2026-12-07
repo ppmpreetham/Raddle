@@ -1,11 +1,14 @@
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use bumpalo::{Bump, collections::Vec as ArenaVec};
 
 use super::{
     Coordinates, DEFAULT_STATUS_SCHEME, Dependency, Failure, INTEGRATION_STATUS, MODULE_SEPARATOR, Metadata, Options,
     PARENT_DEPTH, POM_EXTENSION, RELEASE_STATUS, RUNTIME_SCOPES, Repositories, Requested, SNAPSHOT_MARKER,
-    SNAPSHOT_SUFFIX, Target,
+    SNAPSHOT_SUFFIX, Target, described,
     pom::{self, Chain, Pom, PomDependency, first_wins},
     repository,
 };
@@ -28,9 +31,15 @@ pub fn pom<'a>(
     if depth >= PARENT_DEPTH {
         return Err(Failure::Cycle { path });
     }
-    let poms = read_chain(repositories, path)?;
+    let (poms, paths) = read_chain(repositories, path)?;
     let chain = Chain::new(&poms);
     let (group, artifact, version) = chain.coordinates(0);
+    let described = paths.iter().enumerate().filter_map(|(level, path)| {
+        let (group, artifact, version) = chain.coordinates(level);
+        let file = format!("{artifact}-{version}.{POM_EXTENSION}");
+        described(arena, (group, artifact, version), &file, path)
+    });
+    let descriptors = ArenaVec::from_iter_in(described, arena).into_bump_slice();
     if let Some((relocated_group, relocated_artifact, relocated_version)) = chain.relocation() {
         if relocated_group == group && relocated_artifact == artifact {
             let path = find_pom(repositories, &relocated_group, &relocated_artifact, &relocated_version)?;
@@ -46,6 +55,8 @@ pub fn pom<'a>(
                 files: relocated.files,
                 maven: relocated.maven,
                 relocated: true,
+                descriptors: ArenaVec::from_iter_in(descriptors.iter().chain(relocated.descriptors).copied(), arena)
+                    .into_bump_slice(),
                 variants: relocated.variants,
             }));
         }
@@ -76,6 +87,7 @@ pub fn pom<'a>(
             files: None,
             maven: Some(arena.alloc_slice_copy(&[(relocation, RUNTIME_SCOPES[0])])),
             relocated: true,
+            descriptors,
             variants: &[],
         }));
     }
@@ -96,20 +108,23 @@ pub fn pom<'a>(
         files: None,
         maven: Some(maven),
         relocated: false,
+        descriptors,
         variants: &[],
     }))
 }
 
-fn read_chain(repositories: &Repositories<'_>, path: PathBuf) -> Result<Vec<Pom>, Failure> {
-    let mut poms = vec![parse(path)?];
+fn read_chain(repositories: &Repositories<'_>, path: PathBuf) -> Result<(Vec<Pom>, Vec<PathBuf>), Failure> {
+    let mut poms = vec![parse(&path)?];
+    let mut paths = vec![path];
     while poms.len() < PARENT_DEPTH {
         let path = match Chain::new(&poms).parent() {
             None => break,
             Some((group, artifact, version)) => find_pom(repositories, &group, &artifact, &version)?,
         };
-        poms.push(parse(path)?);
+        poms.push(parse(&path)?);
+        paths.push(path);
     }
-    Ok(poms)
+    Ok((poms, paths))
 }
 
 fn imports(
@@ -123,7 +138,7 @@ fn imports(
         if depth >= PARENT_DEPTH {
             return Err(Failure::Cycle { path });
         }
-        let poms = read_chain(repositories, path)?;
+        let (poms, _) = read_chain(repositories, path)?;
         Chain::new(&poms)
             .managed(0, &mut |chain, level| imports(repositories, chain, level, depth + 1))?
             .into_iter()
@@ -154,9 +169,12 @@ fn find_pom(repositories: &Repositories<'_>, group: &str, artifact: &str, versio
     })
 }
 
-fn parse(path: PathBuf) -> Result<Pom, Failure> {
-    let parsed = fs::read_to_string(&path)
+fn parse(path: &Path) -> Result<Pom, Failure> {
+    let parsed = fs::read_to_string(path)
         .map_err(|error| error.to_string())
         .and_then(|text| Pom::parse(&text));
-    parsed.map_err(|message| Failure::Pom { path, message })
+    parsed.map_err(|message| Failure::Pom {
+        path: path.to_path_buf(),
+        message,
+    })
 }

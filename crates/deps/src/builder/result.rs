@@ -24,7 +24,7 @@ pub enum Visit<'a> {
     Variant {
         module: Coordinates<'a>,
         version: &'a str,
-        repository: usize,
+        metadata: &'a Metadata<'a>,
         variant: &'a ModuleVariant<'a>,
     },
     Unresolved,
@@ -89,7 +89,7 @@ impl<'a> ResolveState<'a> {
                     Visit::Variant {
                         module,
                         version,
-                        repository: metadata.repository,
+                        metadata,
                         variant: &metadata.variants[index],
                     }
                 }

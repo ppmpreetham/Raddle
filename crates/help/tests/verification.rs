@@ -64,6 +64,41 @@ const VERIFICATION: &str = indoc! {r#"
     both = ["g:b:1", "g:c:1"]
 "#};
 
+const METADATA: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/a/1/a-1.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>
+    --- repo/g/a/1/a-1.jar
+    a1
+    --- repo/g/p/1/p-1.pom
+    <project><parent><groupId>g</groupId><artifactId>parent</artifactId><version>1</version></parent><artifactId>p</artifactId><version>1</version></project>
+    --- repo/g/p/1/p-1.jar
+    p1
+    --- repo/g/parent/1/parent-1.pom
+    <project><groupId>g</groupId><artifactId>parent</artifactId><version>1</version><packaging>pom</packaging></project>
+    --- gradle/verification-metadata.xml
+    <verification-metadata>
+      <components>
+        <component group="g" name="a" version="1">
+          <artifact name="a-1.jar"><sha256 value="f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114"/></artifact>
+          <artifact name="a-1.pom"><sha256 value="624fe9e690ff2afd66a8890866ebb535f64cd49414efe0370b3b0587c1520e08"/></artifact>
+        </component>
+        <component group="g" name="p" version="1">
+          <artifact name="p-1.jar"><sha256 value="f64551fcd6f07823cb87971cfb91446425da18286b3ab1ef935e0cbd7a69f68a"/></artifact>
+          <artifact name="p-1.pom"><sha256 value="f11549fbebd051e7e6ec9eddda833841130a8a3b43bdf84cffa2b1e8a15e124d"/></artifact>
+        </component>
+      </components>
+    </verification-metadata>
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.checked]
+    [configurations.parented]
+    [dependencies]
+    checked = ["g:a:1"]
+    parented = ["g:p:1"]
+"#};
+
 #[test]
 fn dependency_verification_checks_like_gradle() {
     let dir = unpack(VERIFICATION).expect("fixture unpacks");
@@ -109,4 +144,51 @@ fn dependency_verification_checks_like_gradle() {
         .collect::<Vec<_>>()
         .join("\n");
     assert_fixture_snapshot!(VERIFICATION, format!("{report}\n{files}\n"));
+}
+
+#[test]
+fn metadata_verification_checks_like_gradle() {
+    let dir = unpack(METADATA).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let configurations = build.configurations();
+    let files = configurations
+        .of(Projects::ROOT)
+        .map(|id| match raddle_deps::files(&build, id) {
+            Ok(files) => {
+                let names = files
+                    .iter()
+                    .filter_map(|file| match file {
+                        raddle_deps::File::Path(path) => {
+                            path.file_name().map(|name| name.to_string_lossy().into_owned())
+                        }
+                        raddle_deps::File::Pattern(..) => None,
+                    })
+                    .collect::<Vec<_>>();
+                format!("{}: {}", configurations.get(id).name(), names.join(" "))
+            }
+            Err(error) => std::iter::successors(std::error::Error::source(&error), |&cause| cause.source())
+                .fold(error.to_string(), |message, cause| format!("{message}\n> {cause}")),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let report = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::Dependencies { configuration: None },
+    );
+    let root = dunce::canonicalize(dir.path()).expect("fixture dir exists");
+    let files = files
+        .replace(&*root.to_string_lossy(), "<dir>")
+        .replace(&*dir.path().to_string_lossy(), "<dir>")
+        .lines()
+        .map(|line| {
+            if line.contains("<dir>") {
+                line.replace(std::path::MAIN_SEPARATOR, "/")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_fixture_snapshot!(METADATA, format!("{report}\n{files}\n"));
 }

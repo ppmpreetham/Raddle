@@ -189,6 +189,8 @@ pub struct Dependency<'a> {
 
 pub type Scoped<'a> = (Dependency<'a>, &'a str);
 
+pub type Descriptor<'a> = ((&'a str, &'a str, &'a str), &'a str, &'a str);
+
 #[derive(Debug)]
 pub struct Metadata<'a> {
     pub repository: usize,
@@ -201,6 +203,7 @@ pub struct Metadata<'a> {
     pub files: Option<&'a [VariantFile<'a>]>,
     pub maven: Option<&'a [Scoped<'a>]>,
     pub relocated: bool,
+    pub descriptors: &'a [Descriptor<'a>],
     pub variants: &'a [Variant<'a>],
 }
 

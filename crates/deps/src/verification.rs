@@ -6,7 +6,7 @@ use roxmltree::{Document, Node};
 use sha1::Sha1;
 use sha2::{Digest, Sha256, Sha512};
 
-use super::config::{VERIFICATION_DOCS, VERIFICATION_FILE};
+use super::config::VERIFICATION_FILE;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -98,6 +98,7 @@ impl Problem<'_> {
 }
 
 pub struct Verification {
+    verify_metadata: bool,
     trusted: Vec<Trusted>,
     components: Vec<Component>,
 }
@@ -200,7 +201,19 @@ impl Verification {
             .flat_map(|components| children(components, "component"))
             .map(component)
             .collect::<Result<_, _>>()?;
-        Ok(Some(Self { trusted, components }))
+        let verify_metadata = configuration
+            .and_then(|configuration| children(configuration, "verify-metadata").next())
+            .and_then(|node| node.text())
+            .is_none_or(|value| value.trim().eq_ignore_ascii_case("true"));
+        Ok(Some(Self {
+            verify_metadata,
+            trusted,
+            components,
+        }))
+    }
+
+    pub const fn verifies_metadata(&self) -> bool {
+        self.verify_metadata
     }
 
     fn is_trusted(&self, (group, name, version): (&str, &str, &str), file: &str) -> bool {
@@ -243,53 +256,4 @@ impl Verification {
             })
         })
     }
-}
-
-pub struct Failed<'v> {
-    pub artifact: String,
-    pub repository: &'v str,
-    pub problem: Problem<'v>,
-}
-
-pub fn render(title: &str, failures: &[Failed<'_>]) -> String {
-    let mut ordered = failures.iter().collect::<Vec<_>>();
-    ordered.sort_by_key(|failed| {
-        (
-            failed.problem == Problem::Deleted,
-            failed.problem == Problem::Missing,
-            failed.artifact.as_str(),
-        )
-    });
-    let mut artifacts = Vec::<String>::new();
-    ordered.iter().for_each(|failed| {
-        let line = format!("{} from repository {}", failed.artifact, failed.repository);
-        if !artifacts.contains(&line) {
-            artifacts.push(line);
-        }
-    });
-    let mut out = String::new();
-    writeln!(out, "Dependency verification failed for {title}").ok();
-    match artifacts.as_slice() {
-        [only] => writeln!(out, "One artifact failed verification: {only}").ok(),
-        many => {
-            writeln!(out, "{} artifacts failed verification:", many.len()).ok();
-            many.iter()
-                .try_for_each(|artifact| writeln!(out, "  - {artifact}"))
-                .ok()
-        }
-    };
-    let compromised = failures.iter().any(|failed| failed.problem.is_compromised());
-    if compromised {
-        out.push_str(
-            "This can indicate that a dependency has been compromised. Please carefully verify the checksums.",
-        );
-    } else if failures.iter().any(|failed| failed.problem == Problem::Missing) {
-        write!(
-            out,
-            "If the artifacts are trustworthy, you will need to update the gradle/verification-metadata.xml file. For more on how to do this, please refer to {VERIFICATION_DOCS} in the Gradle documentation."
-        )
-        .ok();
-    }
-    out.truncate(out.trim_end().len());
-    out
 }
