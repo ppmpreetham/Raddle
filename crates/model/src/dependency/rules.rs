@@ -1,4 +1,4 @@
-use super::{AttributeValue, Module, RichVersion, VersionConstraint};
+use super::{AttributeValue, Deserialize, Module, RichVersion, VersionConstraint};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlatformOwner {
@@ -79,4 +79,27 @@ pub struct ComponentRule {
     pub(crate) pattern: ModulePattern,
     pub(crate) owners: Vec<PlatformOwner>,
     pub(crate) details: ComponentDetails,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Pick {
+    First,
+    Last,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AttributeRule {
+    pub name: String,
+    pub compatible: Vec<(String, Vec<String>)>,
+    pub order: Vec<String>,
+    pub reverse: bool,
+    pub pick: Option<Pick>,
+    pub prefer: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AttributeSchema {
+    pub rules: Vec<AttributeRule>,
+    pub precedence: Vec<String>,
 }

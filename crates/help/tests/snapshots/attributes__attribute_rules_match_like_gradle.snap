@@ -1,0 +1,25 @@
+---
+source: crates/help/tests/attributes.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/1/a-1.pom\n<project>\n  <!-- do_not_remove: published-with-gradle-metadata -->\n  <groupId>g</groupId><artifactId>a</artifactId><version>1</version>\n</project>\n--- repo/g/a/1/a-1.module\n{\n  \"formatVersion\": \"1.1\",\n  \"component\": { \"group\": \"g\", \"module\": \"a\", \"version\": \"1\" },\n  \"variants\": [\n    { \"name\": \"paid\", \"attributes\": { \"flavor\": \"paid\" }, \"files\": [{ \"name\": \"a-paid.jar\", \"url\": \"a-paid.jar\" }] },\n    { \"name\": \"other\", \"attributes\": { \"flavor\": \"other\" }, \"files\": [{ \"name\": \"a-other.jar\", \"url\": \"a-other.jar\" }] }\n  ]\n}\n--- repo/g/a/1/a-paid.jar\napaid\n--- repo/g/a/1/a-other.jar\naother\n--- repo/g/b/1/b-1.pom\n<project>\n  <!-- do_not_remove: published-with-gradle-metadata -->\n  <groupId>g</groupId><artifactId>b</artifactId><version>1</version>\n</project>\n--- repo/g/b/1/b-1.module\n{\n  \"formatVersion\": \"1.1\",\n  \"component\": { \"group\": \"g\", \"module\": \"b\", \"version\": \"1\" },\n  \"variants\": [\n    { \"name\": \"bronze\", \"attributes\": { \"tier\": \"bronze\" }, \"files\": [{ \"name\": \"b-bronze.jar\", \"url\": \"b-bronze.jar\" }] },\n    { \"name\": \"gold\", \"attributes\": { \"tier\": \"gold\" }, \"files\": [{ \"name\": \"b-gold.jar\", \"url\": \"b-gold.jar\" }] }\n  ]\n}\n--- repo/g/b/1/b-bronze.jar\nbbronze\n--- repo/g/b/1/b-gold.jar\nbgold\n--- repo/g/c/1/c-1.pom\n<project>\n  <!-- do_not_remove: published-with-gradle-metadata -->\n  <groupId>g</groupId><artifactId>c</artifactId><version>1</version>\n</project>\n--- repo/g/c/1/c-1.module\n{\n  \"formatVersion\": \"1.1\",\n  \"component\": { \"group\": \"g\", \"module\": \"c\", \"version\": \"1\" },\n  \"variants\": [\n    { \"name\": \"bronze\", \"attributes\": { \"tier\": \"bronze\" }, \"files\": [{ \"name\": \"c-bronze.jar\", \"url\": \"c-bronze.jar\" }] },\n    { \"name\": \"silver\", \"attributes\": { \"tier\": \"silver\" }, \"files\": [{ \"name\": \"c-silver.jar\", \"url\": \"c-silver.jar\" }] }\n  ]\n}\n--- repo/g/c/1/c-bronze.jar\ncbronze\n--- repo/g/c/1/c-silver.jar\ncsilver\n--- repo/g/d/1/d-1.pom\n<project>\n  <!-- do_not_remove: published-with-gradle-metadata -->\n  <groupId>g</groupId><artifactId>d</artifactId><version>1</version>\n</project>\n--- repo/g/d/1/d-1.module\n{\n  \"formatVersion\": \"1.1\",\n  \"component\": { \"group\": \"g\", \"module\": \"d\", \"version\": \"1\" },\n  \"variants\": [\n    { \"name\": \"linux\", \"attributes\": { \"os\": \"linux\" }, \"files\": [{ \"name\": \"d-linux.jar\", \"url\": \"d-linux.jar\" }] },\n    { \"name\": \"windows\", \"attributes\": { \"os\": \"windows\" }, \"files\": [{ \"name\": \"d-windows.jar\", \"url\": \"d-windows.jar\" }] }\n  ]\n}\n--- repo/g/d/1/d-linux.jar\ndlinux\n--- repo/g/d/1/d-windows.jar\ndwindows\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[attributes-schema.rules.flavor]\ncompatible = { free = [\"paid\"] }\n[attributes-schema.rules.tier]\norder = [\"bronze\", \"silver\", \"gold\"]\npick = \"last\"\n[attributes-schema.rules.os]\nprefer = [\"windows\"]\n[configurations.compatible]\nattributes = { flavor = \"free\" }\n[configurations.ordered]\nattributes = { tier = \"silver\" }\n[configurations.picked]\nattributes = { tier = \"gold\" }\n[configurations.preferred]\n[dependencies]\ncompatible = [\"g:a:1\"]\nordered = [\"g:b:1\"]\npicked = [\"g:c:1\"]\npreferred = [\"g:d:1\"]\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+compatible
+\--- g:a:1
+
+ordered
+\--- g:b:1
+
+picked
+\--- g:c:1
+
+preferred
+\--- g:d:1
+
+compatible: a-paid.jar
+ordered: b-bronze.jar
+picked: c-silver.jar
+preferred: d-windows.jar

@@ -12,7 +12,7 @@ fn find<'a>(attributes: &[Attribute<'a>], name: &str) -> Option<AttributeValue<'
         .map(|&(_, value)| value)
 }
 
-pub fn is_matching(schema: Schema, candidate: &[Attribute<'_>], requested: &[Attribute<'_>]) -> bool {
+pub fn is_matching(schema: Schema<'_>, candidate: &[Attribute<'_>], requested: &[Attribute<'_>]) -> bool {
     if requested.is_empty() || candidate.is_empty() {
         return true;
     }
@@ -21,7 +21,7 @@ pub fn is_matching(schema: Schema, candidate: &[Attribute<'_>], requested: &[Att
         .all(|&(name, value)| find(candidate, name).is_none_or(|provided| schema.match_value(name, value, provided)))
 }
 
-pub fn matches(schema: Schema, candidates: &[&[Attribute<'_>]], requested: &[Attribute<'_>]) -> Vec<usize> {
+pub fn matches(schema: Schema<'_>, candidates: &[&[Attribute<'_>]], requested: &[Attribute<'_>]) -> Vec<usize> {
     match candidates {
         [single] if is_matching(schema, single, requested) => vec![0],
         [] | [_] => Vec::new(),
@@ -30,7 +30,7 @@ pub fn matches(schema: Schema, candidates: &[&[Attribute<'_>]], requested: &[Att
 }
 
 struct Matcher<'m, 'a> {
-    schema: Schema,
+    schema: Schema<'m>,
     candidates: &'m [&'m [Attribute<'a>]],
     requested: &'m [Attribute<'a>],
     values: Vec<Option<AttributeValue<'a>>>,
@@ -40,7 +40,7 @@ struct Matcher<'m, 'a> {
 }
 
 impl<'m, 'a> Matcher<'m, 'a> {
-    fn new(schema: Schema, candidates: &'m [&'m [Attribute<'a>]], requested: &'m [Attribute<'a>]) -> Self {
+    fn new(schema: Schema<'m>, candidates: &'m [&'m [Attribute<'a>]], requested: &'m [Attribute<'a>]) -> Self {
         let mut compatible = FixedBitSet::with_capacity(candidates.len());
         compatible.insert_range(..);
         Self {

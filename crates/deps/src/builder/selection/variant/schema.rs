@@ -7,10 +7,12 @@ use super::{
     },
     descriptor::{Attribute, AttributeValue},
 };
+use raddle_model::{AttributeRule, AttributeSchema, Pick};
 
 #[derive(Debug, Clone, Copy, Default)]
-pub struct Schema {
+pub struct Schema<'s> {
     jvm: bool,
+    user: Option<&'s AttributeSchema>,
 }
 
 type Value<'a> = AttributeValue<'a>;
@@ -34,9 +36,71 @@ fn named<'a>(candidates: &[Value<'a>], name: &str) -> Option<Value<'a>> {
     candidates.iter().copied().find(|&candidate| text(candidate) == name)
 }
 
-impl Schema {
-    pub const fn new(jvm: bool) -> Self {
-        Self { jvm }
+fn is(value: Value<'_>, expected: &str) -> bool {
+    match value {
+        AttributeValue::Text(text) => text == expected,
+        AttributeValue::Number(number) => expected.parse() == Ok(number),
+        AttributeValue::Flag(flag) => expected.parse() == Ok(flag),
+    }
+}
+
+fn position(order: &[String], value: Value<'_>) -> Option<usize> {
+    order.iter().position(|known| is(value, known))
+}
+
+impl<'s> Schema<'s> {
+    pub const fn new(jvm: bool, user: Option<&'s AttributeSchema>) -> Self {
+        Self { jvm, user }
+    }
+
+    fn rules(self, attribute: &str) -> impl Iterator<Item = &'s AttributeRule> {
+        self.user
+            .into_iter()
+            .flat_map(|user| &user.rules)
+            .filter(move |rule| rule.name == attribute)
+    }
+
+    fn user_compatible(self, attribute: &str, requested: Value<'_>, candidate: Value<'_>) -> Option<bool> {
+        self.rules(attribute).find_map(|rule| {
+            let listed = rule.compatible.iter().any(|(consumer, producers)| {
+                is(requested, consumer) && producers.iter().any(|producer| is(candidate, producer))
+            });
+            if listed {
+                return Some(true);
+            }
+            let ordering = position(&rule.order, requested)?.cmp(&position(&rule.order, candidate)?);
+            Some(if rule.reverse {
+                ordering.is_le()
+            } else {
+                ordering.is_ge()
+            })
+        })
+    }
+
+    fn user_preferred<'a>(self, attribute: &str, candidates: &[Value<'a>]) -> Option<Vec<Value<'a>>> {
+        self.rules(attribute).find_map(|rule| {
+            let preferred = rule
+                .prefer
+                .iter()
+                .find_map(|preferred| candidates.iter().copied().find(|&candidate| is(candidate, preferred)));
+            if let Some(preferred) = preferred {
+                return Some(vec![preferred]);
+            }
+            let ranked = candidates
+                .iter()
+                .filter_map(|&candidate| position(&rule.order, candidate).map(|rank| (rank, candidate)));
+            let best = match rule.pick? {
+                Pick::First => ranked.min_by_key(|&(rank, _)| rank),
+                Pick::Last => ranked.max_by_key(|&(rank, _)| rank),
+            }?;
+            Some(
+                candidates
+                    .iter()
+                    .copied()
+                    .filter(|&candidate| candidate == best.1)
+                    .collect(),
+            )
+        })
     }
 
     pub fn coerce<'a>(self, attribute: &str, value: Value<'a>) -> Value<'a> {
@@ -51,20 +115,27 @@ impl Schema {
         if requested == candidate {
             return true;
         }
-        if !self.jvm {
-            return false;
-        }
+        self.jvm
+            .then(|| Self::jvm_compatible(attribute, requested, candidate))
+            .flatten()
+            .or_else(|| self.user_compatible(attribute, requested, candidate))
+            .unwrap_or(false)
+    }
+
+    fn jvm_compatible(attribute: &str, requested: Value<'_>, candidate: Value<'_>) -> Option<bool> {
         let (consumer, producer) = (text(requested), text(candidate));
-        match attribute {
+        let compatible = match attribute {
             USAGE_ATTRIBUTE => match consumer {
                 JAVA_API => [JAVA_API_JARS, JAVA_RUNTIME_JARS, JAVA_RUNTIME].contains(&producer),
                 JAVA_RUNTIME => producer == JAVA_RUNTIME_JARS,
                 _ => false,
             },
             LIBRARY_ELEMENTS_ATTRIBUTE => CLASS_ELEMENTS.contains(&consumer) && producer == JAR_ELEMENTS,
-            JVM_VERSION_ATTRIBUTE => number(requested)
-                .zip(number(candidate))
-                .is_some_and(|(requested, candidate)| requested >= candidate),
+            JVM_VERSION_ATTRIBUTE => {
+                return number(requested)
+                    .zip(number(candidate))
+                    .map(|(requested, candidate)| requested >= candidate);
+            }
             JVM_ENVIRONMENT_ATTRIBUTE => true,
             BUNDLING_ATTRIBUTE => match consumer {
                 EXTERNAL_BUNDLING => [EMBEDDED_BUNDLING, SHADOWED_BUNDLING].contains(&producer),
@@ -72,7 +143,8 @@ impl Schema {
                 _ => false,
             },
             _ => false,
-        }
+        };
+        compatible.then_some(true)
     }
 
     pub fn disambiguate<'a>(
@@ -90,6 +162,9 @@ impl Schema {
         };
         if let Some(matched) = ruled {
             return Some(vec![matched]);
+        }
+        if let Some(preferred) = self.user_preferred(attribute, candidates) {
+            return Some(preferred);
         }
         requested
             .filter(|requested| candidates.contains(requested))
@@ -121,13 +196,23 @@ impl Schema {
     }
 
     pub fn precedence(self, attributes: &[&str]) -> (Vec<usize>, Vec<usize>) {
-        if !self.jvm {
+        let builtin = JVM_PRECEDENCE.iter().copied().filter(|_| self.jvm);
+        let user = self
+            .user
+            .into_iter()
+            .flat_map(|user| &user.precedence)
+            .map(String::as_str);
+        let mut sorted = Vec::new();
+        builtin.chain(user).for_each(|preferred| {
+            if let Some(index) = attributes.iter().position(|attribute| *attribute == preferred)
+                && !sorted.contains(&index)
+            {
+                sorted.push(index);
+            }
+        });
+        if sorted.is_empty() {
             return (Vec::new(), (0..attributes.len()).collect());
         }
-        let sorted = JVM_PRECEDENCE
-            .iter()
-            .filter_map(|preferred| attributes.iter().position(|attribute| attribute == preferred))
-            .collect::<Vec<_>>();
         let unsorted = (0..attributes.len()).filter(|index| !sorted.contains(index)).collect();
         (sorted, unsorted)
     }

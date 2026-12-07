@@ -5,7 +5,7 @@ use serde::Deserialize;
 use typed_index_collections::TiVec;
 
 use super::{
-    ComponentDetails, ComponentRule, ConfigurationId, Module, ModulePattern, PlatformOwner, ProjectId,
+    AttributeSchema, ComponentDetails, ComponentRule, ConfigurationId, Module, ModulePattern, PlatformOwner, ProjectId,
     VersionConstraint,
 };
 
@@ -218,12 +218,18 @@ pub struct Strategies {
     pub(crate) locking: TiVec<ProjectId, Locking>,
     pub(crate) components: TiVec<ProjectId, Vec<ComponentRule>>,
     pub(crate) jvm_ecosystem: TiVec<ProjectId, bool>,
+    pub(crate) schemas: TiVec<ProjectId, AttributeSchema>,
 }
 
 impl Strategies {
     #[must_use]
     pub fn strategy(&self, configuration: ConfigurationId) -> &ResolutionStrategy {
         &self.configurations[configuration]
+    }
+
+    #[must_use]
+    pub fn schema(&self, project: ProjectId) -> Option<&AttributeSchema> {
+        self.schemas.get(project)
     }
 
     #[must_use]

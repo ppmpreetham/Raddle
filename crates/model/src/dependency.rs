@@ -18,8 +18,8 @@ pub(crate) use catalog::{Catalog, CatalogVersion, Library};
 pub use module::{Exclude, Module, ModuleDependency};
 pub use repository::{Credentials, IvyRepository, IvyRoot, Repository};
 pub use rules::{
-    Addition, CapabilityRules, ComponentDetails, ComponentRule, DependencyRules, FileRules, Modification,
-    ModulePattern, PlatformOwner, RuleDependency, VariantRule,
+    Addition, AttributeRule, AttributeSchema, CapabilityRules, ComponentDetails, ComponentRule, DependencyRules,
+    FileRules, Modification, ModulePattern, Pick, PlatformOwner, RuleDependency, VariantRule,
 };
 pub use version::{RichVersion, VersionConstraint};
 

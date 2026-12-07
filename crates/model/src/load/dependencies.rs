@@ -1,3 +1,4 @@
+mod attributes;
 mod component;
 mod repository;
 mod rules;
@@ -20,10 +21,12 @@ use super::{
         IVY_ARTIFACT_PATTERN, IVY_REPOSITORY_NAME, MAVEN_CENTRAL_NAME, MAVEN_CENTRAL_URL, MAVEN_LOCAL_NAME,
         REMOTE_SCHEMES,
     },
+    dependency::{AttributeRule, AttributeSchema, Pick},
     name::{Configuration as ConfigurationNoun, Name},
     resolution::{FailOn, LockMode},
 };
 
+pub use attributes::AttributesSchemaFile;
 pub use component::{
     CapabilityRulesFile, ComponentFile, DependencyRulesFile, FileRuleFile, FilesRulesFile, ModificationFile,
     RuleDependencyFile, RuleDependencyTable, VariantRuleFile,
@@ -55,6 +58,7 @@ pub struct DependencyFile {
     pub modules: IndexMap<Spanned<String>, ModuleFile>,
     pub components: IndexMap<Spanned<String>, ComponentFile>,
     pub locking: LockingFile,
+    pub attributes_schema: AttributesSchemaFile,
 }
 
 #[derive(Debug, Default, Deserialize)]

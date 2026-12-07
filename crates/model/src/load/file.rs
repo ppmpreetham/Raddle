@@ -15,7 +15,10 @@ use toml::Spanned;
 use super::{
     ConfigurationId, ReferenceError, Relation, TaskId, TaskSpec,
     action::{Action, Command, FilePattern, FileSource, MissingValue, TaskProperty, TaskType},
-    dependencies::{ComponentFile, ConfigurationFile, DependencyNotation, LockingFile, ModuleFile, RepositoryFile},
+    dependencies::{
+        AttributesSchemaFile, ComponentFile, ConfigurationFile, DependencyNotation, LockingFile, ModuleFile,
+        RepositoryFile,
+    },
     name::{Configuration as ConfigurationNoun, Include, Name, Project, Task},
     task::Implementation,
 };
@@ -62,6 +65,8 @@ pub struct BuildFile {
     pub components: IndexMap<Spanned<String>, ComponentFile>,
     #[serde(default)]
     pub dependency_locking: LockingFile,
+    #[serde(default)]
+    pub attributes_schema: AttributesSchemaFile,
 }
 
 pub trait Resolve {

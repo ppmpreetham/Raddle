@@ -15,10 +15,10 @@ mod task;
 pub use action::{Action, Command, FilePattern, FileSource, MissingValue};
 pub use config::SEPARATOR;
 pub use dependency::{
-    Addition, AttributeValue, CapabilityRules, ComponentDetails, ComponentRule, Configuration, Configurations,
-    Credentials, Declared, DependencyRules, Exclude, FileRules, IvyRepository, IvyRoot, Modification, Module,
-    ModuleDependency, ModulePattern, PlatformOwner, Repository, RichVersion, RuleDependency, VariantRule,
-    VersionConstraint,
+    Addition, AttributeRule, AttributeSchema, AttributeValue, CapabilityRules, ComponentDetails, ComponentRule,
+    Configuration, Configurations, Credentials, Declared, DependencyRules, Exclude, FileRules, IvyRepository, IvyRoot,
+    Modification, Module, ModuleDependency, ModulePattern, Pick, PlatformOwner, Repository, RichVersion,
+    RuleDependency, VariantRule, VersionConstraint,
 };
 pub use error::{CatalogError, LoadError, LoadErrorKind, NotationError, ReferenceError};
 pub use load::load;

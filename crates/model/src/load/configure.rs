@@ -14,8 +14,8 @@ use super::{
     config::DEFAULT_CONFIGURATION,
     dependencies::StrategyFile,
     dependencies::{CatalogEntry, ComponentFile, ConfigurationFile, DependencyFile, DependencyNotation, ModuleFile},
-    dependency::ComponentRule,
     dependency::position,
+    dependency::{AttributeSchema, ComponentRule},
     error::Source,
     file::{Reference, Unresolved},
     resolution::{Locking, Replacement, Strategies},
@@ -94,7 +94,9 @@ pub fn configurations(
     let mut replacements = TiVec::<ProjectId, _>::new();
     let mut components = TiVec::<ProjectId, _>::new();
     let mut locking = TiVec::<ProjectId, _>::new();
+    let mut schemas = TiVec::<ProjectId, _>::new();
     modules.into_iter().for_each(|project| {
+        schemas.push(project.schema);
         replacements.push(project.replacements);
         components.push(project.components);
         locking.push(project.locking);
@@ -114,6 +116,7 @@ pub fn configurations(
         locking,
         components,
         jvm_ecosystem: TiVec::new(),
+        schemas,
     };
     Ok((configurations, strategies))
 }
@@ -132,6 +135,7 @@ fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>) -> Split 
             modules,
             components,
             locking,
+            attributes_schema,
         } = file;
         let dir = projects.dir(project);
         repositories.push(ProjectFiles {
@@ -145,6 +149,7 @@ fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>) -> Split 
             modules,
             components,
             locking: strategy::locking(dir, locking),
+            schema: attributes_schema.into(),
         });
         configuration_files.into_iter().for_each(|(name, file)| {
             let (configuration, link) = configuration(project, name.into_string(), file);
@@ -161,12 +166,14 @@ struct ProjectFiles {
     modules: IndexMap<Reference, ModuleFile>,
     components: IndexMap<Reference, ComponentFile>,
     locking: Locking,
+    schema: AttributeSchema,
 }
 
 struct ProjectModules {
     replacements: Vec<Replacement>,
     components: Vec<ComponentRule>,
     locking: Locking,
+    schema: AttributeSchema,
 }
 
 fn project_dependencies(declared: Vec<ProjectFiles>) -> Result<Vec<(Vec<Repository>, ProjectModules)>, Failure> {
@@ -183,6 +190,7 @@ fn project_dependencies(declared: Vec<ProjectFiles>) -> Result<Vec<(Vec<Reposito
                     replacements,
                     components,
                     locking: files.locking,
+                    schema: files.schema,
                 },
             ))
         })
