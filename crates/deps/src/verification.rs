@@ -214,8 +214,7 @@ impl Verification {
         })
     }
 
-    pub fn verify(&self, coordinates: (&str, &str, &str), path: &Path) -> Option<Problem<'_>> {
-        let file = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+    pub fn verify(&self, coordinates: (&str, &str, &str), file: &str, path: &Path) -> Option<Problem<'_>> {
         let problem = self.problem(coordinates, file, path)?;
         (!self.is_trusted(coordinates, file)).then_some(problem)
     }
@@ -253,8 +252,16 @@ pub struct Failed<'v> {
 }
 
 pub fn render(title: &str, failures: &[Failed<'_>]) -> String {
+    let mut ordered = failures.iter().collect::<Vec<_>>();
+    ordered.sort_by_key(|failed| {
+        (
+            failed.problem == Problem::Deleted,
+            failed.problem == Problem::Missing,
+            failed.artifact.as_str(),
+        )
+    });
     let mut artifacts = Vec::<String>::new();
-    failures.iter().for_each(|failed| {
+    ordered.iter().for_each(|failed| {
         let line = format!("{} from repository {}", failed.artifact, failed.repository);
         if !artifacts.contains(&line) {
             artifacts.push(line);

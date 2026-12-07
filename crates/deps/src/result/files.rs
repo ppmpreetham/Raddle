@@ -20,6 +20,7 @@ pub enum File<'b> {
 
 struct Origin<'r> {
     index: usize,
+    name: String,
     module: Coordinates<'r>,
     version: &'r str,
     repository: usize,
@@ -32,9 +33,14 @@ struct Sink<'b, 'r> {
 }
 
 impl<'r> Sink<'_, 'r> {
-    fn push(&mut self, path: PathBuf, (module, version, repository): (Coordinates<'r>, &'r str, usize)) {
+    fn push(
+        &mut self,
+        (path, name): (PathBuf, String),
+        (module, version, repository): (Coordinates<'r>, &'r str, usize),
+    ) {
         self.origins.push(Origin {
             index: self.files.len(),
+            name,
             module,
             version,
             repository,
@@ -64,10 +70,9 @@ fn verified(build: &Build, configuration: ConfigurationId, sink: &Sink<'_, '_>) 
                 return None;
             };
             let (module, version) = (origin.module, origin.version);
-            let problem = verification.verify((module.group, module.name, version), path)?;
-            let file = path.file_name().map_or_default(|name| name.to_string_lossy());
+            let problem = verification.verify((module.group, module.name, version), &origin.name, path)?;
             Some(Failed {
-                artifact: format!("{file} ({module}{MODULE_SEPARATOR}{version})"),
+                artifact: format!("{} ({module}{MODULE_SEPARATOR}{version})", origin.name),
                 repository: names.get(origin.repository).map_or_default(String::as_str),
                 problem,
             })
@@ -159,15 +164,16 @@ fn variant_file<'r>(
             fallback: None,
             ..*file
         })?
+        .map(|path| (path, fallback))
         .map_err(|more| {
             locations.extend(more);
             locations
         }),
-        (found, _) => found,
+        (found, _) => found.map(|path| (path, file.name)),
     };
     match found {
-        Ok(path) => {
-            sink.push(path, (module, version, repository));
+        Ok((path, name)) => {
+            sink.push((path, name.to_owned()), (module, version, repository));
             Ok(())
         }
         Err(_) if file.optional => Ok(()),
@@ -199,9 +205,16 @@ fn module_file<'r>(
             extension.unwrap_or(JAR_EXTENSION),
         )
     })?;
+    let name = |extension: &str| {
+        let classifier = classifier.map_or_default(|classifier| format!("-{classifier}"));
+        format!("{}-{version}{classifier}.{extension}", module.name)
+    };
     match found {
         Ok(path) => {
-            sink.push(path, (module, version, metadata.repository));
+            sink.push(
+                (path, name(extension.unwrap_or(JAR_EXTENSION))),
+                (module, version, metadata.repository),
+            );
             Ok(())
         }
         Err(_) if optional => Ok(()),
