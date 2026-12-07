@@ -5,20 +5,21 @@ use std::{
 
 use bumpalo::{Bump, collections::Vec as ArenaVec};
 
-use pom::{Chain, Pom, PomDependency, first_wins, with_defaults};
+use pom::{Chain, Pom, PomDependency, first_wins};
 
+mod derive;
 mod ivy;
 mod module;
 mod pom;
 mod rules;
 
+pub use derive::derived;
 pub use rules::apply as ruled;
 
 use super::{
     config::{
-        self, DEFAULT_STATUS_SCHEME, GRADLE_METADATA_MARKERS, INTEGRATION_STATUS, JAR_EXTENSION, KNOWN_SCOPES,
-        MODULE_SEPARATOR, PARENT_DEPTH, POM_EXTENSION, RELEASE_STATUS, RUNTIME_SCOPES, SNAPSHOT_MARKER,
-        SNAPSHOT_SUFFIX,
+        self, DEFAULT_STATUS_SCHEME, GRADLE_METADATA_MARKERS, INTEGRATION_STATUS, JAR_EXTENSION, MODULE_SEPARATOR,
+        PARENT_DEPTH, POM_EXTENSION, RELEASE_STATUS, RUNTIME_SCOPES, SNAPSHOT_MARKER, SNAPSHOT_SUFFIX,
     },
     descriptor::{self, Coordinates, Dependency, Metadata, Options, Target},
     error::Failure,
@@ -77,6 +78,7 @@ fn locate<'a>(
                 dependencies: &[],
                 capabilities: &[],
                 files: None,
+                maven: None,
                 variants: &[],
             }));
         }
@@ -129,6 +131,7 @@ fn redirected<'a>(
                     dependencies: &[],
                     capabilities: &[],
                     files: None,
+                    maven: None,
                     variants,
                 })
             })
@@ -165,6 +168,7 @@ fn pom<'a>(
                 dependencies: relocated.dependencies,
                 capabilities: relocated.capabilities,
                 files: relocated.files,
+                maven: relocated.maven,
                 variants: relocated.variants,
             }));
         }
@@ -192,25 +196,16 @@ fn pom<'a>(
             }]),
             capabilities: &[],
             files: None,
+            maven: None,
             variants: &[],
         }));
     }
     let mut managed = chain.managed(0, &mut |chain, level| imports(repositories, chain, level, 0))?;
-    let dependencies = chain
-        .dependencies(0)
-        .into_iter()
-        .map(|declared| with_defaults(declared, &mut managed))
-        .filter(|declared| {
-            let scope = declared
-                .scope
-                .as_deref()
-                .filter(|scope| KNOWN_SCOPES.contains(scope))
-                .unwrap_or(RUNTIME_SCOPES[0]);
-            !declared.optional
-                && RUNTIME_SCOPES.contains(&scope)
-                && !(declared.group == group && declared.artifact == artifact)
-        })
-        .map(|declared| pom::dependency(arena, declared));
+    let maven = pom::scoped(arena, &mut managed, chain.dependencies(0), (group, artifact));
+    let dependencies = maven
+        .iter()
+        .filter(|(dependency, scope)| !dependency.constraint && RUNTIME_SCOPES.contains(scope))
+        .map(|(dependency, _)| *dependency);
     Ok(arena.alloc(Metadata {
         repository,
         changing: version.ends_with(SNAPSHOT_SUFFIX),
@@ -220,6 +215,7 @@ fn pom<'a>(
         dependencies: ArenaVec::from_iter_in(dependencies, arena).into_bump_slice(),
         capabilities: &[],
         files: None,
+        maven: Some(maven),
         variants: &[],
     }))
 }

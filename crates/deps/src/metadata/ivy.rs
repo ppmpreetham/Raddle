@@ -59,6 +59,7 @@ fn parse<'a>(
         dependencies: &[],
         capabilities: &[],
         files: None,
+        maven: None,
         variants: ArenaVec::from_iter_in(variants, arena).into_bump_slice(),
     }))
 }

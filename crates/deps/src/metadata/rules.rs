@@ -8,8 +8,9 @@ use list::Actions;
 use parts::{attribute, merged};
 
 use super::{
-    config::{self, JAR_EXTENSION, JAR_TYPES, LEGACY_CONFIGURATIONS, POM_EXTENSION, STATUS_ATTRIBUTE},
-    descriptor::{self, Attribute, Capability, IvyConfiguration, Metadata, Variant, VariantFile},
+    config::{self, LEGACY_CONFIGURATIONS, STATUS_ATTRIBUTE},
+    derive,
+    descriptor::{self, Attribute, Capability, IvyConfiguration, Metadata, Variant},
     version,
 };
 
@@ -138,24 +139,6 @@ impl<'r, 'a> Component<'r, 'a> {
     }
 }
 
-fn legacy_files<'a>(
-    arena: &'a Bump,
-    metadata: &Metadata<'a>,
-    (_, name, version): (&str, &str, &str),
-) -> &'a [VariantFile<'a>] {
-    let extension = if metadata.packaging == POM_EXTENSION || JAR_TYPES.contains(&metadata.packaging) {
-        JAR_EXTENSION
-    } else {
-        metadata.packaging
-    };
-    let file = bumpalo::format!(in arena, "{}-{}.{}", name, version, extension).into_bump_str();
-    arena.alloc_slice_copy(&[VariantFile {
-        name: file,
-        url: file,
-        ivy: None,
-    }])
-}
-
 fn statuses<'a>(
     arena: &'a Bump,
     metadata: &Metadata<'a>,
@@ -229,7 +212,7 @@ fn rewrite<'a>(
         .find_map(|details| details.changing)
         .unwrap_or(metadata.changing);
     let (dependencies, capabilities, files, variants) = if metadata.variants.is_empty() {
-        let declared = legacy_files(arena, metadata, coordinates);
+        let declared = derive::main_files(arena, metadata, (coordinates.1, coordinates.2));
         let legacy = Variant {
             name: LEGACY_CONFIGURATIONS[0],
             attributes: &[],
@@ -272,6 +255,7 @@ fn rewrite<'a>(
         dependencies,
         capabilities,
         files,
+        maven: metadata.maven,
         variants,
     }))
 }

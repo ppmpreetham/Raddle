@@ -155,6 +155,8 @@ impl<'a> Arena<'a> {
                     name: self.defined(file.name, "name", &at)?,
                     url,
                     ivy: None,
+                    optional: false,
+                    fallback: None,
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;

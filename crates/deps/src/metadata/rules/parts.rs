@@ -118,8 +118,12 @@ pub fn files<'a>(
         .filter(|_| !clear)
         .filter(|file| !module_artifacts || extension(file) == JAR_EXTENSION)
         .copied();
-    let created = added
-        .into_iter()
-        .map(|(name, url)| VariantFile { name, url, ivy: None });
+    let created = added.into_iter().map(|(name, url)| VariantFile {
+        name,
+        url,
+        ivy: None,
+        optional: false,
+        fallback: None,
+    });
     Ok(ArenaVec::from_iter_in(kept.chain(created), arena).into_bump_slice())
 }

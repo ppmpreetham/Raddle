@@ -14,8 +14,8 @@ use roxmltree::Document;
 
 use super::{
     config::{self, GROUP_SEPARATOR, METADATA_FILE, MODULE_EXTENSION, MODULE_SEPARATOR, PATH_SEPARATOR, POM_EXTENSION},
-    descriptor::{self, Location, VariantFile},
-    error::{self, Failure},
+    descriptor::VariantFile,
+    error::{self, Failure, Location},
 };
 use pattern::Tokens;
 use remote::Remote;

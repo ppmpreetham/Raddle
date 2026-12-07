@@ -1,0 +1,50 @@
+---
+source: crates/help/tests/derived.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/api/1/api-1.pom\n<project><groupId>g</groupId><artifactId>api</artifactId><version>1</version></project>\n--- repo/g/api/1/api-1.jar\napi\n--- repo/g/impl/1/impl-1.pom\n<project><groupId>g</groupId><artifactId>impl</artifactId><version>1</version></project>\n--- repo/g/impl/1/impl-1.jar\nimpl\n--- repo/g/opt/1/opt-1.pom\n<project><groupId>g</groupId><artifactId>opt</artifactId><version>1</version></project>\n--- repo/g/opt/1/opt-1.jar\nopt\n--- repo/g/test/1/test-1.pom\n<project><groupId>g</groupId><artifactId>test</artifactId><version>1</version></project>\n--- repo/g/test/1/test-1.jar\ntest\n--- repo/g/prov/1/prov-1.pom\n<project><groupId>g</groupId><artifactId>prov</artifactId><version>1</version></project>\n--- repo/g/prov/1/prov-1.jar\nprov\n--- repo/g/api/2/api-2.pom\n<project><groupId>g</groupId><artifactId>api</artifactId><version>2</version></project>\n--- repo/g/api/2/api-2.jar\napi2\n--- repo/g/lib/1/lib-1.pom\n<project><groupId>g</groupId><artifactId>lib</artifactId><version>1</version><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>managed</artifactId><version>2</version></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>api</artifactId><version>1</version></dependency><dependency><groupId>g</groupId><artifactId>impl</artifactId><version>1</version><scope>runtime</scope></dependency><dependency><groupId>g</groupId><artifactId>opt</artifactId><version>1</version><optional>true</optional></dependency><dependency><groupId>g</groupId><artifactId>test</artifactId><version>1</version><scope>test</scope></dependency><dependency><groupId>g</groupId><artifactId>prov</artifactId><version>1</version><scope>provided</scope></dependency></dependencies></project>\n--- repo/g/lib/1/lib-1.jar\nlib\n--- repo/g/lib/1/lib-1-sources.jar\nlibsources\n--- repo/g/bom/1/bom-1.pom\n<project><groupId>g</groupId><artifactId>bom</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>api</artifactId><version>2</version></dependency></dependencies></dependencyManagement></project>\n--- repo/g/droid/1/droid-1.pom\n<project><groupId>g</groupId><artifactId>droid</artifactId><version>1</version><packaging>aar</packaging></project>\n--- repo/g/droid/1/droid-1.jar\ndroid\n--- build.toml\nplugins = [\"jvm-ecosystem\"]\nrepositories = [{ maven = \"repo\" }]\n[configurations.compile]\nattributes = { \"org.gradle.usage\" = \"java-api\", \"org.gradle.category\" = \"library\" }\n[configurations.runtime]\nattributes = { \"org.gradle.usage\" = \"java-runtime\", \"org.gradle.category\" = \"library\" }\n[configurations.sources]\nattributes = { \"org.gradle.usage\" = \"java-runtime\", \"org.gradle.category\" = \"documentation\", \"org.gradle.docstype\" = \"sources\" }\n[configurations.javadoc]\nattributes = { \"org.gradle.usage\" = \"java-runtime\", \"org.gradle.category\" = \"documentation\", \"org.gradle.docstype\" = \"javadoc\" }\n[configurations.platform]\nattributes = { \"org.gradle.usage\" = \"java-runtime\", \"org.gradle.category\" = \"platform\" }\n[configurations.enforced]\nattributes = { \"org.gradle.usage\" = \"java-runtime\", \"org.gradle.category\" = \"enforced-platform\" }\n[configurations.plain]\n[configurations.droid]\nattributes = { \"org.gradle.usage\" = \"java-runtime\", \"org.gradle.category\" = \"library\" }\n[dependencies]\ncompile = [\"g:lib:1\"]\nruntime = [\"g:lib:1\"]\nsources = [\"g:lib:1\"]\njavadoc = [\"g:lib:1\"]\nplatform = [\"g:bom:1\"]\nenforced = [\"g:bom:1\"]\nplain = [\"g:lib:1\"]\ndroid = [\"g:droid:1\"]\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+compile
+\--- g:lib:1
+     \--- g:api:1
+
+droid
+\--- g:droid:1
+
+enforced
+\--- g:bom:1
+
+javadoc
+\--- g:lib:1
+     +--- g:api:1
+     \--- g:impl:1
+
+plain
+\--- g:lib:1
+     +--- g:api:1
+     \--- g:impl:1
+
+platform
+\--- g:bom:1
+
+runtime
+\--- g:lib:1
+     +--- g:api:1
+     \--- g:impl:1
+
+sources
+\--- g:lib:1
+     +--- g:api:1
+     \--- g:impl:1
+
+compile: lib-1.jar api-1.jar
+droid: droid-1.jar
+enforced: 
+javadoc: 
+plain: lib-1.jar api-1.jar impl-1.jar
+platform: 
+runtime: lib-1.jar api-1.jar impl-1.jar
+sources: lib-1-sources.jar

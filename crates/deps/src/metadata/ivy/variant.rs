@@ -83,6 +83,8 @@ fn file<'a>(arena: &'a Bump, artifact: &Published<'_>, version: &str) -> Variant
             ext: arena.alloc_str(artifact.ext),
             classifier: artifact.classifier.map(|classifier| &*arena.alloc_str(classifier)),
         }),
+        optional: false,
+        fallback: None,
     }
 }
 

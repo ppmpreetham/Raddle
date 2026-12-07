@@ -7,7 +7,7 @@
 - remote resource failures are reported without gradle's `Could not resolve g:n:v.` wrapper, a malformed `maven-metadata.xml` lacks gradle's `Failed to list versions` level, and searched locations show plain paths and urls
 - a gradle module metadata variant with both `available-at` and `dependencies` always uses `available-at`; gradle keeps whichever key comes last
 - `maven-local` reads `localRepository` from the user `settings.xml`, else from `$M2_HOME/conf/settings.xml`; maven merges both files and gradle makes a drive-relative windows path absolute
-- pom metadata is read for the legacy runtime view: `compile` and `runtime` scopes; with the `java` plugin gradle derives api and runtime variants from scopes
+- pom metadata outside `jvm-ecosystem` is read for the legacy runtime view only; the `optional`, `test`, `provided`, `system`, `master`, `sources` and `javadoc` maven configurations are not selectable by name, and relocated poms keep their main artifact in derived variants where gradle has none
 - gradle module metadata is read only when the pom carries gradle's marker; repositories cannot change their metadata sources
 - component metadata rules are declarative instead of closures: dependencies and constraints are removed and modified by `group:name` patterns, a modification reconfigures the existing version constraint and merges attributes, and within one rule removals run before modifications and additions; rules run when metadata is read for each resolution, not once per build
 - component metadata rules on pom metadata see the legacy `default` and `runtime` configurations only, as raddle derives no `compile` or java variants from pom scopes

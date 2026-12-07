@@ -1,10 +1,10 @@
-use std::{fmt, path::PathBuf};
+use std::fmt;
 
 use bumpalo::{Bump, collections::Vec as ArenaVec};
 use raddle_model::{Build, ConfigurationId, Declared, Exclude as DeclaredExclude, Module, ProjectId};
 
 use super::{
-    config::{MODULE_SEPARATOR, PATH_SEPARATOR, WILDCARD},
+    config::{MODULE_SEPARATOR, WILDCARD},
     version::Requested,
 };
 
@@ -110,6 +110,8 @@ pub struct VariantFile<'a> {
     pub name: &'a str,
     pub url: &'a str,
     pub ivy: Option<IvyArtifact<'a>>,
+    pub optional: bool,
+    pub fallback: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -185,6 +187,8 @@ pub struct Dependency<'a> {
     pub attributes: &'a [Attribute<'a>],
 }
 
+pub type Scoped<'a> = (Dependency<'a>, &'a str);
+
 #[derive(Debug)]
 pub struct Metadata<'a> {
     pub repository: usize,
@@ -195,6 +199,7 @@ pub struct Metadata<'a> {
     pub dependencies: &'a [Dependency<'a>],
     pub capabilities: &'a [Capability<'a>],
     pub files: Option<&'a [VariantFile<'a>]>,
+    pub maven: Option<&'a [Scoped<'a>]>,
     pub variants: &'a [Variant<'a>],
 }
 
@@ -271,28 +276,4 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
             Declared::Files(_) => None,
         });
     ArenaVec::from_iter_in(dependencies, arena).into_bump_slice()
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Location {
-    Path(PathBuf),
-    Url(String),
-}
-
-impl Location {
-    pub fn file_name(&self) -> &str {
-        match self {
-            Self::Path(path) => path.file_name().and_then(|name| name.to_str()).unwrap_or_default(),
-            Self::Url(url) => url.rsplit(PATH_SEPARATOR).next().unwrap_or_default(),
-        }
-    }
-}
-
-impl fmt::Display for Location {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Path(path) => write!(f, "{}", path.display()),
-            Self::Url(url) => f.write_str(url),
-        }
-    }
 }

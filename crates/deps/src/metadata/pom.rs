@@ -4,14 +4,14 @@ mod chain;
 
 pub use chain::{Chain, first_wins, with_defaults};
 
-use bumpalo::Bump;
+use bumpalo::{Bump, collections::Vec as ArenaVec};
 
 use super::{
     config::{
-        self, ABSENT_PROPERTY, IMPORT_SCOPE, JAR_EXTENSION, JAR_TYPES, MAVEN_SELECTORS, POM_ROOTS, TRUE,
-        TYPE_CLASSIFIERS, WILDCARD,
+        self, ABSENT_PROPERTY, IMPORT_SCOPE, JAR_EXTENSION, JAR_TYPES, KNOWN_SCOPES, MAVEN_SELECTORS, POM_ROOTS,
+        RUNTIME_SCOPES, TRUE, TYPE_CLASSIFIERS, WILDCARD,
     },
-    descriptor::{Artifact, Coordinates as Module, Dependency, Exclude, Options, Target},
+    descriptor::{Artifact, Coordinates as Module, Dependency, Exclude, Options, Scoped, Target},
     version::Requested,
 };
 
@@ -176,7 +176,7 @@ fn element(node: Node<'_, '_>) -> Element {
     }
 }
 
-pub fn dependency(arena: &Bump, declared: PomDependency) -> Dependency<'_> {
+pub fn dependency<'a>(arena: &'a Bump, declared: &PomDependency) -> Dependency<'a> {
     let PomDependency {
         group,
         artifact,
@@ -186,7 +186,7 @@ pub fn dependency(arena: &Bump, declared: PomDependency) -> Dependency<'_> {
         exclusions,
         ..
     } = declared;
-    let artifact_named = classifier.is_some() || kind != JAR_EXTENSION;
+    let artifact_named = classifier.is_some() || kind.as_str() != JAR_EXTENSION;
     let classifier = classifier.as_deref().or_else(|| {
         TYPE_CLASSIFIERS
             .iter()
@@ -196,7 +196,7 @@ pub fn dependency(arena: &Bump, declared: PomDependency) -> Dependency<'_> {
     let extension = if JAR_TYPES.contains(&kind.as_str()) {
         JAR_EXTENSION
     } else {
-        &kind
+        kind
     };
     let selector = MAVEN_SELECTORS
         .iter()
@@ -206,8 +206,8 @@ pub fn dependency(arena: &Bump, declared: PomDependency) -> Dependency<'_> {
     Dependency {
         target: Target::Module {
             module: Module {
-                group: arena.alloc_str(&group),
-                name: arena.alloc_str(&artifact),
+                group: arena.alloc_str(group),
+                name: arena.alloc_str(artifact),
             },
             version: Requested::Required(arena.alloc_str(selector)),
         },
@@ -225,4 +225,38 @@ pub fn dependency(arena: &Bump, declared: PomDependency) -> Dependency<'_> {
         })),
         attributes: &[],
     }
+}
+
+pub fn scoped<'a>(
+    arena: &'a Bump,
+    managed: &mut [PomDependency],
+    declared: Vec<PomDependency>,
+    (group, artifact): (&str, &str),
+) -> &'a [Scoped<'a>] {
+    let own = |declared: &PomDependency| declared.group == group && declared.artifact == artifact;
+    let constraints = managed
+        .iter()
+        .filter(|declared| !declared.is_import() && !own(declared))
+        .map(|declared| {
+            let dependency = Dependency {
+                transitive: false,
+                constraint: true,
+                ..dependency(arena, declared)
+            };
+            (dependency, RUNTIME_SCOPES[0])
+        })
+        .collect::<Vec<_>>();
+    let dependencies = declared
+        .into_iter()
+        .map(|declared| with_defaults(declared, managed))
+        .filter(|declared| !declared.optional && !own(declared))
+        .map(|declared| {
+            let scope = declared
+                .scope
+                .as_deref()
+                .and_then(|scope| KNOWN_SCOPES.iter().find(|known| **known == scope))
+                .unwrap_or(&RUNTIME_SCOPES[0]);
+            (dependency(arena, &declared), *scope)
+        });
+    ArenaVec::from_iter_in(constraints.into_iter().chain(dependencies), arena).into_bump_slice()
 }

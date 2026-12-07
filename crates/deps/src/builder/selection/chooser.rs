@@ -105,6 +105,11 @@ impl<'a> ResolveState<'a> {
             .details(project, module.group, module.name)
             .collect::<Vec<_>>();
         let located = metadata::located(&self.repositories, self.arena, module, version)?;
+        let located = if self.build.strategies().has_jvm_ecosystem(project) {
+            metadata::derived(self.arena, located, (module.group, module.name, version))
+        } else {
+            located
+        };
         metadata::ruled(self.arena, located, &details, (module.group, module.name, version)).map_err(|message| {
             Failure::Unresolved {
                 selector: format!("{module}{MODULE_SEPARATOR}{version}"),

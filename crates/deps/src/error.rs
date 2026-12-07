@@ -2,7 +2,31 @@ use std::{fmt, path::PathBuf};
 
 use thiserror::Error;
 
-use super::{config::SIZE_LIMIT, descriptor::Location};
+use super::config::{PATH_SEPARATOR, SIZE_LIMIT};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Location {
+    Path(PathBuf),
+    Url(String),
+}
+
+impl Location {
+    pub fn file_name(&self) -> &str {
+        match self {
+            Self::Path(path) => path.file_name().and_then(|name| name.to_str()).unwrap_or_default(),
+            Self::Url(url) => url.rsplit(PATH_SEPARATOR).next().unwrap_or_default(),
+        }
+    }
+}
+
+impl fmt::Display for Location {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Path(path) => write!(f, "{}", path.display()),
+            Self::Url(url) => f.write_str(url),
+        }
+    }
+}
 
 pub struct Locations<'a>(pub &'a [Location]);
 

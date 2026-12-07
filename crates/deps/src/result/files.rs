@@ -80,16 +80,36 @@ fn variant_file(
     file: &VariantFile<'_>,
     files: &mut Vec<File<'_>>,
 ) -> Result<(), Failure> {
-    let found = resolution.find(repository, (module.group, module.name, version), |root| {
-        repository::variant_file(root, module.group, module.name, version, file)
-    })?;
-    found
-        .map(|path| files.push(File::Path(path)))
-        .map_err(|locations| Failure::Artifact {
+    let lookup = |file: &VariantFile<'_>| {
+        resolution.find(repository, (module.group, module.name, version), |root| {
+            repository::variant_file(root, module.group, module.name, version, file)
+        })
+    };
+    let found = match (lookup(file)?, file.fallback) {
+        (Err(mut locations), Some(fallback)) => lookup(&VariantFile {
+            name: fallback,
+            url: fallback,
+            fallback: None,
+            ..*file
+        })?
+        .map_err(|more| {
+            locations.extend(more);
+            locations
+        }),
+        (found, _) => found,
+    };
+    match found {
+        Ok(path) => {
+            files.push(File::Path(path));
+            Ok(())
+        }
+        Err(_) if file.optional => Ok(()),
+        Err(locations) => Err(Failure::Artifact {
             file: file.name.to_owned(),
             notation: format!("{module}{MODULE_SEPARATOR}{version}"),
             locations,
-        })
+        }),
+    }
 }
 
 fn module_file(

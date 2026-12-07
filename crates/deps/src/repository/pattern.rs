@@ -4,8 +4,7 @@ use raddle_model::{IvyRepository, IvyRoot};
 
 use super::{
     config::{ARTIFACT_SEGMENT, GROUP_SEPARATOR, HREF_ATTRIBUTE, PARENT_ENTRY, PATH_SEPARATOR, TOKEN_END, TOKEN_START},
-    descriptor::Location,
-    error::Failure,
+    error::{Failure, Location},
 };
 
 #[derive(Debug, Clone, Copy, Default)]

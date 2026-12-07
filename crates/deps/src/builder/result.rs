@@ -3,9 +3,10 @@ use std::{fmt, path::PathBuf};
 use raddle_model::ConfigurationId;
 
 use super::{
-    descriptor::{Artifact, Attribute, Coordinates, Location, Metadata, Target, Variant as ModuleVariant},
+    descriptor::{Artifact, Attribute, Coordinates, Metadata, Target, Variant as ModuleVariant},
     entities::{ComponentId, ComponentKey, EdgeId, NodeId, ROOT, Resolved, Variant},
     error::Failure,
+    error::Location,
     repository::Root,
     state::ResolveState,
 };
