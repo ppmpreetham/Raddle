@@ -1,6 +1,6 @@
 ---
 source: crates/help/tests/status.rs
-description: "--- settings.toml\nname = \"demo\"\n--- repo/g/dyn/maven-metadata.xml\n<metadata><versioning><versions><version>1.0</version><version>1.1-SNAPSHOT</version></versions></versioning></metadata>\n--- repo/g/dyn/1.0/dyn-1.0.pom\n<project><groupId>g</groupId><artifactId>dyn</artifactId><version>1.0</version></project>\n--- repo/g/dyn/1.0/dyn-1.0.jar\ndyn\n--- repo/g/dyn/1.1-SNAPSHOT/dyn-1.1-SNAPSHOT.pom\n<project><groupId>g</groupId><artifactId>dyn</artifactId><version>1.1-SNAPSHOT</version></project>\n--- repo/g/dyn/1.1-SNAPSHOT/dyn-1.1-SNAPSHOT.jar\ndyn\n--- ivy-repo/org/staged/1/ivy-1.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"staged\" revision=\"1\" status=\"release\"/></ivy-module>\n--- ivy-repo/org/staged/1/staged-1.jar\nstaged\n--- ivy-repo/org/staged/2/ivy-2.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"staged\" revision=\"2\" status=\"milestone\"/></ivy-module>\n--- ivy-repo/org/staged/2/staged-2.jar\nstaged\n--- ivy-repo/org/staged/3/ivy-3.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"staged\" revision=\"3\"/></ivy-module>\n--- ivy-repo/org/staged/3/staged-3.jar\nstaged\n--- ivy-repo/org/custom/1/ivy-1.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"custom\" revision=\"1\" status=\"gold\"/></ivy-module>\n--- ivy-repo/org/custom/1/custom-1.jar\ncustom\n--- ivy-repo/org/custom/2/ivy-2.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"custom\" revision=\"2\" status=\"bronze\"/></ivy-module>\n--- ivy-repo/org/custom/2/custom-2.jar\ncustom\n--- ivy-repo/org/forced/1/ivy-1.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"forced\" revision=\"1\"/></ivy-module>\n--- ivy-repo/org/forced/1/forced-1.jar\nforced\n--- ivy-repo/org/forced/2/ivy-2.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"forced\" revision=\"2\"/></ivy-module>\n--- ivy-repo/org/forced/2/forced-2.jar\nforced\n--- ivy-repo/org/weird/1/ivy-1.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"weird\" revision=\"1\" status=\"weird\"/></ivy-module>\n--- ivy-repo/org/weird/1/weird-1.jar\nweird\n--- build.toml\nrepositories = [{ maven = \"repo\" }, { ivy = \"ivy-repo\" }]\n[components.\"org:custom\"]\nstatus-scheme = [\"bronze\", \"silver\", \"gold\"]\n[components.\"org:forced\"]\nstatus = \"release\"\n[configurations.release]\n[configurations.integration]\n[configurations.milestone]\n[configurations.custom]\n[configurations.forced]\n[configurations.unknown]\n[configurations.weird]\n[dependencies]\nrelease = [\"g:dyn:latest.release\"]\nintegration = [\"g:dyn:latest.integration\"]\nmilestone = [\"org:staged:latest.milestone\"]\ncustom = [\"org:custom:latest.silver\"]\nforced = [\"org:forced:latest.release\"]\nunknown = [\"org:staged:latest.nonsense\"]\nweird = [\"org:weird:1\"]\n"
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/dyn/maven-metadata.xml\n<metadata><versioning><versions><version>1.0</version><version>1.1-SNAPSHOT</version></versions></versioning></metadata>\n--- repo/g/dyn/1.0/dyn-1.0.pom\n<project><groupId>g</groupId><artifactId>dyn</artifactId><version>1.0</version></project>\n--- repo/g/dyn/1.0/dyn-1.0.jar\ndyn\n--- repo/g/dyn/1.1-SNAPSHOT/dyn-1.1-SNAPSHOT.pom\n<project><groupId>g</groupId><artifactId>dyn</artifactId><version>1.1-SNAPSHOT</version></project>\n--- repo/g/dyn/1.1-SNAPSHOT/dyn-1.1-SNAPSHOT.jar\ndyn\n--- ivy-repo/org/staged/1/ivy-1.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"staged\" revision=\"1\" status=\"release\"/></ivy-module>\n--- ivy-repo/org/staged/1/staged-1.jar\nstaged\n--- ivy-repo/org/staged/2/ivy-2.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"staged\" revision=\"2\" status=\"milestone\"/></ivy-module>\n--- ivy-repo/org/staged/2/staged-2.jar\nstaged\n--- ivy-repo/org/staged/3/ivy-3.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"staged\" revision=\"3\"/></ivy-module>\n--- ivy-repo/org/staged/3/staged-3.jar\nstaged\n--- ivy-repo/org/custom/1/ivy-1.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"custom\" revision=\"1\" status=\"gold\"/></ivy-module>\n--- ivy-repo/org/custom/1/custom-1.jar\ncustom\n--- ivy-repo/org/custom/2/ivy-2.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"custom\" revision=\"2\" status=\"bronze\"/></ivy-module>\n--- ivy-repo/org/custom/2/custom-2.jar\ncustom\n--- ivy-repo/org/forced/1/ivy-1.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"forced\" revision=\"1\"/></ivy-module>\n--- ivy-repo/org/forced/1/forced-1.jar\nforced\n--- ivy-repo/org/forced/2/ivy-2.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"forced\" revision=\"2\"/></ivy-module>\n--- ivy-repo/org/forced/2/forced-2.jar\nforced\n--- ivy-repo/org/weird/1/ivy-1.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"weird\" revision=\"1\" status=\"weird\"/></ivy-module>\n--- ivy-repo/org/weird/1/weird-1.jar\nweird\n--- ivy-repo/org/half/1/ivy-1.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"half\" revision=\"1\" status=\"release\"/></ivy-module>\n--- ivy-repo/org/half/1/half-1.jar\nhalf1\n--- ivy-repo/org/half/2/half-2.jar\nhalf2\n--- build.toml\nrepositories = [{ maven = \"repo\" }, { ivy = \"ivy-repo\" }]\n[components.\"org:custom\"]\nstatus-scheme = [\"bronze\", \"silver\", \"gold\"]\n[components.\"org:forced\"]\nstatus = \"release\"\n[configurations.release]\n[configurations.integration]\n[configurations.milestone]\n[configurations.custom]\n[configurations.forced]\n[configurations.unknown]\n[configurations.weird]\n[configurations.half]\n[configurations.weird-latest]\n[dependencies]\nhalf = [\"org:half:latest.release\"]\nweird-latest = [\"org:weird:latest.release\"]\nrelease = [\"g:dyn:latest.release\"]\nintegration = [\"g:dyn:latest.integration\"]\nmilestone = [\"org:staged:latest.milestone\"]\ncustom = [\"org:custom:latest.silver\"]\nforced = [\"org:forced:latest.release\"]\nunknown = [\"org:staged:latest.nonsense\"]\nweird = [\"org:weird:1\"]\n"
 ---
 
 ------------------------------------------------------------
@@ -12,6 +12,9 @@ custom
 
 forced
 \--- org:forced:latest.release -> 2
+
+half
+\--- org:half:latest.release FAILED
 
 integration
 \--- g:dyn:latest.integration -> 1.1-SNAPSHOT
@@ -28,8 +31,19 @@ unknown
 weird
 \--- org:weird:1 FAILED
 
+weird-latest
+\--- org:weird:latest.release FAILED
+
 custom: custom-1.jar
 forced: forced-2.jar
+Could not resolve all files for configuration ':half'.
+> Could not find any version that matches org:half:latest.release.
+Versions that do not match:
+  - 2
+  - 1
+Searched in the following locations:
+  - <dir>/repo/org/half/maven-metadata.xml
+  - <dir>/ivy-repo/org/half
 integration: dyn-1.1-SNAPSHOT.jar
 milestone: staged-2.jar
 release: dyn-1.0.jar
@@ -43,5 +57,8 @@ Searched in the following locations:
   - <dir>/repo/org/staged/maven-metadata.xml
   - <dir>/ivy-repo/org/staged
 Could not resolve all files for configuration ':weird'.
+> Could not resolve org:weird:1.
+> Unexpected status 'weird' specified for org:weird:1. Expected one of: [integration, milestone, release]
+Could not resolve all files for configuration ':weird-latest'.
 > Could not resolve org:weird:1.
 > Unexpected status 'weird' specified for org:weird:1. Expected one of: [integration, milestone, release]

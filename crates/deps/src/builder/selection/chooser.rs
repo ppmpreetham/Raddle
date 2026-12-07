@@ -114,15 +114,24 @@ impl<'a> ResolveState<'a> {
         })
     }
 
-    fn status_accepts(&self, coordinates: Coordinates<'a>, candidate: &str, selector: Selector<'_>) -> bool {
+    fn status_accepts(
+        &self,
+        coordinates: Coordinates<'a>,
+        candidate: &str,
+        selector: Selector<'_>,
+    ) -> Result<Option<bool>, Failure> {
         let Selector::Latest(wanted) = selector else {
-            return true;
+            return Ok(Some(true));
         };
-        self.component_metadata(coordinates, self.arena.alloc_str(candidate))
-            .is_ok_and(|metadata| {
-                let index = |status: &str| metadata.status_scheme.iter().position(|known| *known == status);
-                index(wanted).is_some_and(|wanted| index(metadata.status).is_some_and(|actual| wanted <= actual))
-            })
+        let metadata = match self.component_metadata(coordinates, self.arena.alloc_str(candidate)) {
+            Ok(metadata) => metadata,
+            Err(Failure::NotFound { .. }) => return Ok(None),
+            Err(failure) => return Err(failure),
+        };
+        let index = |status: &str| metadata.status_scheme.iter().position(|known| *known == status);
+        Ok(Some(index(wanted).is_some_and(|wanted| {
+            index(metadata.status).is_some_and(|actual| wanted <= actual)
+        })))
     }
 
     fn choose(
@@ -154,16 +163,26 @@ impl<'a> ResolveState<'a> {
         }
         versions.sort_by(|left, right| compare(right, left));
         versions.dedup();
-        let matching = || {
-            versions.iter().filter(|candidate| {
-                selector.accepts(candidate) && self.status_accepts(coordinates, candidate, selector)
-            })
-        };
-        if let Some(best) = matching().find(|candidate| !self.all_rejects(module, candidate)) {
-            return Ok((self.arena.alloc_str(best), false));
+        let mut rejected = None;
+        let mut missing = false;
+        for candidate in &versions {
+            if !selector.accepts(candidate) {
+                continue;
+            }
+            match self.status_accepts(coordinates, candidate, selector)? {
+                None => {
+                    missing = true;
+                    break;
+                }
+                Some(false) => {}
+                Some(true) if self.all_rejects(module, candidate) => {
+                    rejected = rejected.or(Some(candidate));
+                }
+                Some(true) => return Ok((self.arena.alloc_str(candidate), false)),
+            }
         }
-        if let Some(rejected) = matching().next() {
-            return Ok((self.arena.alloc_str(rejected), true));
+        if !missing && let Some(candidate) = rejected {
+            return Ok((self.arena.alloc_str(candidate), true));
         }
         Err(Failure::NoMatch {
             notation: notation(),

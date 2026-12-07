@@ -47,6 +47,12 @@ const STATUS: &str = indoc! {r#"
     <ivy-module version="2.0"><info organisation="org" module="weird" revision="1" status="weird"/></ivy-module>
     --- ivy-repo/org/weird/1/weird-1.jar
     weird
+    --- ivy-repo/org/half/1/ivy-1.xml
+    <ivy-module version="2.0"><info organisation="org" module="half" revision="1" status="release"/></ivy-module>
+    --- ivy-repo/org/half/1/half-1.jar
+    half1
+    --- ivy-repo/org/half/2/half-2.jar
+    half2
     --- build.toml
     repositories = [{ maven = "repo" }, { ivy = "ivy-repo" }]
     [components."org:custom"]
@@ -60,7 +66,11 @@ const STATUS: &str = indoc! {r#"
     [configurations.forced]
     [configurations.unknown]
     [configurations.weird]
+    [configurations.half]
+    [configurations.weird-latest]
     [dependencies]
+    half = ["org:half:latest.release"]
+    weird-latest = ["org:weird:latest.release"]
     release = ["g:dyn:latest.release"]
     integration = ["g:dyn:latest.integration"]
     milestone = ["org:staged:latest.milestone"]
