@@ -34,7 +34,7 @@ impl VersionValue {
     fn into_version(self, alias: &str) -> Result<VersionConstraint, CatalogError> {
         match self {
             Self::Plain(version) => plain(alias, version),
-            Self::Rich(rich) => Ok(VersionConstraint::default().configured(rich)),
+            Self::Rich(rich) => Ok(VersionConstraint::default().configured(&rich)),
         }
     }
 }
@@ -159,7 +159,7 @@ fn library(alias: &str, file: LibraryFile, names: &[String]) -> Result<Library, 
                 .map(CatalogVersion::Reference)
                 .map_err(|_| CatalogError::Version(reference))?
         }
-        Some(VersionFile::Rich(rich)) => CatalogVersion::Declared(VersionConstraint::default().configured(rich)),
+        Some(VersionFile::Rich(rich)) => CatalogVersion::Declared(VersionConstraint::default().configured(&rich)),
     };
     Ok(Library {
         module: Module::new(

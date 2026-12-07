@@ -1,6 +1,6 @@
-use std::fmt;
+use std::{fmt, iter};
 
-use itertools::Itertools;
+use itertools::{Either, Itertools};
 use serde::Deserialize;
 
 use super::config::{REJECT_ALL, STRICT_MARKER};
@@ -13,7 +13,7 @@ pub struct VersionConstraint {
     rejected: Vec<String>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct RichVersion {
     require: Option<String>,
@@ -23,18 +23,63 @@ pub struct RichVersion {
     reject_all: Option<bool>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rejection<'v> {
+    Keep,
+    Clear,
+    Replace(&'v [String]),
+    All,
+}
+
 impl VersionConstraint {
+    fn rejection<'v>(
+        rich: &'v RichVersion,
+        (mut required, mut preferred, mut strict): (&'v str, &'v str, &'v str),
+    ) -> ((&'v str, &'v str, &'v str), Rejection<'v>) {
+        let mut rejection = Rejection::Keep;
+        if let Some(version) = &rich.require {
+            (required, strict, rejection) = (version, "", Rejection::Clear);
+        }
+        if let Some(version) = &rich.strictly {
+            (required, strict, rejection) = (version, version, Rejection::Clear);
+        }
+        if let Some(version) = &rich.prefer {
+            (preferred, rejection) = (version, Rejection::Clear);
+        }
+        if let Some(versions) = &rich.reject {
+            rejection = Rejection::Replace(versions);
+        }
+        if rich.reject_all == Some(true) {
+            (required, preferred, strict, rejection) = ("", "", "", Rejection::All);
+        }
+        ((required, preferred, strict), rejection)
+    }
+
+    pub fn reconfigured<'v>(
+        rich: &'v RichVersion,
+        (required, preferred, strict, rejected): (&'v str, &'v str, &'v str, impl Iterator<Item = &'v str>),
+    ) -> (&'v str, &'v str, &'v str, impl Iterator<Item = &'v str>) {
+        let ((required, preferred, strict), rejection) = Self::rejection(rich, (required, preferred, strict));
+        let rejected = match rejection {
+            Rejection::Keep => Either::Left(Either::Left(rejected)),
+            Rejection::Clear => Either::Left(Either::Right(iter::empty())),
+            Rejection::Replace(versions) => Either::Right(Either::Left(versions.iter().map(String::as_str))),
+            Rejection::All => Either::Right(Either::Right(iter::once(REJECT_ALL))),
+        };
+        (required, preferred, strict, rejected)
+    }
+
     pub(crate) fn parse(version: &str) -> Option<Self> {
         match version.find(STRICT_MARKER) {
             Some(0) => None,
             Some(index) => {
-                let mut constraint = Self::default();
-                constraint.strictly(&version[..index]);
-                let prefer = &version[index + STRICT_MARKER.len()..];
-                if !prefer.is_empty() {
-                    constraint.prefer(prefer);
-                }
-                Some(constraint)
+                let strict = &version[..index];
+                Some(Self {
+                    required: strict.to_owned(),
+                    preferred: version[index + STRICT_MARKER.len()..].to_owned(),
+                    strict: strict.to_owned(),
+                    rejected: Vec::new(),
+                })
             }
             None => Some(Self {
                 required: version.to_owned(),
@@ -43,49 +88,27 @@ impl VersionConstraint {
         }
     }
 
-    pub(crate) fn configured(mut self, rich: RichVersion) -> Self {
-        let RichVersion {
-            require,
-            strictly,
-            prefer,
-            reject,
-            reject_all,
-        } = rich;
-        if let Some(version) = require {
-            let preferred = std::mem::take(&mut self.preferred);
-            self.update(preferred, version, String::new());
+    #[must_use]
+    pub fn configured(mut self, rich: &RichVersion) -> Self {
+        let ((required, preferred, strict), rejection) =
+            Self::rejection(rich, (&self.required, &self.preferred, &self.strict));
+        let (required, preferred, strict) = (required.to_owned(), preferred.to_owned(), strict.to_owned());
+        match rejection {
+            Rejection::Keep => {}
+            Rejection::Clear => self.rejected.clear(),
+            Rejection::Replace(versions) => {
+                self.rejected.clear();
+                self.rejected.extend_from_slice(versions);
+            }
+            Rejection::All => {
+                self.rejected.clear();
+                self.rejected.push(REJECT_ALL.to_owned());
+            }
         }
-        if let Some(version) = strictly {
-            self.strictly(&version);
-        }
-        if let Some(version) = prefer {
-            self.prefer(&version);
-        }
-        if let Some(versions) = reject {
-            self.rejected = versions;
-        }
-        if reject_all == Some(true) {
-            self.update(String::new(), String::new(), String::new());
-            self.rejected.push(REJECT_ALL.to_owned());
-        }
-        self
-    }
-
-    fn update(&mut self, preferred: String, required: String, strict: String) {
-        self.preferred = preferred;
         self.required = required;
+        self.preferred = preferred;
         self.strict = strict;
-        self.rejected.clear();
-    }
-
-    fn strictly(&mut self, version: &str) {
-        let preferred = std::mem::take(&mut self.preferred);
-        self.update(preferred, version.to_owned(), version.to_owned());
-    }
-
-    fn prefer(&mut self, version: &str) {
-        let (required, strict) = (std::mem::take(&mut self.required), std::mem::take(&mut self.strict));
-        self.update(version.to_owned(), required, strict);
+        self
     }
 
     pub fn parts(&self) -> (&str, &str, &str, impl Iterator<Item = &str> + Clone) {

@@ -4,7 +4,15 @@ use serde::Deserialize;
 
 use typed_index_collections::TiVec;
 
-use super::{ConfigurationId, Module, ProjectId, VersionConstraint};
+use super::{
+    ComponentDetails, ComponentRule, ConfigurationId, Module, ModulePattern, PlatformOwner, ProjectId,
+    VersionConstraint,
+};
+
+fn matches(pattern: &ModulePattern, group: &str, name: &str) -> bool {
+    pattern.group.as_deref().is_none_or(|known| known == group)
+        && pattern.name.as_deref().is_none_or(|known| known == name)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -203,37 +211,6 @@ pub struct Replacement {
     pub(crate) target: Module,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlatformOwner {
-    pub(crate) platform: Module,
-    pub(crate) version: Option<String>,
-    pub(crate) is_virtual: bool,
-}
-
-impl PlatformOwner {
-    #[must_use]
-    pub const fn platform(&self) -> &Module {
-        &self.platform
-    }
-
-    #[must_use]
-    pub fn version(&self) -> Option<&str> {
-        self.version.as_deref()
-    }
-
-    #[must_use]
-    pub const fn is_virtual(&self) -> bool {
-        self.is_virtual
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ComponentRule {
-    pub(crate) group: String,
-    pub(crate) name: Option<String>,
-    pub(crate) owners: Vec<PlatformOwner>,
-}
-
 #[derive(Debug, Default)]
 pub struct Strategies {
     pub(crate) configurations: TiVec<ConfigurationId, ResolutionStrategy>,
@@ -254,13 +231,20 @@ impl Strategies {
         self.jvm_ecosystem.get(project).copied().unwrap_or(false)
     }
 
-    pub fn owners(&self, project: ProjectId, group: &str, name: &str) -> impl Iterator<Item = &PlatformOwner> {
+    fn rules(&self, project: ProjectId, group: &str, name: &str) -> impl Iterator<Item = &ComponentRule> {
         self.components
             .get(project)
             .into_iter()
             .flatten()
-            .filter(move |rule| rule.group == group && rule.name.as_deref().is_none_or(|known| known == name))
-            .flat_map(|rule| &rule.owners)
+            .filter(move |rule| matches(&rule.pattern, group, name))
+    }
+
+    pub fn owners(&self, project: ProjectId, group: &str, name: &str) -> impl Iterator<Item = &PlatformOwner> {
+        self.rules(project, group, name).flat_map(|rule| &rule.owners)
+    }
+
+    pub fn details(&self, project: ProjectId, group: &str, name: &str) -> impl Iterator<Item = &ComponentDetails> {
+        self.rules(project, group, name).map(|rule| &rule.details)
     }
 
     #[must_use]

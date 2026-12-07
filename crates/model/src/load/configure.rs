@@ -1,8 +1,12 @@
+mod scope;
+
 use std::collections::BTreeMap;
 
 use indexmap::IndexMap;
 use raddle_rows::Rows;
 use typed_index_collections::{TiSlice, TiVec};
+
+use scope::Scope;
 
 use super::{
     Catalog, Configuration, ConfigurationId, Configurations, Dependency, FilePattern, LoadError, LoadErrorKind,
@@ -10,10 +14,11 @@ use super::{
     config::DEFAULT_CONFIGURATION,
     dependencies::StrategyFile,
     dependencies::{CatalogEntry, ComponentFile, ConfigurationFile, DependencyFile, DependencyNotation, ModuleFile},
+    dependency::ComponentRule,
     dependency::position,
     error::Source,
     file::{Reference, Unresolved},
-    resolution::{ComponentRule, Locking, Replacement, Strategies},
+    resolution::{Locking, Replacement, Strategies},
     resolve::Declared,
     strategy,
 };
@@ -229,91 +234,4 @@ fn local(
         reason: ReferenceError::Configuration(name.to_owned()),
         span: reference.span().into(),
     })
-}
-
-struct Scope<'a> {
-    projects: &'a Projects,
-    configurations: &'a TiSlice<ConfigurationId, Configuration>,
-    catalog: &'a Catalog,
-    project: ProjectId,
-}
-
-impl Scope<'_> {
-    fn constrain(&self, notation: DependencyNotation, key: &Reference) -> Result<Dependency, Unresolved> {
-        let unresolved = |reference: &Reference, reason| Unresolved {
-            reason,
-            span: reference.span().into(),
-        };
-        match notation {
-            DependencyNotation::Module(module) => {
-                let (module, version) = module.into_target();
-                Ok(Dependency::Constraint(module, version))
-            }
-            DependencyNotation::Catalog {
-                entry: CatalogEntry::Library,
-                alias,
-                ..
-            } => self
-                .catalog
-                .find_library(alias.get_ref())
-                .map(Dependency::LibraryConstraint)
-                .ok_or_else(|| unresolved(&alias, ReferenceError::Library(alias.get_ref().to_owned()))),
-            DependencyNotation::Catalog { .. } | DependencyNotation::Project { .. } | DependencyNotation::Files(_) => {
-                Err(unresolved(key, ReferenceError::Constraint))
-            }
-        }
-    }
-
-    fn resolve(&self, notation: DependencyNotation, add: &mut impl FnMut(Dependency)) -> Result<(), Unresolved> {
-        let unresolved = |reference: &Reference, reason| Unresolved {
-            reason,
-            span: reference.span().into(),
-        };
-        match notation {
-            DependencyNotation::Module(module) => add(Dependency::Module(module)),
-            DependencyNotation::Files(paths) => {
-                add(Dependency::Files(paths.into_iter().map(FilePattern::path).collect()));
-            }
-            DependencyNotation::Catalog {
-                entry,
-                alias,
-                transitive,
-                excludes,
-            } => {
-                let name = alias.get_ref();
-                let options = Options { transitive, excludes };
-                let dependency = match entry {
-                    CatalogEntry::Library => self
-                        .catalog
-                        .find_library(name)
-                        .map(|library| Dependency::Library { library, options }),
-                    CatalogEntry::Bundle => self
-                        .catalog
-                        .find_bundle(name)
-                        .map(|bundle| Dependency::Bundle { bundle, options }),
-                };
-                let reason = || match entry {
-                    CatalogEntry::Library => ReferenceError::Library(name.to_owned()),
-                    CatalogEntry::Bundle => ReferenceError::Bundle(name.to_owned()),
-                };
-                add(dependency.ok_or_else(|| unresolved(&alias, reason()))?);
-            }
-            DependencyNotation::Project { project, configuration } => {
-                let path = Path::parse(project.get_ref()).ok_or_else(|| unresolved(&project, ReferenceError::Empty))?;
-                let path = self.projects.path(self.project).absolute(path);
-                let owner = self
-                    .projects
-                    .find(&path)
-                    .ok_or_else(|| unresolved(&project, ReferenceError::Project(path)))?;
-                let reference = configuration.as_ref().unwrap_or(&project);
-                let name = configuration
-                    .as_ref()
-                    .map_or(DEFAULT_CONFIGURATION, |configuration| configuration.get_ref());
-                let target = position(self.configurations, owner, name)
-                    .ok_or_else(|| unresolved(reference, ReferenceError::Configuration(name.to_owned())))?;
-                add(Dependency::Project(target));
-            }
-        }
-        Ok(())
-    }
 }

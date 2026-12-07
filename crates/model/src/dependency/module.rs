@@ -96,7 +96,7 @@ impl ModuleDependency {
         self.endorse = endorse;
         self.excludes.extend(excludes);
         if let Some(rich) = version {
-            self.version = self.version.configured(rich);
+            self.version = self.version.configured(&rich);
         }
         self
     }

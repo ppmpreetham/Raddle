@@ -1,6 +1,7 @@
 mod catalog;
 mod module;
 mod repository;
+mod rules;
 mod version;
 
 use std::{fmt, iter, path::PathBuf, slice};
@@ -16,6 +17,10 @@ pub(crate) use catalog::normalized;
 pub(crate) use catalog::{Catalog, CatalogVersion, Library};
 pub use module::{Exclude, Module, ModuleDependency};
 pub use repository::{Credentials, IvyRepository, IvyRoot, Repository};
+pub use rules::{
+    Addition, CapabilityRules, ComponentDetails, ComponentRule, DependencyRules, FileRules, Modification,
+    ModulePattern, PlatformOwner, RuleDependency, VariantRule,
+};
 pub use version::{RichVersion, VersionConstraint};
 
 use super::{

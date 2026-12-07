@@ -1,5 +1,7 @@
 use super::{
+    config::MODULE_SEPARATOR,
     entities::{ComponentId, ComponentKey, EdgeId, ModuleId, NodeId, ROOT, Resolved, Variant},
+    error::{Failure, Reason},
     exclude::ExcludeSpec,
     metadata,
     state::ResolveState,
@@ -152,7 +154,21 @@ impl<'a> ResolveState<'a> {
                     Resolved::Virtual
                 }
                 ComponentKey::Module { module, version } => {
+                    let project = self.build.configurations().get(self.root).project();
+                    let details = self
+                        .build
+                        .strategies()
+                        .details(project, module.group, module.name)
+                        .collect::<Vec<_>>();
                     metadata::located(&self.repositories, self.arena, module, version)
+                        .and_then(|located| {
+                            metadata::ruled(self.arena, located, &details, (module.group, module.name, version))
+                                .map_err(|message| Failure::Unresolved {
+                                    selector: format!("{module}{MODULE_SEPARATOR}{version}"),
+                                    requested: None,
+                                    reason: Reason(message),
+                                })
+                        })
                         .map_or_else(|failure| Resolved::Failed(self.fail(failure)), Resolved::Module)
                 }
             };

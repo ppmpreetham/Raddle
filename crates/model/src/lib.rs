@@ -15,8 +15,10 @@ mod task;
 pub use action::{Action, Command, FilePattern, FileSource, MissingValue};
 pub use config::SEPARATOR;
 pub use dependency::{
-    AttributeValue, Configuration, Configurations, Credentials, Declared, Exclude, IvyRepository, IvyRoot, Module,
-    ModuleDependency, Repository, VersionConstraint,
+    Addition, AttributeValue, CapabilityRules, ComponentDetails, ComponentRule, Configuration, Configurations,
+    Credentials, Declared, DependencyRules, Exclude, FileRules, IvyRepository, IvyRoot, Modification, Module,
+    ModuleDependency, ModulePattern, PlatformOwner, Repository, RichVersion, RuleDependency, VariantRule,
+    VersionConstraint,
 };
 pub use error::{CatalogError, LoadError, LoadErrorKind, NotationError, ReferenceError};
 pub use load::load;
@@ -24,8 +26,8 @@ pub use option::{Argument, Builtin, OptionError, TaskOption, Token};
 pub use path::{Path, compare_ignoring_case, compare_names, compare_paths};
 pub use project::{Projects, Properties, Property, StartParameter, project_properties, project_property};
 pub use resolution::{
-    CapabilityRule, CapabilitySelect, ComponentRequest, FailOn, LockMode, Locking, PlatformOwner, ResolutionStrategy,
-    Strategies, Substitute,
+    CapabilityRule, CapabilitySelect, ComponentRequest, FailOn, LockMode, Locking, ResolutionStrategy, Strategies,
+    Substitute,
 };
 pub use task::{Relation, Role, TaskSpec, Tasks, Work};
 

@@ -153,4 +153,6 @@ pub(crate) const IVY_PRIVATE_WILDCARD: &str = "*(private)";
 pub(crate) const IVY_DEFAULT_CONF: &str = "default";
 pub(crate) const IVY_DEFAULT_MAPPING: &str = "*->*";
 pub(crate) const IVY_ALL_CONFS: &str = "%";
+pub(crate) const ARTIFACT_SEGMENT: &str = "/[artifact]";
+pub(crate) const LEGACY_CONFIGURATIONS: [&str; 2] = ["default", "runtime"];
 pub(crate) const IVY_ABSENT_REVISION: &str = "null";

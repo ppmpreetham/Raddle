@@ -1,0 +1,91 @@
+use super::{
+    Catalog, CatalogEntry, Configuration, ConfigurationId, DEFAULT_CONFIGURATION, Dependency, DependencyNotation,
+    FilePattern, Options, Path, ProjectId, Projects, Reference, ReferenceError, TiSlice, Unresolved, position,
+};
+
+pub struct Scope<'a> {
+    pub projects: &'a Projects,
+    pub configurations: &'a TiSlice<ConfigurationId, Configuration>,
+    pub catalog: &'a Catalog,
+    pub project: ProjectId,
+}
+
+impl Scope<'_> {
+    pub fn constrain(&self, notation: DependencyNotation, key: &Reference) -> Result<Dependency, Unresolved> {
+        let unresolved = |reference: &Reference, reason| Unresolved {
+            reason,
+            span: reference.span().into(),
+        };
+        match notation {
+            DependencyNotation::Module(module) => {
+                let (module, version) = module.into_target();
+                Ok(Dependency::Constraint(module, version))
+            }
+            DependencyNotation::Catalog {
+                entry: CatalogEntry::Library,
+                alias,
+                ..
+            } => self
+                .catalog
+                .find_library(alias.get_ref())
+                .map(Dependency::LibraryConstraint)
+                .ok_or_else(|| unresolved(&alias, ReferenceError::Library(alias.get_ref().to_owned()))),
+            DependencyNotation::Catalog { .. } | DependencyNotation::Project { .. } | DependencyNotation::Files(_) => {
+                Err(unresolved(key, ReferenceError::Constraint))
+            }
+        }
+    }
+
+    pub fn resolve(&self, notation: DependencyNotation, add: &mut impl FnMut(Dependency)) -> Result<(), Unresolved> {
+        let unresolved = |reference: &Reference, reason| Unresolved {
+            reason,
+            span: reference.span().into(),
+        };
+        match notation {
+            DependencyNotation::Module(module) => add(Dependency::Module(module)),
+            DependencyNotation::Files(paths) => {
+                add(Dependency::Files(paths.into_iter().map(FilePattern::path).collect()));
+            }
+            DependencyNotation::Catalog {
+                entry,
+                alias,
+                transitive,
+                excludes,
+            } => {
+                let name = alias.get_ref();
+                let options = Options { transitive, excludes };
+                let dependency = match entry {
+                    CatalogEntry::Library => self
+                        .catalog
+                        .find_library(name)
+                        .map(|library| Dependency::Library { library, options }),
+                    CatalogEntry::Bundle => self
+                        .catalog
+                        .find_bundle(name)
+                        .map(|bundle| Dependency::Bundle { bundle, options }),
+                };
+                let reason = || match entry {
+                    CatalogEntry::Library => ReferenceError::Library(name.to_owned()),
+                    CatalogEntry::Bundle => ReferenceError::Bundle(name.to_owned()),
+                };
+                add(dependency.ok_or_else(|| unresolved(&alias, reason()))?);
+            }
+            DependencyNotation::Project { project, configuration } => {
+                let path = Path::parse(project.get_ref()).ok_or_else(|| unresolved(&project, ReferenceError::Empty))?;
+                let path = self.projects.path(self.project).absolute(path);
+                let owner = self
+                    .projects
+                    .find(&path)
+                    .ok_or_else(|| unresolved(&project, ReferenceError::Project(path)))?;
+                let reference = configuration.as_ref().unwrap_or(&project);
+                let name = configuration
+                    .as_ref()
+                    .map_or(DEFAULT_CONFIGURATION, |configuration| configuration.get_ref());
+                let target = position(self.configurations, owner, name)
+                    .ok_or_else(|| unresolved(reference, ReferenceError::Configuration(name.to_owned())))?;
+                add(Dependency::Project(target));
+            }
+        }
+        Ok(())
+    }
+}

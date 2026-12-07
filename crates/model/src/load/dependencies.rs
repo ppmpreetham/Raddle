@@ -1,3 +1,4 @@
+mod component;
 mod repository;
 mod rules;
 
@@ -23,6 +24,10 @@ use super::{
     resolution::{FailOn, LockMode},
 };
 
+pub use component::{
+    CapabilityRulesFile, ComponentFile, DependencyRulesFile, FileRuleFile, FilesRulesFile, ModificationFile,
+    RuleDependencyFile, RuleDependencyTable, VariantRuleFile,
+};
 pub use repository::RepositoryFile;
 pub use rules::{CapabilityChoice, CapabilityRuleFile, SelectorFile, StrategyFile, SubstitutionFile};
 
@@ -62,25 +67,6 @@ pub struct LockingFile {
     pub lock_file: Option<String>,
     #[serde(default)]
     pub ignored_dependencies: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
-pub struct ComponentFile {
-    #[serde(default)]
-    pub belongs_to: Vec<OwnerFile>,
-}
-
-const fn virtual_platform() -> bool {
-    true
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
-pub struct OwnerFile {
-    pub platform: Spanned<String>,
-    #[serde(rename = "virtual", default = "virtual_platform")]
-    pub is_virtual: bool,
 }
 
 #[derive(Debug, Deserialize)]

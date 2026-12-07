@@ -27,10 +27,10 @@ impl<'a> ResolveState<'a> {
         module
             .into_iter()
             .flat_map(move |module| build.strategies().owners(project, module.group, module.name))
-            .filter(move |owner| owner.is_virtual() == virtual_owners)
+            .filter(move |owner| owner.is_virtual == virtual_owners)
             .map(move |owner| PlatformId {
-                module: Coordinates::from(owner.platform()),
-                version: owner.version().unwrap_or(version),
+                module: Coordinates::from(&owner.platform),
+                version: owner.version.as_deref().unwrap_or(version),
             })
     }
 

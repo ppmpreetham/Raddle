@@ -1,19 +1,27 @@
+mod component;
+
+pub use component::components;
+
 use std::path::Path as FsPath;
 
 use indexmap::IndexMap;
 
 use super::{
-    ModuleDependency, NotationError, Path, ProjectId, Projects, ReferenceError,
+    AttributeValue, ModuleDependency, NotationError, Path, ProjectId, Projects, ReferenceError,
     config::{LOCK_FILE, MODULE_SEPARATOR, WILDCARD},
     dependencies::{
-        CapabilityChoice, CapabilityRuleFile, ComponentFile, LockingFile, ModuleFile, SelectorFile, StrategyFile,
-        SubstitutionFile,
+        CapabilityChoice, CapabilityRuleFile, CapabilityRulesFile, ComponentFile, DependencyRulesFile, FileRuleFile,
+        FilesRulesFile, LockingFile, ModificationFile, ModuleFile, RuleDependencyFile, RuleDependencyTable,
+        SelectorFile, StrategyFile, SubstitutionFile, VariantRuleFile,
     },
-    dependency::{Module, VersionConstraint},
+    dependency::{
+        Addition, CapabilityRules, ComponentDetails, ComponentRule, DependencyRules, FileRules, Modification, Module,
+        ModulePattern, PlatformOwner, RuleDependency, VariantRule, VersionConstraint,
+    },
     file::{Reference, Unresolved},
     resolution::{
-        CapabilityRule, CapabilitySelect, ComponentRule, ComponentSelector, Locking, PlatformOwner, Replacement,
-        ResolutionStrategy, Substitute, Substitution,
+        CapabilityRule, CapabilitySelect, ComponentSelector, Locking, Replacement, ResolutionStrategy, Substitute,
+        Substitution,
     },
 };
 
@@ -200,39 +208,4 @@ pub fn locking(dir: &FsPath, file: LockingFile) -> Locking {
         file: dir.join(file.lock_file.as_deref().unwrap_or(LOCK_FILE)),
         ignored: file.ignored_dependencies,
     }
-}
-
-pub fn components(components: IndexMap<Reference, ComponentFile>) -> Result<Vec<ComponentRule>, Unresolved> {
-    components
-        .into_iter()
-        .map(|(key, file)| {
-            let invalid = |reference: &Reference| Unresolved {
-                reason: NotationError(reference.get_ref().to_owned()).into(),
-                span: reference.span().into(),
-            };
-            let mut parts = key.get_ref().split(MODULE_SEPARATOR);
-            let (Some(group), Some(name), None) = (parts.next(), parts.next(), parts.next()) else {
-                return Err(invalid(&key));
-            };
-            if group.is_empty() || name.is_empty() {
-                return Err(invalid(&key));
-            }
-            let owners = file
-                .belongs_to
-                .into_iter()
-                .map(|owner| {
-                    coordinates(&owner.platform).map(|(platform, version)| PlatformOwner {
-                        platform,
-                        version,
-                        is_virtual: owner.is_virtual,
-                    })
-                })
-                .collect::<Result<_, _>>()?;
-            Ok(ComponentRule {
-                group: group.to_owned(),
-                name: (name != WILDCARD).then(|| name.to_owned()),
-                owners,
-            })
-        })
-        .collect()
 }

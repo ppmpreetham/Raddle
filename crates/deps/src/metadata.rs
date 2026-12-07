@@ -10,6 +10,9 @@ use pom::{Chain, Pom, PomDependency, first_wins, with_defaults};
 mod ivy;
 mod module;
 mod pom;
+mod rules;
+
+pub use rules::apply as ruled;
 
 use super::{
     config::{

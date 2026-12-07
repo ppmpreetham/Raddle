@@ -3,7 +3,7 @@ use std::{ffi::OsStr, fs};
 use raddle_model::{IvyRepository, IvyRoot};
 
 use super::{
-    config::{GROUP_SEPARATOR, HREF_ATTRIBUTE, PARENT_ENTRY, PATH_SEPARATOR, TOKEN_END, TOKEN_START},
+    config::{ARTIFACT_SEGMENT, GROUP_SEPARATOR, HREF_ATTRIBUTE, PARENT_ENTRY, PATH_SEPARATOR, TOKEN_END, TOKEN_START},
     descriptor::Location,
     error::Failure,
 };
@@ -155,6 +155,24 @@ pub fn artifacts(repository: &IvyRepository, tokens: &Tokens<'_>) -> Vec<Locatio
         .artifact_patterns
         .iter()
         .map(|pattern| location(repository, &substitute(pattern, tokens, repository.m2compatible)))
+        .collect()
+}
+
+fn module_directory(pattern: &str) -> Option<&str> {
+    let last = pattern.rfind(PATH_SEPARATOR).filter(|&index| index > 0)?;
+    let end = pattern[last..].find(ARTIFACT_SEGMENT)? + last;
+    Some(&pattern[..end])
+}
+
+pub fn module_files(repository: &IvyRepository, tokens: &Tokens<'_>, url: &str) -> Vec<Location> {
+    repository
+        .artifact_patterns
+        .iter()
+        .filter_map(|pattern| module_directory(pattern))
+        .map(|directory| {
+            let directory = substitute(directory, tokens, repository.m2compatible);
+            location(repository, &format!("{directory}{PATH_SEPARATOR}{url}"))
+        })
         .collect()
 }
 

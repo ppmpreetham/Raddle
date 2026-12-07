@@ -81,6 +81,17 @@ pub fn variant_file(root: Root<'_>, group: &str, name: &str, version: &str, file
                 classifier: artifact.classifier,
             },
         ),
+        (Root::Ivy(repository), None) => pattern::module_files(
+            repository,
+            &Tokens {
+                organisation: group,
+                module: name,
+                revision: Some(version),
+                artifact: name,
+                ..Tokens::default()
+            },
+            file.url,
+        ),
         _ => module_location(root, group, name, &[version, file.url])
             .into_iter()
             .collect(),
