@@ -55,3 +55,4 @@ pub(crate) const JVM_PRECEDENCE: [&str; 6] = [
     "org.gradle.dependency.bundling",
     "org.gradle.jvm.environment",
 ];
+pub(crate) const VERIFICATION_PROPERTY: &str = "org.gradle.dependency.verification";

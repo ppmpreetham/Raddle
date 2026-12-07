@@ -45,6 +45,14 @@ pub struct Start {
     )]
     write_locks: bool,
     #[arg(
+        short = 'F',
+        long = "dependency-verification",
+        value_name = "MODE",
+        value_parser = ["strict", "lenient", "off"],
+        help = "Configures the dependency verification mode. Values are 'strict', 'lenient' or 'off'."
+    )]
+    dependency_verification: Option<String>,
+    #[arg(
         long = "update-locks",
         value_name = "MODULES",
         help = "Performs a partial update of the dependency lock. Allows passed-in module notations to change version."
@@ -71,6 +79,7 @@ impl Start {
         )
         .offline(self.offline)
         .locks(self.write_locks, self.update_locks)
+        .verification(self.dependency_verification)
     }
 }
 

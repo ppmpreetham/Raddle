@@ -5,6 +5,7 @@ mod error;
 mod metadata;
 mod repository;
 mod result;
+mod verification;
 mod version;
 
 use std::fmt;

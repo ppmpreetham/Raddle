@@ -11,7 +11,7 @@ use typed_index_collections::TiVec;
 
 use super::{
     LoadError, LoadErrorKind, ProjectId, Projects,
-    config::{ENVIRONMENT_PREFIX, PROPERTIES_FILE, SYSTEM_PREFIX},
+    config::{ENVIRONMENT_PREFIX, PROPERTIES_FILE, SYSTEM_PREFIX, VERIFICATION_PROPERTY},
 };
 
 type Layer = BTreeMap<String, String>;
@@ -98,6 +98,14 @@ impl<'a> StartParameter<'a> {
     #[must_use]
     pub const fn offline(mut self, offline: bool) -> Self {
         self.offline = offline;
+        self
+    }
+
+    #[must_use]
+    pub fn verification(mut self, mode: Option<String>) -> Self {
+        if let Some(mode) = mode {
+            self.overrides.system.insert(VERIFICATION_PROPERTY.to_owned(), mode);
+        }
         self
     }
 }

@@ -177,4 +177,6 @@ pub enum ResolveError {
     },
     #[error("Resolving dependency {configuration} is not allowed as it is defined as 'canBeResolved=false'.")]
     Unresolvable { configuration: String },
+    #[error("{0}")]
+    Verification(String),
 }

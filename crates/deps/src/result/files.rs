@@ -1,18 +1,82 @@
 use std::path::{Path, PathBuf};
 
-use raddle_model::{Build, ConfigurationId, Declared, FilePattern};
+use raddle_model::{Build, ConfigurationId, Declared, FilePattern, Projects};
 
 use super::{
     builder::{Resolution, Visit},
-    config::{JAR_EXTENSION, MODULE_SEPARATOR, POM_EXTENSION},
+    config::{
+        JAR_EXTENSION, MODULE_SEPARATOR, POM_EXTENSION, VERIFICATION_LENIENT, VERIFICATION_OFF, VERIFICATION_PROPERTY,
+    },
     descriptor::{Artifact, Coordinates, Metadata, VariantFile},
     error::{Failure, ResolveError},
     repository,
+    verification::{Failed, Verification, render},
 };
 
 pub enum File<'b> {
     Pattern(&'b Path, &'b FilePattern),
     Path(PathBuf),
+}
+
+struct Origin<'r> {
+    index: usize,
+    module: Coordinates<'r>,
+    version: &'r str,
+    repository: usize,
+}
+
+#[derive(Default)]
+struct Sink<'b, 'r> {
+    files: Vec<File<'b>>,
+    origins: Vec<Origin<'r>>,
+}
+
+impl<'r> Sink<'_, 'r> {
+    fn push(&mut self, path: PathBuf, (module, version, repository): (Coordinates<'r>, &'r str, usize)) {
+        self.origins.push(Origin {
+            index: self.files.len(),
+            module,
+            version,
+            repository,
+        });
+        self.files.push(File::Path(path));
+    }
+}
+
+fn verified(build: &Build, configuration: ConfigurationId, sink: &Sink<'_, '_>) -> Result<(), ResolveError> {
+    let configurations = build.configurations();
+    let title = configurations.get(configuration).display(build.projects()).to_string();
+    let mode = build.properties().build_option(VERIFICATION_PROPERTY);
+    if mode == Some(VERIFICATION_OFF) {
+        return Ok(());
+    }
+    let Some(verification) =
+        Verification::load(build.projects().dir(Projects::ROOT)).map_err(ResolveError::Verification)?
+    else {
+        return Ok(());
+    };
+    let names = configurations.repository_names(configurations.get(configuration).project());
+    let failures = sink
+        .origins
+        .iter()
+        .filter_map(|origin| {
+            let File::Path(path) = &sink.files[origin.index] else {
+                return None;
+            };
+            let (module, version) = (origin.module, origin.version);
+            let problem = verification.verify((module.group, module.name, version), path)?;
+            let file = path.file_name().map_or_default(|name| name.to_string_lossy());
+            Some(Failed {
+                artifact: format!("{file} ({module}{MODULE_SEPARATOR}{version})"),
+                repository: names.get(origin.repository).map_or_default(String::as_str),
+                problem,
+            })
+        })
+        .collect::<Vec<_>>();
+    if failures.is_empty() || mode == Some(VERIFICATION_LENIENT) {
+        return Ok(());
+    }
+    Err(ResolveError::Verification(render(&title, &failures)))
 }
 
 pub fn into_files<'b>(
@@ -29,14 +93,14 @@ pub fn into_files<'b>(
         failure,
     };
     let resolution = resolution.into_failure().map_err(failed)?;
-    let mut files = Vec::new();
+    let mut sink = Sink::default();
     resolution
         .nodes()
         .try_for_each(|(node, visit)| match visit {
             Visit::Configuration { configuration, root } => {
-                declared_files(build, configuration, &mut files);
+                declared_files(build, configuration, &mut sink.files);
                 if !root {
-                    project_files(build, configuration, &mut files);
+                    project_files(build, configuration, &mut sink.files);
                 }
                 Ok(())
             }
@@ -52,14 +116,13 @@ pub fn into_files<'b>(
                     }
                     return match metadata.files {
                         Some(declared) => declared.iter().try_for_each(|file| {
-                            variant_file(&resolution, metadata.repository, (module, version), file, &mut files)
+                            variant_file(&resolution, metadata.repository, (module, version), file, &mut sink)
                         }),
-                        None => module_file(&resolution, metadata, (module, version), None, &mut files),
+                        None => module_file(&resolution, metadata, (module, version), None, &mut sink),
                     };
                 }
-                artifacts.try_for_each(|artifact| {
-                    module_file(&resolution, metadata, (module, version), artifact, &mut files)
-                })
+                artifacts
+                    .try_for_each(|artifact| module_file(&resolution, metadata, (module, version), artifact, &mut sink))
             }
             Visit::Variant {
                 module,
@@ -69,19 +132,20 @@ pub fn into_files<'b>(
             } => variant
                 .files
                 .iter()
-                .try_for_each(|file| variant_file(&resolution, repository, (module, version), file, &mut files)),
+                .try_for_each(|file| variant_file(&resolution, repository, (module, version), file, &mut sink)),
             Visit::Unresolved => Ok(()),
         })
         .map_err(failed)?;
-    Ok(files)
+    verified(build, configuration, &sink)?;
+    Ok(sink.files)
 }
 
-fn variant_file(
+fn variant_file<'r>(
     resolution: &Resolution<'_>,
     repository: usize,
-    (module, version): (Coordinates<'_>, &str),
+    (module, version): (Coordinates<'r>, &'r str),
     file: &VariantFile<'_>,
-    files: &mut Vec<File<'_>>,
+    sink: &mut Sink<'_, 'r>,
 ) -> Result<(), Failure> {
     let lookup = |file: &VariantFile<'_>| {
         resolution.find(repository, (module.group, module.name, version), |root| {
@@ -103,7 +167,7 @@ fn variant_file(
     };
     match found {
         Ok(path) => {
-            files.push(File::Path(path));
+            sink.push(path, (module, version, repository));
             Ok(())
         }
         Err(_) if file.optional => Ok(()),
@@ -115,12 +179,12 @@ fn variant_file(
     }
 }
 
-fn module_file(
+fn module_file<'r>(
     resolution: &Resolution<'_>,
     metadata: &Metadata<'_>,
-    (module, version): (Coordinates<'_>, &str),
+    (module, version): (Coordinates<'r>, &'r str),
     artifact: Option<Artifact<'_>>,
-    files: &mut Vec<File<'_>>,
+    sink: &mut Sink<'_, 'r>,
 ) -> Result<(), Failure> {
     let classifier = artifact.and_then(|artifact| artifact.classifier);
     let extension = artifact.and_then(|artifact| artifact.extension);
@@ -137,7 +201,7 @@ fn module_file(
     })?;
     match found {
         Ok(path) => {
-            files.push(File::Path(path));
+            sink.push(path, (module, version, metadata.repository));
             Ok(())
         }
         Err(_) if optional => Ok(()),

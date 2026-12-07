@@ -168,3 +168,9 @@ pub(crate) const IVY_ALL_CONFS: &str = "%";
 pub(crate) const ARTIFACT_SEGMENT: &str = "/[artifact]";
 pub(crate) const LEGACY_CONFIGURATIONS: [&str; 2] = ["default", "runtime"];
 pub(crate) const IVY_ABSENT_REVISION: &str = "null";
+pub(crate) const VERIFICATION_FILE: [&str; 2] = ["gradle", "verification-metadata.xml"];
+pub(crate) const VERIFICATION_PROPERTY: &str = "org.gradle.dependency.verification";
+pub(crate) const VERIFICATION_OFF: &str = "off";
+pub(crate) const VERIFICATION_LENIENT: &str = "lenient";
+pub(crate) const VERIFICATION_DOCS: &str =
+    "https://docs.gradle.org/current/userguide/securing_dependencies.html#sec:dealing-verification-failure";

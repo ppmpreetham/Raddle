@@ -88,6 +88,7 @@ pub struct Configurations {
     artifacts: Rows<ConfigurationId, TaskId>,
     dependencies: Rows<ConfigurationId, Dependency>,
     repositories: Rows<ProjectId, Repository>,
+    repository_names: Rows<ProjectId, String>,
     catalog: Catalog,
 }
 
@@ -98,7 +99,7 @@ impl Configurations {
         extends_from: Rows<ConfigurationId, ConfigurationId>,
         artifacts: Rows<ConfigurationId, TaskId>,
         dependencies: Rows<ConfigurationId, Dependency>,
-        repositories: Rows<ProjectId, Repository>,
+        (repositories, repository_names): (Rows<ProjectId, Repository>, Rows<ProjectId, String>),
         catalog: Catalog,
     ) -> Result<Self, LoadError> {
         let configurations = Self {
@@ -107,6 +108,7 @@ impl Configurations {
             artifacts,
             dependencies,
             repositories,
+            repository_names,
             catalog,
         };
         match configurations.cycle() {
@@ -211,6 +213,11 @@ impl Configurations {
     #[must_use]
     pub fn repositories(&self, project: ProjectId) -> &[Repository] {
         self.repositories.get(project)
+    }
+
+    #[must_use]
+    pub fn repository_names(&self, project: ProjectId) -> &[String] {
+        self.repository_names.get(project)
     }
 }
 

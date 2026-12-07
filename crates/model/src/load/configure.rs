@@ -96,6 +96,7 @@ pub fn configurations(
         .map(|(parents, tasks, strategy)| ((parents, tasks), strategy))
         .unzip();
     let (repositories, modules): (Vec<_>, Vec<_>) = declared.into_iter().unzip();
+    let (repositories, names): (Vec<_>, Vec<_>) = repositories.into_iter().unzip();
     let mut replacements = TiVec::<ProjectId, _>::new();
     let mut components = TiVec::<ProjectId, _>::new();
     let mut locking = TiVec::<ProjectId, _>::new();
@@ -112,7 +113,7 @@ pub fn configurations(
         links.iter().map(|(parents, _)| parents.iter().copied()).collect(),
         links.iter().map(|(_, tasks)| tasks.iter().copied()).collect(),
         Rows::grouped(count, pairs),
-        repositories.into_iter().collect(),
+        (repositories.into_iter().collect(), names.into_iter().collect()),
         catalog,
     )?;
     let strategies = Strategies {
@@ -143,14 +144,14 @@ fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>) -> Split 
             attributes_schema,
         } = file;
         let dir = projects.dir(project);
+        let mut names = Vec::new();
+        let located = declared
+            .into_iter()
+            .map(|repository| repository.located(dir, &mut names))
+            .collect();
         repositories.push(ProjectFiles {
-            repositories: {
-                let mut taken = Vec::new();
-                declared
-                    .into_iter()
-                    .map(|repository| repository.located(dir, &mut taken))
-                    .collect()
-            },
+            repositories: located,
+            names,
             modules,
             components,
             locking: strategy::locking(dir, locking),
@@ -168,11 +169,14 @@ fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>) -> Split 
 
 struct ProjectFiles {
     repositories: Vec<Repository>,
+    names: Vec<String>,
     modules: IndexMap<Reference, ModuleFile>,
     components: IndexMap<Reference, ComponentFile>,
     locking: Locking,
     schema: AttributesSchemaFile,
 }
+
+type Located = ((Vec<Repository>, Vec<String>), ProjectModules);
 
 struct ProjectModules {
     replacements: Vec<Replacement>,
@@ -181,10 +185,7 @@ struct ProjectModules {
     schema: AttributeSchema,
 }
 
-fn project_dependencies(
-    declared: Vec<ProjectFiles>,
-    jvm: &[bool],
-) -> Result<Vec<(Vec<Repository>, ProjectModules)>, Failure> {
+fn project_dependencies(declared: Vec<ProjectFiles>, jvm: &[bool]) -> Result<Vec<Located>, Failure> {
     declared
         .into_iter()
         .enumerate()
@@ -202,7 +203,7 @@ fn project_dependencies(
                     })
                 })?;
             Ok((
-                files.repositories,
+                (files.repositories, files.names),
                 ProjectModules {
                     replacements,
                     components,
