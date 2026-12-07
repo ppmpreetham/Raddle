@@ -7,6 +7,7 @@ use super::{
     Build, ConfigurationId, Coordinates, File, MODULE_SEPARATOR, Metadata, Projects, ResolveError, VERIFICATION_DOCS,
     VERIFICATION_LENIENT, VERIFICATION_OFF, VERIFICATION_PROPERTY,
     verification::{Problem, Verification},
+    written,
 };
 
 struct Origin<'r> {
@@ -50,10 +51,37 @@ impl<'b, 'r> Sink<'b, 'r> {
         self.files.push(File::Path(path));
     }
 
+    fn entries(&self) -> impl Iterator<Item = ((&str, &str, &str), &str, &Path)> {
+        let artifacts = self
+            .origins
+            .iter()
+            .filter_map(|origin| match &self.files[origin.index] {
+                File::Path(path) => Some((
+                    (origin.module.group, origin.module.name, origin.version),
+                    origin.name.as_str(),
+                    path.as_path(),
+                )),
+                File::Pattern(..) => None,
+            });
+        let descriptors = self.metadata.iter().flat_map(|metadata| {
+            metadata
+                .descriptors
+                .iter()
+                .map(|&(coordinates, file, path)| (coordinates, file, Path::new(path)))
+        });
+        artifacts.chain(descriptors)
+    }
+
     pub fn verified(self, build: &Build, configuration: ConfigurationId) -> Result<Vec<File<'b>>, ResolveError> {
         let sink = self;
         let configurations = build.configurations();
         let title = configurations.get(configuration).display(build.projects()).to_string();
+        let kinds = build.properties().writes().verification;
+        if !kinds.is_empty() {
+            let root = build.projects().dir(Projects::ROOT);
+            written::write(root, kinds, sink.entries()).map_err(ResolveError::Verification)?;
+            return Ok(sink.files);
+        }
         let mode = build.properties().build_option(VERIFICATION_PROPERTY);
         if mode == Some(VERIFICATION_OFF) {
             return Ok(sink.files);

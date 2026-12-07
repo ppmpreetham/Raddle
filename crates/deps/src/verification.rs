@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256, Sha512};
 
 use super::config::VERIFICATION_FILE;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Md5,
     Sha1,
@@ -17,7 +17,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn parse(name: &str) -> Option<Self> {
+    pub fn parse(name: &str) -> Option<Self> {
         match name {
             "md5" => Some(Self::Md5),
             "sha1" => Some(Self::Sha1),
@@ -27,7 +27,16 @@ impl Kind {
         }
     }
 
-    fn digest(self, bytes: &[u8]) -> String {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Md5 => "md5",
+            Self::Sha1 => "sha1",
+            Self::Sha256 => "sha256",
+            Self::Sha512 => "sha512",
+        }
+    }
+
+    pub fn digest(self, bytes: &[u8]) -> String {
         let digest = match self {
             Self::Md5 => Md5::digest(bytes).to_vec(),
             Self::Sha1 => Sha1::digest(bytes).to_vec(),

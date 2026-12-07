@@ -38,6 +38,14 @@ pub struct StartParameter<'a> {
 pub struct Locks {
     write: bool,
     update: Vec<String>,
+    verification: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Writes<'p> {
+    pub locks: bool,
+    pub updates: &'p [String],
+    pub verification: &'p [String],
 }
 
 impl<'a> StartParameter<'a> {
@@ -91,7 +99,14 @@ impl<'a> StartParameter<'a> {
         self.locks = Locks {
             write: write || !update.is_empty(),
             update,
+            verification: std::mem::take(&mut self.locks.verification),
         };
+        self
+    }
+
+    #[must_use]
+    pub fn write_verification(mut self, kinds: Vec<String>) -> Self {
+        self.locks.verification = kinds;
         self
     }
 
@@ -148,8 +163,12 @@ impl Properties {
     }
 
     #[must_use]
-    pub fn locks(&self) -> (bool, &[String]) {
-        (self.locks.write, &self.locks.update)
+    pub fn writes(&self) -> Writes<'_> {
+        Writes {
+            locks: self.locks.write,
+            updates: &self.locks.update,
+            verification: &self.locks.verification,
+        }
     }
 
     #[must_use]

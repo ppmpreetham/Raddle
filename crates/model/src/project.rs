@@ -11,7 +11,7 @@ mod project_property;
 mod properties;
 
 pub use project_property::{project_properties, project_property};
-pub use properties::{Properties, Property, StartParameter};
+pub use properties::{Properties, Property, StartParameter, Writes};
 
 use super::{Build, LoadError, LoadErrorKind, Path, ProjectId, config};
 

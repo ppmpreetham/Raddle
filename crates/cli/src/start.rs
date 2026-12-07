@@ -45,6 +45,14 @@ pub struct Start {
     )]
     write_locks: bool,
     #[arg(
+        short = 'M',
+        long = "write-verification-metadata",
+        value_name = "KINDS",
+        value_delimiter = ',',
+        help = "Generates checksums for dependencies used in the project (comma-separated list)."
+    )]
+    write_verification_metadata: Vec<String>,
+    #[arg(
         short = 'F',
         long = "dependency-verification",
         value_name = "MODE",
@@ -80,6 +88,7 @@ impl Start {
         .offline(self.offline)
         .locks(self.write_locks, self.update_locks)
         .verification(self.dependency_verification)
+        .write_verification(self.write_verification_metadata)
     }
 }
 

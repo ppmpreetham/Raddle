@@ -192,3 +192,45 @@ fn metadata_verification_checks_like_gradle() {
         .join("\n");
     assert_fixture_snapshot!(METADATA, format!("{report}\n{files}\n"));
 }
+
+const WRITE: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/a/1/a-1.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>
+    --- repo/g/a/1/a-1.jar
+    a1
+    --- repo/g/b/1/b-1.pom
+    <project><groupId>g</groupId><artifactId>b</artifactId><version>1</version></project>
+    --- repo/g/b/1/b-1.jar
+    b1
+    --- gradle/verification-metadata.xml
+    <verification-metadata>
+      <configuration>
+        <trusted-artifacts><trust group="g" name="c" reason="local"/></trusted-artifacts>
+      </configuration>
+      <components>
+        <component group="g" name="a" version="1">
+          <artifact name="a-1.jar"><sha256 value="stale" origin="hand written"/></artifact>
+        </component>
+      </components>
+    </verification-metadata>
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.compile]
+    [dependencies]
+    compile = ["g:a:1", "g:b:1"]
+"#};
+
+#[test]
+fn verification_metadata_is_written_like_gradle() {
+    let dir = unpack(WRITE).expect("fixture unpacks");
+    let start = StartParameter::default().write_verification(vec!["sha1".to_owned(), "sha256".to_owned()]);
+    let (build, _) = load(dir.path(), start).expect("build loads");
+    let configurations = build.configurations();
+    let compile = configurations.of(Projects::ROOT).next().expect("compile exists");
+    raddle_deps::files(&build, compile).expect("files resolve");
+    let written = std::fs::read_to_string(dir.path().join("gradle").join("verification-metadata.xml"))
+        .expect("metadata is written");
+    assert_fixture_snapshot!(WRITE, written);
+}

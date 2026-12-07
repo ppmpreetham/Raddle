@@ -111,14 +111,8 @@ fn redirected<'a>(
     };
     let version = &*arena.alloc_str(version);
     let coordinates = (module.group, module.name, version);
-    let files = [
-        (format!("{}-{version}.{POM_EXTENSION}", module.name), pom),
-        (format!("{}-{version}.{MODULE_EXTENSION}", module.name), &*path),
-    ];
-    let described = files
-        .iter()
-        .filter_map(|(file, path)| described(arena, coordinates, file, path));
-    let descriptors = ArenaVec::from_iter_in(described, arena).into_bump_slice();
+    let file = format!("{}-{version}.{MODULE_EXTENSION}", module.name);
+    let descriptors = ArenaVec::from_iter_in(described(arena, coordinates, &file, &path), arena).into_bump_slice();
     Some(
         module::parse(arena, &path, module, version)
             .map(|(variants, status)| {

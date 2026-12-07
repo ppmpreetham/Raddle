@@ -24,7 +24,7 @@ pub use error::{CatalogError, LoadError, LoadErrorKind, NotationError, Reference
 pub use load::load;
 pub use option::{Argument, Builtin, OptionError, TaskOption, Token};
 pub use path::{Path, compare_ignoring_case, compare_names, compare_paths};
-pub use project::{Projects, Properties, Property, StartParameter, project_properties, project_property};
+pub use project::{Projects, Properties, Property, StartParameter, Writes, project_properties, project_property};
 pub use resolution::{
     CapabilityRule, CapabilitySelect, ComponentRequest, FailOn, LockMode, Locking, ResolutionStrategy, Strategies,
     Substitute,

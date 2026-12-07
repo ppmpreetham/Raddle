@@ -96,14 +96,14 @@ impl Extends<'_> {
         Ok(Some((text, path.into_owned())))
     }
 
-    pub fn load(&self, repositories: &Repositories<'_>, base: &Path) -> Result<(String, PathBuf), Failure> {
+    pub fn load(&self, repositories: &Repositories<'_>, base: &Path) -> Result<(String, PathBuf, bool), Failure> {
         if let Some(text) = self.local(base)?
             && self.is_parent(&text)?
         {
             let path = base
                 .parent()
                 .map_or_else(PathBuf::new, |parent| parent.join(self.location));
-            return Ok((text, path));
+            return Ok((text, path, false));
         }
         for (index, root) in repositories.roots() {
             let Some(candidates) = repository::ivy_descriptors(root?, self.organisation, self.module, self.revision)
@@ -111,8 +111,8 @@ impl Extends<'_> {
                 continue;
             };
             for candidate in candidates {
-                if let Some(found) = self.fetched(repositories, index, &candidate)? {
-                    return Ok(found);
+                if let Some((text, path)) = self.fetched(repositories, index, &candidate)? {
+                    return Ok((text, path, true));
                 }
             }
         }

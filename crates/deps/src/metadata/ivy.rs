@@ -151,13 +151,15 @@ pub fn read<'a>(
         let Some(extends) = parent::extends(document.root_element()) else {
             break;
         };
-        let (text, parent) = extends.load(repositories, &base).map_err(|failure| match failure {
+        let (text, parent, fetched) = extends.load(repositories, &base).map_err(|failure| match failure {
             Failure::Local(message) => failed(message),
             other => other,
         })?;
         texts.push(arena.alloc_str(&text));
         let coordinates = (extends.organisation, extends.module, extends.revision);
-        descriptors.extend(described(arena, coordinates, &file(extends.revision), &parent));
+        if fetched {
+            descriptors.extend(described(arena, coordinates, &file(extends.revision), &parent));
+        }
         base = Cow::Owned(parent);
     }
     let metadata = parse(arena, &texts, index, (arena.alloc_str(group), arena.alloc_str(version))).map_err(failed)?;

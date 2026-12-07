@@ -83,7 +83,7 @@ pub fn load<'a>(
     let strategies = build.strategies();
     let locking = strategies.locking(project);
     let properties = build.properties();
-    let write = properties.locks().0;
+    let write = properties.writes().locks;
     if !strategies.is_locked(project, configuration) {
         if write {
             file::update(locking.file(), name, None, &regenerate(build, configuration))?;
@@ -103,7 +103,7 @@ pub fn load<'a>(
                 .to_owned(),
         ));
     }
-    let update = Filter::parse(properties.locks().1, "Update lock", true)?;
+    let update = Filter::parse(properties.writes().updates, "Update lock", true)?;
     let ignored = Filter::parse(locking.ignored(), "Ignored dependencies", false)?;
     let partial = !update.0.is_empty();
     let mut lock = Lock {
@@ -229,7 +229,7 @@ pub fn check(build: &Build, configuration: ConfigurationId, resolution: &mut Res
         resolution.abort(Failure::Local(failure));
         return;
     }
-    if !build.properties().locks().0 || resolution.has_failures() {
+    if !build.properties().writes().locks || resolution.has_failures() {
         return;
     }
     let mut entries = resolved

@@ -5,8 +5,9 @@ use raddle_model::{Build, ConfigurationId, Declared, FilePattern, Projects};
 use super::{
     builder::{Resolution, Visit},
     config::{
-        JAR_EXTENSION, MODULE_SEPARATOR, POM_EXTENSION, VERIFICATION_DOCS, VERIFICATION_LENIENT, VERIFICATION_OFF,
-        VERIFICATION_PROPERTY,
+        JAR_EXTENSION, MODULE_SEPARATOR, POM_EXTENSION, VERIFICATION_DOCS, VERIFICATION_FILE, VERIFICATION_HEADER,
+        VERIFICATION_INDENT, VERIFICATION_LENIENT, VERIFICATION_OFF, VERIFICATION_ORIGIN, VERIFICATION_PROPERTY,
+        VERIFICATION_UNSUPPORTED,
     },
     descriptor::{Artifact, Coordinates, Metadata, VariantFile},
     error::{Failure, ResolveError},
@@ -14,6 +15,7 @@ use super::{
 };
 
 mod verified;
+mod written;
 
 use verified::Sink;
 
