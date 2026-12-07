@@ -47,3 +47,11 @@ pub(crate) const GRADLE_ARTIFACT_PATTERN: &str =
     "[organisation]/[module]/[revision]/[artifact]-[revision](-[classifier])(.[ext])";
 pub(crate) const GRADLE_IVY_PATTERN: &str = "[organisation]/[module]/[revision]/ivy-[revision].xml";
 pub(crate) const IVY_ARTIFACT_PATTERN: &str = "[organisation]/[module]/[revision]/[type]s/[artifact](.[ext])";
+pub(crate) const JVM_PRECEDENCE: [&str; 6] = [
+    "org.gradle.category",
+    "org.gradle.usage",
+    "org.gradle.jvm.version",
+    "org.gradle.libraryelements",
+    "org.gradle.dependency.bundling",
+    "org.gradle.jvm.environment",
+];

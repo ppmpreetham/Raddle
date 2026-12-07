@@ -1,10 +1,10 @@
-use super::{AttributeRule, AttributeSchema, Deserialize, Error, IndexMap, Pick};
+use super::{AttributeRule, AttributeSchema, Deserialize, Error, IndexMap, JVM_PRECEDENCE, Pick, Spanned};
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct AttributesSchemaFile {
     #[serde(default)]
-    precedence: Vec<String>,
+    precedence: Vec<Spanned<String>>,
     #[serde(default)]
     rules: IndexMap<String, AttributeRuleFile>,
 }
@@ -42,9 +42,18 @@ impl TryFrom<AttributeRuleTable> for AttributeRuleFile {
     }
 }
 
-impl From<AttributesSchemaFile> for AttributeSchema {
-    fn from(file: AttributesSchemaFile) -> Self {
-        Self {
+impl AttributesSchemaFile {
+    pub fn into_schema(self, jvm: bool) -> Result<AttributeSchema, Spanned<String>> {
+        let file = self;
+        let mut precedence = Vec::with_capacity(file.precedence.len());
+        for attribute in file.precedence {
+            let taken = jvm && JVM_PRECEDENCE.contains(&attribute.get_ref().as_str());
+            if taken || precedence.contains(attribute.get_ref()) {
+                return Err(attribute);
+            }
+            precedence.push(attribute.into_inner());
+        }
+        Ok(AttributeSchema {
             rules: file
                 .rules
                 .into_iter()
@@ -57,7 +66,7 @@ impl From<AttributesSchemaFile> for AttributeSchema {
                     prefer: table.prefer,
                 })
                 .collect(),
-            precedence: file.precedence,
-        }
+            precedence,
+        })
     }
 }

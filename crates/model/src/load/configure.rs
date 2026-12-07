@@ -13,7 +13,10 @@ use super::{
     Options, Path, ProjectId, Projects, ReferenceError, Repository,
     config::DEFAULT_CONFIGURATION,
     dependencies::StrategyFile,
-    dependencies::{CatalogEntry, ComponentFile, ConfigurationFile, DependencyFile, DependencyNotation, ModuleFile},
+    dependencies::{
+        AttributesSchemaFile, CatalogEntry, ComponentFile, ConfigurationFile, DependencyFile, DependencyNotation,
+        ModuleFile,
+    },
     dependency::position,
     dependency::{AttributeSchema, ComponentRule},
     error::Source,
@@ -31,6 +34,7 @@ pub fn configurations(
     declared: &Declared,
     catalog: Catalog,
     sources: &mut TiVec<ProjectId, Option<Source>>,
+    jvm: &[bool],
 ) -> Result<(Configurations, Strategies), LoadError> {
     let (configurations, links, repositories, declarations) = split(projects, files);
     let built = links
@@ -80,7 +84,8 @@ pub fn configurations(
             })
             .map(|()| (built, pairs))
     });
-    let dependencies = dependencies.and_then(|(built, pairs)| Ok((built, pairs, project_dependencies(repositories)?)));
+    let dependencies =
+        dependencies.and_then(|(built, pairs)| Ok((built, pairs, project_dependencies(repositories, jvm)?)));
     let (built, pairs, declared) = dependencies.map_err(|(project, Unresolved { reason, span })| {
         let src = sources[project].take().expect("dependencies come from a build file");
         LoadError::from(LoadErrorKind::Reference { reason, src, span })
@@ -115,7 +120,7 @@ pub fn configurations(
         replacements,
         locking,
         components,
-        jvm_ecosystem: TiVec::new(),
+        jvm_ecosystem: jvm.iter().copied().collect(),
         schemas,
     };
     Ok((configurations, strategies))
@@ -149,7 +154,7 @@ fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>) -> Split 
             modules,
             components,
             locking: strategy::locking(dir, locking),
-            schema: attributes_schema.into(),
+            schema: attributes_schema,
         });
         configuration_files.into_iter().for_each(|(name, file)| {
             let (configuration, link) = configuration(project, name.into_string(), file);
@@ -166,7 +171,7 @@ struct ProjectFiles {
     modules: IndexMap<Reference, ModuleFile>,
     components: IndexMap<Reference, ComponentFile>,
     locking: Locking,
-    schema: AttributeSchema,
+    schema: AttributesSchemaFile,
 }
 
 struct ProjectModules {
@@ -176,7 +181,10 @@ struct ProjectModules {
     schema: AttributeSchema,
 }
 
-fn project_dependencies(declared: Vec<ProjectFiles>) -> Result<Vec<(Vec<Repository>, ProjectModules)>, Failure> {
+fn project_dependencies(
+    declared: Vec<ProjectFiles>,
+    jvm: &[bool],
+) -> Result<Vec<(Vec<Repository>, ProjectModules)>, Failure> {
     declared
         .into_iter()
         .enumerate()
@@ -184,13 +192,22 @@ fn project_dependencies(declared: Vec<ProjectFiles>) -> Result<Vec<(Vec<Reposito
             let failed = |error| (ProjectId::from(project), error);
             let replacements = strategy::replacements(files.modules).map_err(failed)?;
             let components = strategy::components(files.components).map_err(failed)?;
+            let schema = files
+                .schema
+                .into_schema(jvm.get(project).copied().unwrap_or(false))
+                .map_err(|attribute| {
+                    failed(Unresolved {
+                        span: attribute.span().into(),
+                        reason: ReferenceError::Precedence(attribute.into_inner()),
+                    })
+                })?;
             Ok((
                 files.repositories,
                 ProjectModules {
                     replacements,
                     components,
                     locking: files.locking,
-                    schema: files.schema,
+                    schema,
                 },
             ))
         })

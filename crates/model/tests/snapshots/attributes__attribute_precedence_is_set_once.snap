@@ -1,0 +1,5 @@
+---
+source: crates/model/tests/attributes.rs
+description: "--- settings.toml\n--- build.toml\nplugins = [\"jvm-ecosystem\"]\n[attributes-schema]\nprecedence = [\"flavor\", \"org.gradle.usage\"]\n"
+---
+error: Attribute 'org.gradle.usage' precedence has already been set.

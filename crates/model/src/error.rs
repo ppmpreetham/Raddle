@@ -142,6 +142,8 @@ pub enum ReferenceError {
     ReplacementCycle(String),
     #[error("Invalid module component notation: {0} : must be a valid 3 part identifier, eg.: org.gradle:gradle:1.0")]
     ComponentNotation(String),
+    #[error("Attribute '{0}' precedence has already been set.")]
+    Precedence(String),
 }
 
 #[derive(Debug, Error)]
