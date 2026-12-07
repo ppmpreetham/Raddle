@@ -63,23 +63,25 @@ fn classifier<'d>(node: Node<'d, '_>) -> Option<&'d str> {
         .map(|attribute| attribute.value())
 }
 
-pub fn configurations<'d>(root: Node<'d, '_>) -> Configurations<'d> {
+pub fn configurations<'d>(root: Node<'d, '_>, mut confs: Vec<Conf<'d>>) -> Configurations<'d> {
     let section = element(root, "configurations");
-    let mut confs = section.map_or_else(Vec::new, |section| {
-        elements(section, "conf")
-            .filter_map(|conf| {
-                Some(Conf {
-                    name: conf.attribute("name")?,
-                    visible: conf
-                        .attribute("visibility")
-                        .is_none_or(|visibility| visibility == "public"),
-                    extends: conf
-                        .attribute("extends")
-                        .map_or_else(Vec::new, |extends| list(extends).collect()),
-                    transitive: flag(conf, "transitive", true),
-                })
+    let own = section.into_iter().flat_map(|section| {
+        elements(section, "conf").filter_map(|conf| {
+            Some(Conf {
+                name: conf.attribute("name")?,
+                visible: conf
+                    .attribute("visibility")
+                    .is_none_or(|visibility| visibility == "public"),
+                extends: conf
+                    .attribute("extends")
+                    .map_or_else(Vec::new, |extends| list(extends).collect()),
+                transitive: flag(conf, "transitive", true),
             })
-            .collect()
+        })
+    });
+    own.for_each(|conf| match confs.iter_mut().find(|known| known.name == conf.name) {
+        Some(known) => *known = conf,
+        None => confs.push(conf),
     });
     if confs.is_empty() {
         confs.push(Conf {

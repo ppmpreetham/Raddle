@@ -4,8 +4,8 @@ use super::{
     config::{
         BUNDLING_ATTRIBUTE, CATEGORY_ATTRIBUTE, COMPILE_SCOPES, DERIVED_ENFORCED_PLATFORM, DERIVED_PLATFORM,
         DOCS_TYPE_ATTRIBUTE, DOCUMENTATION_CATEGORY, ENFORCED_PLATFORM, EXTERNAL_BUNDLING, JAR_ELEMENTS, JAR_EXTENSION,
-        JAR_PACKAGINGS, JAVA_API, JAVA_RUNTIME, LIBRARY_CATEGORY, LIBRARY_ELEMENTS_ATTRIBUTE, PLACEHOLDER_START,
-        POM_EXTENSION, REGULAR_PLATFORM, RUNTIME_SCOPES, USAGE_ATTRIBUTE,
+        JAR_PACKAGINGS, JAVA_API, JAVA_RUNTIME, LIBRARY_CATEGORY, LIBRARY_ELEMENTS_ATTRIBUTE, PLACEHOLDER_END,
+        PLACEHOLDER_START, POM_EXTENSION, REGULAR_PLATFORM, RUNTIME_SCOPES, USAGE_ATTRIBUTE,
     },
     descriptor::{
         Attribute, AttributeValue, Capability, Dependency, Metadata, Options, Pin, Scoped, Variant, VariantFile,
@@ -50,11 +50,16 @@ fn file<'a>(arena: &'a Bump, (name, version): (&str, &str), suffix: &str, extens
 }
 
 pub fn main_files<'a>(arena: &'a Bump, metadata: &Metadata<'a>, module: (&str, &str)) -> &'a [VariantFile<'a>] {
+    if metadata.relocated {
+        return &[];
+    }
     let jar = file(arena, module, "", JAR_EXTENSION);
     let packaging = metadata.packaging;
     let (name, optional, fallback) = if packaging == POM_EXTENSION {
         (jar, true, None)
-    } else if JAR_PACKAGINGS.contains(&packaging) || packaging.contains(PLACEHOLDER_START) {
+    } else if JAR_PACKAGINGS.contains(&packaging)
+        || (packaging.starts_with(PLACEHOLDER_START) && packaging.ends_with(PLACEHOLDER_END))
+    {
         (jar, false, None)
     } else {
         (file(arena, module, "", packaging), false, Some(jar))

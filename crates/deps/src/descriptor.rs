@@ -200,6 +200,7 @@ pub struct Metadata<'a> {
     pub capabilities: &'a [Capability<'a>],
     pub files: Option<&'a [VariantFile<'a>]>,
     pub maven: Option<&'a [Scoped<'a>]>,
+    pub relocated: bool,
     pub variants: &'a [Variant<'a>],
 }
 

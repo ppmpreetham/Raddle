@@ -1,53 +1,115 @@
 mod conf;
+mod parent;
 mod read;
 mod variant;
 
-use std::{fs, path::Path};
+use std::{borrow::Cow, fs, path::Path};
 
 use bumpalo::{Bump, collections::Vec as ArenaVec};
-use roxmltree::Document;
+use roxmltree::{Document, Node};
 
 use conf::Context;
+use parent::Merge;
+use read::{Configurations, IvyDependency};
 use variant::Module;
 
-use super::{Failure, config, descriptor, descriptor::Metadata, version};
+use super::{
+    Failure, Location, Repositories, config, config::PARENT_DEPTH, descriptor, descriptor::Metadata, repository,
+    version,
+};
+
+struct Level<'d> {
+    root: Node<'d, 'd>,
+    merge: Merge,
+}
+
+fn configurations<'d>(levels: &[Level<'d>]) -> Configurations<'d> {
+    let inherited = match levels {
+        [level, parents @ ..] if level.merge.configurations && !parents.is_empty() => configurations(parents).confs,
+        _ => Vec::new(),
+    };
+    read::configurations(levels[0].root, inherited)
+}
+
+fn organisation<'d>(levels: &[Level<'d>], group: &'d str) -> &'d str {
+    let own = read::element(levels[0].root, "info").and_then(|info| info.attribute("organisation"));
+    match (own, levels) {
+        (Some(own), _) => own,
+        (None, [level, parents @ ..]) if level.merge.info && !parents.is_empty() => organisation(parents, group),
+        (None, _) => group,
+    }
+}
+
+fn dependencies<'d>(
+    levels: &[Level<'d>],
+    configurations: &'d [Configurations<'d>],
+    group: &'d str,
+) -> Result<Vec<IvyDependency<'d>>, String> {
+    let mut all = match levels {
+        [level, parents @ ..] if level.merge.dependencies && !parents.is_empty() => {
+            dependencies(parents, &configurations[1..], group)?
+        }
+        _ => Vec::new(),
+    };
+    let own = &configurations[0];
+    let context = Context {
+        confs: &own.confs,
+        default_mapping: own.default_mapping,
+        default_conf_value: own.default_conf,
+        mapping_override: own.mapping_override,
+        organisation: organisation(levels, group),
+        module: read::element(levels[0].root, "info")
+            .and_then(|info| info.attribute("module"))
+            .unwrap_or_default(),
+        revision: None,
+    };
+    let section = read::element(levels[0].root, "dependencies");
+    for node in section
+        .into_iter()
+        .flat_map(|section| read::elements(section, "dependency"))
+    {
+        all.extend(read::dependency(node, &context)?);
+    }
+    Ok(all)
+}
 
 fn parse<'a>(
     arena: &'a Bump,
-    text: &str,
+    texts: &[&str],
     repository: usize,
     (group, version): (&'a str, &'a str),
 ) -> Result<&'a Metadata<'a>, String> {
-    let document = Document::parse(text).map_err(|error| error.to_string())?;
-    let root = document.root_element();
+    let documents = texts
+        .iter()
+        .map(|text| Document::parse(text))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
+    let levels = documents
+        .iter()
+        .map(|document| {
+            let root = document.root_element();
+            let merge = parent::extends(root).map_or_else(Merge::default, |extends| extends.merge);
+            Level { root, merge }
+        })
+        .collect::<Vec<_>>();
+    let root = levels[0].root;
     let info = read::element(root, "info").ok_or_else(|| "missing info element".to_owned())?;
-    let organisation = info.attribute("organisation").unwrap_or(group);
+    let configurations = (0..levels.len())
+        .map(|index| configurations(&levels[index..]))
+        .collect::<Vec<_>>();
     let module = info.attribute("module").unwrap_or_default();
-    let configurations = read::configurations(root);
-    let context = Context {
-        confs: &configurations.confs,
-        default_mapping: configurations.default_mapping,
-        default_conf_value: configurations.default_conf,
-        mapping_override: configurations.mapping_override,
-        organisation,
-        module,
-        revision: None,
-    };
-    let names = configurations.confs.iter().map(|conf| conf.name).collect::<Vec<_>>();
+    let names = configurations[0].confs.iter().map(|conf| conf.name).collect::<Vec<_>>();
     let section = read::element(root, "dependencies");
-    let rules = |name| {
-        section
-            .into_iter()
-            .flat_map(move |section| read::elements(section, name))
-    };
     let module = Module {
         version,
         published: read::published(root, module, &names),
-        dependencies: rules("dependency")
-            .filter_map(|node| read::dependency(node, &context).transpose())
-            .collect::<Result<_, _>>()?,
-        excludes: rules("exclude").map(read::exclude).collect(),
-        confs: &configurations.confs,
+        dependencies: dependencies(&levels, &configurations, group)?,
+        excludes: section
+            .into_iter()
+            .flat_map(|section| read::elements(section, "exclude"))
+            .map(read::exclude)
+            .collect(),
+        confs: &configurations[0].confs,
     };
     let variants = module.confs.iter().map(|conf| module.variant(arena, conf));
     Ok(arena.alloc(Metadata {
@@ -60,14 +122,15 @@ fn parse<'a>(
         capabilities: &[],
         files: None,
         maven: None,
+        relocated: false,
         variants: ArenaVec::from_iter_in(variants, arena).into_bump_slice(),
     }))
 }
 
 pub fn read<'a>(
+    repositories: &Repositories<'_>,
     arena: &'a Bump,
-    path: &Path,
-    repository: usize,
+    (index, location, path): (usize, &Location, &Path),
     (group, version): (&str, &str),
 ) -> Result<&'a Metadata<'a>, Failure> {
     let failed = |message: String| Failure::IvyFile {
@@ -75,11 +138,22 @@ pub fn read<'a>(
         message,
     };
     let text = fs::read_to_string(path).map_err(|error| failed(error.to_string()))?;
-    parse(
-        arena,
-        &text,
-        repository,
-        (arena.alloc_str(group), arena.alloc_str(version)),
-    )
-    .map_err(failed)
+    let mut texts = vec![&*arena.alloc_str(&text)];
+    let mut base = (index, Cow::Borrowed(location));
+    while texts.len() < PARENT_DEPTH {
+        let document = Document::parse(texts[texts.len() - 1]).map_err(|error| failed(error.to_string()))?;
+        let Some(extends) = parent::extends(document.root_element()) else {
+            break;
+        };
+        let (text, index, location) =
+            extends
+                .load(repositories, (base.0, &base.1))
+                .map_err(|failure| match failure {
+                    Failure::Local(message) => failed(message),
+                    other => other,
+                })?;
+        texts.push(arena.alloc_str(&text));
+        base = (index, Cow::Owned(location));
+    }
+    parse(arena, &texts, index, (arena.alloc_str(group), arena.alloc_str(version))).map_err(failed)
 }

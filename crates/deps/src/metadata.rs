@@ -22,7 +22,7 @@ use super::{
         PARENT_DEPTH, POM_EXTENSION, RELEASE_STATUS, RUNTIME_SCOPES, SNAPSHOT_MARKER, SNAPSHOT_SUFFIX,
     },
     descriptor::{self, Coordinates, Dependency, Metadata, Options, Target},
-    error::Failure,
+    error::{Failure, Location},
     repository::{self, Repositories, Root},
     version::{self, Requested},
 };
@@ -50,7 +50,7 @@ fn locate<'a>(
         if let Some(candidates) = repository::ivy_descriptors(root, group, name, version) {
             for candidate in &candidates {
                 if let Some(path) = repositories.fetch(index, candidate, (group, name, version))? {
-                    return ivy::read(arena, &path, index, (group, version));
+                    return ivy::read(repositories, arena, (index, candidate, &path), (group, version));
                 }
             }
             locations.extend(candidates);
@@ -79,6 +79,7 @@ fn locate<'a>(
                 capabilities: &[],
                 files: None,
                 maven: None,
+                relocated: false,
                 variants: &[],
             }));
         }
@@ -132,6 +133,7 @@ fn redirected<'a>(
                     capabilities: &[],
                     files: None,
                     maven: None,
+                    relocated: false,
                     variants,
                 })
             })
@@ -169,34 +171,37 @@ fn pom<'a>(
                 capabilities: relocated.capabilities,
                 files: relocated.files,
                 maven: relocated.maven,
+                relocated: true,
                 variants: relocated.variants,
             }));
         }
+        let relocation = Dependency {
+            target: Target::Module {
+                module: Coordinates {
+                    group: arena.alloc_str(&relocated_group),
+                    name: arena.alloc_str(&relocated_artifact),
+                },
+                version: Requested::Required(arena.alloc_str(&relocated_version)),
+            },
+            configuration: None,
+            artifact: None,
+            transitive: true,
+            constraint: false,
+            options: Options::default(),
+            excludes: &[],
+            attributes: &[],
+        };
         return Ok(arena.alloc(Metadata {
             repository,
             changing: false,
             status: maven_status(version),
             status_scheme: &DEFAULT_STATUS_SCHEME,
             packaging: POM_EXTENSION,
-            dependencies: arena.alloc_slice_fill_iter([Dependency {
-                target: Target::Module {
-                    module: Coordinates {
-                        group: arena.alloc_str(&relocated_group),
-                        name: arena.alloc_str(&relocated_artifact),
-                    },
-                    version: Requested::Required(arena.alloc_str(&relocated_version)),
-                },
-                configuration: None,
-                artifact: None,
-                transitive: true,
-                constraint: false,
-                options: Options::default(),
-                excludes: &[],
-                attributes: &[],
-            }]),
+            dependencies: arena.alloc_slice_copy(&[relocation]),
             capabilities: &[],
             files: None,
-            maven: None,
+            maven: Some(arena.alloc_slice_copy(&[(relocation, RUNTIME_SCOPES[0])])),
+            relocated: true,
             variants: &[],
         }));
     }
@@ -216,6 +221,7 @@ fn pom<'a>(
         capabilities: &[],
         files: None,
         maven: Some(maven),
+        relocated: false,
         variants: &[],
     }))
 }

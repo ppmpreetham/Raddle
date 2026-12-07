@@ -156,6 +156,8 @@ pub(crate) const TOKEN_END: char = ']';
 pub(crate) const HREF_ATTRIBUTE: &str = "href=\"";
 pub(crate) const PARENT_ENTRY: &str = "..";
 pub(crate) const IVY_ARROW: &str = "->";
+pub(crate) const IVY_PARENT_LOCATION: &str = "../ivy.xml";
+pub(crate) const IVY_EXTEND_ALL: &str = "all";
 pub(crate) const IVY_CONF_SEPARATOR: char = ';';
 pub(crate) const IVY_LIST_SEPARATOR: char = ',';
 pub(crate) const IVY_PUBLIC_WILDCARD: &str = "*(public)";

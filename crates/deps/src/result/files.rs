@@ -47,6 +47,9 @@ pub fn into_files<'b>(
             } => {
                 let mut artifacts = resolution.artifacts(node).map(Some).peekable();
                 if artifacts.peek().is_none() {
+                    if metadata.relocated {
+                        return Ok(());
+                    }
                     return match metadata.files {
                         Some(declared) => declared.iter().try_for_each(|file| {
                             variant_file(&resolution, metadata.repository, (module, version), file, &mut files)

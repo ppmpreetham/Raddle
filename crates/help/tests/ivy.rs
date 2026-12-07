@@ -84,6 +84,32 @@ const IVY: &str = indoc! {r#"
       <info organisation="org" module="invalid" revision="1.0"/>
       <dependencies><dependency org="org" name="helper" rev="1.0" conf="a->b->c"/></dependencies>
     </ivy-module>
+    --- ivy-repo/org/parent/1.0/ivy-1.0.xml
+    <ivy-module version="2.0">
+      <info organisation="org" module="parent" revision="1.0"/>
+      <configurations><conf name="runtime"/><conf name="default" extends="runtime"/></configurations>
+      <dependencies><dependency org="org" name="util" rev="2.0" conf="runtime->default"/></dependencies>
+    </ivy-module>
+    --- ivy-repo/org/child/1.0/ivy-1.0.xml
+    <ivy-module version="2.0">
+      <info module="child" revision="1.0"><extends organisation="org" module="parent" revision="1.0"/></info>
+      <dependencies><dependency org="org" name="extras" rev="1.0" conf="runtime->default"/></dependencies>
+    </ivy-module>
+    --- ivy-repo/org/child/1.0/child-1.0.jar
+    child
+    --- ivy-repo/org/configs/1.0/ivy-1.0.xml
+    <ivy-module version="2.0">
+      <info organisation="org" module="configs" revision="1.0">
+        <extends organisation="org" module="parent" revision="1.0" location="../../parent/1.0/ivy-1.0.xml" extendType="configurations"/>
+      </info>
+      <dependencies><dependency org="org" name="extras" rev="1.0" conf="runtime->default"/></dependencies>
+    </ivy-module>
+    --- ivy-repo/org/configs/1.0/configs-1.0.jar
+    configs
+    --- ivy-repo/org/orphan/1.0/ivy-1.0.xml
+    <ivy-module version="2.0">
+      <info organisation="org" module="orphan" revision="1.0"><extends organisation="org" module="nothere" revision="1.0"/></info>
+    </ivy-module>
     --- pattern-repo/com/acme/thing/3/thing-3.ivy
     <ivy-module version="2.0"><info organisation="com.acme" module="thing" revision="3"/></ivy-module>
     --- pattern-repo/com/acme/thing/3/thing-3.jar
@@ -97,12 +123,18 @@ const IVY: &str = indoc! {r#"
     [configurations.broken]
     [configurations.pattern]
     [configurations.guess]
+    [configurations.inherit]
+    [configurations.configs]
+    [configurations.orphan]
     [configurations.invalid]
     [dependencies]
     runtime = ["org:lib:1.0"]
     broken = ["org:broken:1.0"]
     pattern = ["com.acme:thing:3"]
     guess = ["org:guess:1.0"]
+    inherit = ["org:child:1.0"]
+    configs = ["org:configs:1.0"]
+    orphan = ["org:orphan:1.0"]
     invalid = ["org:invalid:1.0"]
 "#};
 
