@@ -1,4 +1,8 @@
-use super::{Deserialize, Error, FailOn, Spanned};
+use super::{
+    ArtifactSelection, AttributeValue, CapabilityRequest, Deserialize, Error, FailOn, IndexMap, NotationError, Spanned,
+    capability,
+    config::{CATEGORY_ATTRIBUTE, ENFORCED_PLATFORM, REGULAR_PLATFORM},
+};
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
@@ -75,8 +79,27 @@ pub struct SubstitutionTable {
     pub project: Option<Spanned<String>>,
     pub using: Option<Spanned<String>>,
     pub using_project: Option<Spanned<String>>,
+    #[serde(default)]
+    pub attributes: IndexMap<String, AttributeValue>,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+    #[serde(default)]
+    pub features: Vec<String>,
+    #[serde(default)]
+    pub platform: bool,
+    #[serde(default)]
+    pub enforced_platform: bool,
+    pub classifier: Option<String>,
+    pub artifacts: Option<ArtifactChoice>,
     #[serde(rename = "because")]
     pub _because: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ArtifactChoice {
+    WithoutClassifier,
+    WithoutSelectors,
 }
 
 #[derive(Debug)]
@@ -90,6 +113,9 @@ pub enum SelectorFile {
 pub struct SubstitutionFile {
     pub substituted: SelectorFile,
     pub target: SelectorFile,
+    pub attributes: Vec<(String, AttributeValue)>,
+    pub capabilities: Vec<CapabilityRequest>,
+    pub artifacts: ArtifactSelection,
 }
 
 #[derive(Debug, Error)]
@@ -98,6 +124,16 @@ pub enum SubstitutionProblem {
     Substituted,
     #[error("A substitution declares exactly one of 'using' or 'using-project'.")]
     Target,
+    #[error("A substitution target declares at most one of 'attributes', 'platform' or 'enforced-platform'.")]
+    Category,
+    #[error("A substitution declares at most one of 'classifier' or 'artifacts'.")]
+    Artifacts,
+    #[error(
+        "Only a 'using' module target declares 'attributes', 'capabilities', 'features', a platform or artifact selectors."
+    )]
+    Project,
+    #[error(transparent)]
+    Notation(#[from] NotationError),
 }
 
 impl TryFrom<SubstitutionTable> for SubstitutionFile {
@@ -109,9 +145,44 @@ impl TryFrom<SubstitutionTable> for SubstitutionFile {
             (None, Some(project)) => Ok(SelectorFile::Project(project)),
             _ => Err(problem),
         };
+        let category = match (table.platform, table.enforced_platform, table.attributes.is_empty()) {
+            (false, false, _) => None,
+            (true, false, true) => Some(REGULAR_PLATFORM),
+            (false, true, true) => Some(ENFORCED_PLATFORM),
+            _ => return Err(SubstitutionProblem::Category),
+        };
+        let artifacts = match (table.classifier, table.artifacts) {
+            (None, None) => ArtifactSelection::Kept,
+            (Some(classifier), None) => ArtifactSelection::Jar(Some(classifier)),
+            (None, Some(ArtifactChoice::WithoutClassifier)) => ArtifactSelection::Jar(None),
+            (None, Some(ArtifactChoice::WithoutSelectors)) => ArtifactSelection::Without,
+            (Some(_), Some(_)) => return Err(SubstitutionProblem::Artifacts),
+        };
+        let capabilities = table
+            .capabilities
+            .iter()
+            .map(|notation| capability(notation).map(CapabilityRequest::Specific))
+            .chain(
+                table
+                    .features
+                    .into_iter()
+                    .map(|feature| Ok(CapabilityRequest::Feature(feature))),
+            )
+            .collect::<Result<Vec<_>, _>>()?;
+        let attributes = category.map_or_else(
+            || table.attributes.into_iter().collect(),
+            |category| vec![(CATEGORY_ATTRIBUTE.to_owned(), AttributeValue::Text(category.to_owned()))],
+        );
+        let detailed = !attributes.is_empty() || !capabilities.is_empty() || artifacts != ArtifactSelection::Kept;
+        if detailed && table.using_project.is_some() {
+            return Err(SubstitutionProblem::Project);
+        }
         Ok(Self {
             substituted: selector(table.module, table.project, SubstitutionProblem::Substituted)?,
             target: selector(table.using, table.using_project, SubstitutionProblem::Target)?,
+            attributes,
+            capabilities,
+            artifacts,
         })
     }
 }

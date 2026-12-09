@@ -56,3 +56,7 @@ pub(crate) const JVM_PRECEDENCE: [&str; 6] = [
     "org.gradle.jvm.environment",
 ];
 pub(crate) const VERIFICATION_PROPERTY: &str = "org.gradle.dependency.verification";
+
+pub(crate) const CATEGORY_ATTRIBUTE: &str = "org.gradle.category";
+pub(crate) const REGULAR_PLATFORM: &str = "platform";
+pub(crate) const ENFORCED_PLATFORM: &str = "enforced-platform";

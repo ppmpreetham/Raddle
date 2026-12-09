@@ -93,3 +93,4 @@
 # P5
 - the build cache cleanup scans every entry at the end of each build with the cache enabled; gradle cleans up at most once a day
 - requested capabilities, features and attributes are declared on module dependencies only, not on project, library or bundle dependencies or through component metadata rules, and a single requested classifier does not break a tie between variants that still match
+- substitution targets with `attributes`, `capabilities`, `features` or a platform, and artifact selectors, apply to `using` module targets only, not to project targets; `classifier` and `artifacts` are single choices where gradle composes `withClassifier`, `withoutClassifier` and `withoutArtifactSelectors` in call order, and a variant-backed module ignores dependency artifact selectors when picking its files

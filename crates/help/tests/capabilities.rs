@@ -215,3 +215,100 @@ fn requested_capabilities_select_variants_like_gradle() {
         .join("\n");
     assert_fixture_snapshot!(REQUESTED, format!("{files}\n"));
 }
+
+const SUBSTITUTED: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/lib/1/lib-1.pom
+    <project>
+      <!-- do_not_remove: published-with-gradle-metadata -->
+      <groupId>g</groupId><artifactId>lib</artifactId><version>1</version>
+    </project>
+    --- repo/g/lib/1/lib-1.module
+    {
+      "formatVersion": "1.1",
+      "component": { "group": "g", "module": "lib", "version": "1" },
+      "variants": [
+        {
+          "name": "runtimeElements",
+          "attributes": { "org.gradle.usage": "java-runtime" },
+          "files": [{ "name": "lib-1.jar", "url": "lib-1.jar" }]
+        },
+        {
+          "name": "testFixturesRuntimeElements",
+          "attributes": { "org.gradle.usage": "java-runtime" },
+          "capabilities": [{ "group": "g", "name": "lib-test-fixtures", "version": "1" }],
+          "dependencies": [
+            {
+              "group": "g",
+              "module": "lib",
+              "version": { "requires": "1" },
+              "requestedCapabilities": [{ "group": "g", "name": "lib-extras" }]
+            }
+          ],
+          "files": [{ "name": "lib-1-test-fixtures.jar", "url": "lib-1-test-fixtures.jar" }]
+        },
+        {
+          "name": "extrasRuntimeElements",
+          "attributes": { "org.gradle.usage": "java-runtime" },
+          "capabilities": [{ "group": "g", "name": "lib-extras", "version": "1" }],
+          "files": [{ "name": "lib-1-extras.jar", "url": "lib-1-extras.jar" }]
+        }
+      ]
+    }
+    --- repo/g/lib/1/lib-1.jar
+    lib
+    --- repo/g/lib/1/lib-1-test-fixtures.jar
+    fixtures
+    --- repo/g/lib/1/lib-1-extras.jar
+    extras
+    --- repo/g/plain/1/plain-1.pom
+    <project><groupId>g</groupId><artifactId>plain</artifactId><version>1</version></project>
+    --- repo/g/plain/1/plain-1.jar
+    plain
+    --- repo/g/plain/1/plain-1-extras.jar
+    extras
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.featured.resolution-strategy]
+    substitute = [{ module = "g:lib", using = "g:lib:1", features = ["test-fixtures"] }]
+    [configurations.classified.resolution-strategy]
+    substitute = [{ module = "g:plain:1", using = "g:plain:1", classifier = "extras" }]
+    [configurations.unselected.resolution-strategy]
+    substitute = [{ module = "g:plain", using = "g:plain:1", artifacts = "without-selectors" }]
+    [configurations.cleared.resolution-strategy]
+    substitute = [{ module = "g:lib", using = "g:lib:1" }]
+    [dependencies]
+    featured = ["g:lib:1"]
+    classified = ["g:plain:1"]
+    unselected = ["g:plain:1:extras"]
+    cleared = [{ module = "g:lib:1", features = ["test-fixtures"] }]
+"#};
+
+#[test]
+fn substitutions_select_variants_and_artifacts_like_gradle() {
+    let dir = unpack(SUBSTITUTED).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let configurations = build.configurations();
+    let files = configurations
+        .of(Projects::ROOT)
+        .map(|id| match raddle_deps::files(&build, id) {
+            Ok(files) => {
+                let names = files
+                    .iter()
+                    .filter_map(|file| match file {
+                        raddle_deps::File::Path(path) => {
+                            path.file_name().map(|name| name.to_string_lossy().into_owned())
+                        }
+                        raddle_deps::File::Pattern(..) => None,
+                    })
+                    .collect::<Vec<_>>();
+                format!("{}: {}", configurations.get(id).name(), names.join(" "))
+            }
+            Err(error) => std::iter::successors(std::error::Error::source(&error), |&cause| cause.source())
+                .fold(error.to_string(), |message, cause| format!("{message}\n> {cause}")),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_fixture_snapshot!(SUBSTITUTED, format!("{files}\n"));
+}

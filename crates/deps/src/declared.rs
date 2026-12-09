@@ -6,6 +6,16 @@ use super::{
     version::Requested,
 };
 
+pub fn selectors<'a>(arena: &'a Bump, requests: &'a [CapabilityRequest]) -> &'a [CapabilitySelector<'a>] {
+    arena.alloc_slice_fill_iter(requests.iter().map(|request| match request {
+        CapabilityRequest::Specific(module) => CapabilitySelector::Specific {
+            group: module.group(),
+            name: module.name(),
+        },
+        CapabilityRequest::Feature(feature) => CapabilitySelector::Feature(feature),
+    }))
+}
+
 pub fn declared_with<'a>(
     arena: &'a Bump,
     build: &'a Build,
@@ -54,13 +64,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 },
                 excludes: excludes(declared),
                 attributes: arena.alloc_slice_fill_iter(attributes.iter().map(declared_attribute)),
-                capabilities: arena.alloc_slice_fill_iter(capabilities.iter().map(|request| match request {
-                    CapabilityRequest::Specific(module) => CapabilitySelector::Specific {
-                        group: module.group(),
-                        name: module.name(),
-                    },
-                    CapabilityRequest::Feature(feature) => CapabilitySelector::Feature(feature),
-                })),
+                capabilities: selectors(arena, capabilities),
             }),
             Declared::Project(target) => Some(Dependency {
                 target: Target::Project(configurations.get(target).project()),

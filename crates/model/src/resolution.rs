@@ -5,8 +5,8 @@ use serde::Deserialize;
 use typed_index_collections::TiVec;
 
 use super::{
-    AttributeSchema, ComponentDetails, ComponentRule, ConfigurationId, Module, ModulePattern, PlatformOwner, ProjectId,
-    Transform, VersionConstraint,
+    AttributeSchema, AttributeValue, CapabilityRequest, ComponentDetails, ComponentRule, ConfigurationId, Module,
+    ModulePattern, PlatformOwner, ProjectId, Transform, VersionConstraint,
 };
 
 fn matches(pattern: &ModulePattern, group: &str, name: &str) -> bool {
@@ -66,14 +66,28 @@ pub enum ComponentSelector {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Substitute {
-    Module { module: Module, version: VersionConstraint },
+    Module {
+        module: Module,
+        version: VersionConstraint,
+        attributes: Vec<(String, AttributeValue)>,
+        capabilities: Vec<CapabilityRequest>,
+    },
     Project(ProjectId),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ArtifactSelection {
+    #[default]
+    Kept,
+    Jar(Option<String>),
+    Without,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Substitution {
     pub(crate) substituted: ComponentSelector,
-    pub(crate) target: Substitute,
+    pub target: Substitute,
+    pub artifacts: ArtifactSelection,
 }
 
 #[derive(Debug, Default)]
@@ -176,7 +190,7 @@ impl ResolutionStrategy {
         &self,
         requested: ComponentRequest<'_>,
         version: impl Fn(&VersionConstraint) -> bool,
-    ) -> Option<(&Substitute, bool)> {
+    ) -> Option<(&Substitution, bool)> {
         let same = |module: &Module, group: &str, name: &str| module.group() == group && module.name() == name;
         self.substitutions.iter().fold(None, |chosen, substitution| {
             let matched = match (requested, &substitution.substituted) {
@@ -200,7 +214,7 @@ impl ResolutionStrategy {
                 (ComponentSelector::Module(module), Substitute::Module { module: target, .. }) => module == target,
                 _ => false,
             };
-            Some((&substitution.target, chosen.is_some_and(|(_, forced)| forced) || force))
+            Some((substitution, chosen.is_some_and(|(_, forced)| forced) || force))
         })
     }
 }

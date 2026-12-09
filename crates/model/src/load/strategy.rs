@@ -106,7 +106,12 @@ fn substitution(file: SubstitutionFile, projects: &Projects, owner: ProjectId) -
         SelectorFile::Module(reference) | SelectorFile::Project(reference) => reference.span(),
     };
     let target = match selector(projects, owner, file.target)? {
-        ComponentSelector::Version { module, version } => Substitute::Module { module, version },
+        ComponentSelector::Version { module, version } => Substitute::Module {
+            module,
+            version,
+            attributes: file.attributes,
+            capabilities: file.capabilities,
+        },
         ComponentSelector::Project(project) => Substitute::Project(project),
         ComponentSelector::Module(_) => {
             return Err(Unresolved {
@@ -118,6 +123,7 @@ fn substitution(file: SubstitutionFile, projects: &Projects, owner: ProjectId) -
     Ok(Substitution {
         substituted: selector(projects, owner, file.substituted)?,
         target,
+        artifacts: file.artifacts,
     })
 }
 
