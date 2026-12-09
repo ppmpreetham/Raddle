@@ -79,32 +79,23 @@ pub struct ResolutionStrategy {
     pub(crate) fail_on: Vec<FailOn>,
     pub(crate) substitutions: Vec<Substitution>,
     pub(crate) rules: Vec<DependencyRule>,
+    pub(crate) selection: Vec<SelectionRule>,
     pub(crate) capabilities: Vec<CapabilityRule>,
     pub(crate) locking: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CapabilitySelect {
-    pub(crate) module: Module,
-    pub(crate) version: String,
-    pub(crate) variant: Option<String>,
+    pub module: Module,
+    pub version: String,
+    pub variant: Option<String>,
 }
 
-impl CapabilitySelect {
-    #[must_use]
-    pub const fn module(&self) -> &Module {
-        &self.module
-    }
-
-    #[must_use]
-    pub fn version(&self) -> &str {
-        &self.version
-    }
-
-    #[must_use]
-    pub fn variant(&self) -> Option<&str> {
-        self.variant.as_deref()
-    }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectionRule {
+    pub pattern: ModulePattern,
+    pub reject: Vec<String>,
+    pub because: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,10 +142,15 @@ pub enum ComponentRequest<'a> {
 
 impl ResolutionStrategy {
     pub fn each_dependency<'s>(&'s self, group: &'s str, name: &'s str) -> impl Iterator<Item = &'s DependencyRule> {
-        self.rules.iter().filter(move |rule| {
-            rule.pattern.group.as_deref().is_none_or(|known| known == group)
-                && rule.pattern.name.as_deref().is_none_or(|known| known == name)
-        })
+        self.rules
+            .iter()
+            .filter(move |rule| matches(&rule.pattern, group, name))
+    }
+
+    pub fn component_selection<'s>(&'s self, group: &'s str, name: &'s str) -> impl Iterator<Item = &'s SelectionRule> {
+        self.selection
+            .iter()
+            .filter(move |rule| matches(&rule.pattern, group, name))
     }
 
     #[must_use]

@@ -15,6 +15,8 @@ pub struct StrategyFile {
     #[serde(default)]
     pub each_dependency: Vec<EachDependencyFile>,
     #[serde(default)]
+    pub component_selection: Vec<ComponentSelectionFile>,
+    #[serde(default)]
     pub capabilities: Vec<CapabilityRuleFile>,
     pub dependency_locking: Option<bool>,
 }
@@ -92,6 +94,14 @@ pub struct SubstitutionTable {
     pub enforced_platform: bool,
     pub classifier: Option<String>,
     pub artifacts: Option<ArtifactChoice>,
+    pub because: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct ComponentSelectionFile {
+    pub module: Spanned<String>,
+    pub reject: Vec<String>,
     pub because: Option<String>,
 }
 

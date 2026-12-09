@@ -213,3 +213,5 @@ pub(crate) const HKP_PORT: &str = "11371";
 pub(crate) const KEY_LOOKUP: &str = "/pks/lookup?op=get&options=mr&search=0x";
 pub(crate) const KEY_STORE: &str = "raddle-keys";
 pub(crate) const MINIMUM_FINGERPRINT: usize = 40;
+pub(crate) const UNMATCHED_VERSIONS: &str = "Versions that do not match";
+pub(crate) const RULE_REJECTED_VERSIONS: &str = "Versions rejected by component selection rules";

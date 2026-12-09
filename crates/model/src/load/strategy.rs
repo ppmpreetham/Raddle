@@ -21,7 +21,8 @@ use super::{
     },
     file::{Reference, Unresolved},
     resolution::{
-        CapabilityRule, CapabilitySelect, ComponentSelector, Locking, Replacement, ResolutionStrategy, Substitution,
+        CapabilityRule, CapabilitySelect, ComponentSelector, Locking, Replacement, ResolutionStrategy, SelectionRule,
+        Substitution,
     },
 };
 
@@ -31,6 +32,7 @@ pub fn resolve(file: StrategyFile, projects: &Projects, owner: ProjectId) -> Res
         fail_on,
         substitute,
         each_dependency,
+        component_selection,
         capabilities,
         dependency_locking,
     } = file;
@@ -42,6 +44,16 @@ pub fn resolve(file: StrategyFile, projects: &Projects, owner: ProjectId) -> Res
             .map(|file| substitution(file, projects, owner))
             .collect::<Result<_, _>>()?,
         rules: each_dependency.into_iter().map(rule).collect::<Result<_, _>>()?,
+        selection: component_selection
+            .into_iter()
+            .map(|file| {
+                Ok(SelectionRule {
+                    pattern: component::pattern(&file.module, file.module.get_ref())?,
+                    reject: file.reject,
+                    because: file.because,
+                })
+            })
+            .collect::<Result<_, _>>()?,
         capabilities: capabilities
             .into_iter()
             .map(capability_rule)

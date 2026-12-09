@@ -1,0 +1,39 @@
+---
+source: crates/help/tests/reports.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n--- repo/g/a/2/a-2.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>2</version></project>\n--- repo/g/a/3/a-3.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>3</version></project>\n--- repo/g/a/maven-metadata.xml\n<metadata><versioning><versions><version>1</version><version>2</version><version>3</version></versions></versioning></metadata>\n--- repo/g/a/2/a-2.jar\na2\n--- repo/g/a/3/a-3.jar\na3\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.dynamic.resolution-strategy]\ncomponent-selection = [{ module = \"g:*\", reject = [\"3\"], because = \"broken\" }]\n[configurations.fixed.resolution-strategy]\ncomponent-selection = [{ module = \"g:a\", reject = [\"[3,4)\"] }]\n[configurations.ranged.resolution-strategy]\ncomponent-selection = [{ module = \"g:a\", reject = [\"3\"] }]\n[configurations.other.resolution-strategy]\ncomponent-selection = [{ module = \"g:b\", reject = [\"3\"] }]\n[dependencies]\ndynamic = [\"g:a:+\"]\nfixed = [\"g:a:3\"]\nranged = [\"g:a:[3,4)\"]\nother = [\"g:a:3\"]\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+dynamic
+\--- g:a:+ -> 2
+
+fixed
+\--- g:a:3 FAILED
+
+other
+\--- g:a:3
+
+ranged
+\--- g:a:[3,4) FAILED
+
+dynamic: ok
+
+Could not resolve all files for configuration ':fixed'.
+> Could not find g:a:3.
+Searched in the following locations:
+  - <dir>/repo/g/a/3/a-3.pom
+
+other: ok
+
+Could not resolve all files for configuration ':ranged'.
+> Could not find any version that matches g:a:[3,4).
+Versions that do not match:
+  - 2
+  - 1
+Versions rejected by component selection rules:
+  - 3
+Searched in the following locations:
+  - <dir>/repo/g/a/maven-metadata.xml

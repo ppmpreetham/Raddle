@@ -33,9 +33,9 @@ pub fn located<'a>(
     repositories: &Repositories<'_>,
     arena: &'a Bump,
     module: Coordinates<'_>,
-    version: &str,
+    (version, rejected): (&str, bool),
 ) -> Result<&'a Metadata<'a>, Failure> {
-    locate(repositories, arena, module, version)
+    locate(repositories, arena, module, (version, rejected))
         .map_err(|failure| failure.offline_version(|| format!("{module}{MODULE_SEPARATOR}{version}")))
 }
 
@@ -43,15 +43,19 @@ fn locate<'a>(
     repositories: &Repositories<'_>,
     arena: &'a Bump,
     module: Coordinates<'_>,
-    version: &str,
+    (version, rejected): (&str, bool),
 ) -> Result<&'a Metadata<'a>, Failure> {
     let Coordinates { group, name } = module;
+
     let mut locations = Vec::new();
     for (index, root) in repositories.roots_for((group, name), Some(version)) {
         let root = root?;
         if let Some(candidates) = repository::ivy_descriptors(root, group, name, version) {
             for candidate in &candidates {
-                if let Some(path) = repositories.fetch(index, candidate, (group, name, version))? {
+                if let Some(path) = repositories
+                    .fetch(index, candidate, (group, name, version))?
+                    .filter(|_| !rejected)
+                {
                     return ivy::read(repositories, arena, (index, &path), (group, name, version));
                 }
             }
@@ -59,7 +63,10 @@ fn locate<'a>(
             continue;
         }
         if let Some(location) = repository::pom(root, group, name, version) {
-            if let Some(path) = repositories.fetch(index, &location, (group, name, version))? {
+            if let Some(path) = repositories
+                .fetch(index, &location, (group, name, version))?
+                .filter(|_| !rejected)
+            {
                 return redirected(repositories, root, arena, (index, module, version), &path)
                     .unwrap_or_else(|| maven::pom(repositories, arena, index, path.into_owned(), 0));
             }
@@ -68,7 +75,9 @@ fn locate<'a>(
         }
         let candidates = repository::artifacts(root, group, name, version, None, JAR_EXTENSION);
         let found = candidates.iter().try_fold(false, |found, candidate| {
-            Ok::<_, Failure>(found || repositories.fetch(index, candidate, (group, name, version))?.is_some())
+            Ok::<_, Failure>(
+                found || repositories.fetch(index, candidate, (group, name, version))?.is_some() && !rejected,
+            )
         })?;
         if found {
             return Ok(arena.alloc(Metadata {

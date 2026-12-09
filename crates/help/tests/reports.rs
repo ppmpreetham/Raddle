@@ -268,6 +268,10 @@ const RICH_VERSIONS: &str = indoc! {r#"
     name = "demo"
     --- repo/g/a/maven-metadata.xml
     <metadata><versioning><versions><version>1</version><version>2</version><version>3</version></versions></versioning></metadata>
+    --- repo/g/a/2/a-2.jar
+    a2
+    --- repo/g/a/3/a-3.jar
+    a3
     --- repo/g/a/1/a-1.pom
     <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>
     --- repo/g/a/2/a-2.pom
@@ -504,4 +508,61 @@ fn module_metadata_variants_resolve_like_gradle() {
             .replace(&*root.to_string_lossy(), "<dir>")
             .replace(MAIN_SEPARATOR, "/")
     );
+}
+
+const SELECTION_RULES: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/a/1/a-1.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>
+    --- repo/g/a/2/a-2.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>2</version></project>
+    --- repo/g/a/3/a-3.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>3</version></project>
+    --- repo/g/a/maven-metadata.xml
+    <metadata><versioning><versions><version>1</version><version>2</version><version>3</version></versions></versioning></metadata>
+    --- repo/g/a/2/a-2.jar
+    a2
+    --- repo/g/a/3/a-3.jar
+    a3
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.dynamic.resolution-strategy]
+    component-selection = [{ module = "g:*", reject = ["3"], because = "broken" }]
+    [configurations.fixed.resolution-strategy]
+    component-selection = [{ module = "g:a", reject = ["[3,4)"] }]
+    [configurations.ranged.resolution-strategy]
+    component-selection = [{ module = "g:a", reject = ["3"] }]
+    [configurations.other.resolution-strategy]
+    component-selection = [{ module = "g:b", reject = ["3"] }]
+    [dependencies]
+    dynamic = ["g:a:+"]
+    fixed = ["g:a:3"]
+    ranged = ["g:a:[3,4)"]
+    other = ["g:a:3"]
+"#};
+
+#[test]
+fn component_selection_rules_reject_like_gradle() {
+    let dir = unpack(SELECTION_RULES).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let configurations = build.configurations();
+    let root = dir.path().to_string_lossy().replace('\\', "/");
+    let out = configurations
+        .of(Projects::ROOT)
+        .map(|id| match raddle_deps::files(&build, id) {
+            Ok(_) => format!("{}: ok", configurations.get(id).name()),
+            Err(error) => std::iter::successors(std::error::Error::source(&error), |&cause| cause.source())
+                .fold(error.to_string(), |message, cause| format!("{message}\n> {cause}")),
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+        .replace('\\', "/")
+        .replace(&root, "<dir>");
+    let report = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::Dependencies { configuration: None },
+    );
+    assert_fixture_snapshot!(SELECTION_RULES, format!("{report}\n{out}\n"));
 }

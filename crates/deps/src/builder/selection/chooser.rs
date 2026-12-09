@@ -126,14 +126,30 @@ impl<'a> ResolveState<'a> {
         }
     }
 
+    fn rule_rejects(&self, module: Coordinates<'_>, version: &str) -> bool {
+        self.build
+            .strategies()
+            .strategy(self.root)
+            .component_selection(module.group, module.name)
+            .any(|rule| {
+                rule.reject
+                    .iter()
+                    .any(|rejected| Selector::parse(rejected).accepts(version))
+            })
+    }
+
     pub fn component_metadata(&self, module: Coordinates<'a>, version: &'a str) -> Result<&'a Metadata<'a>, Failure> {
+        self.metadata(module, version, self.rule_rejects(module, version))
+    }
+
+    fn metadata(&self, module: Coordinates<'a>, version: &'a str, rejected: bool) -> Result<&'a Metadata<'a>, Failure> {
         let project = self.build.configurations().get(self.root).project();
         let details = self
             .build
             .strategies()
             .details(project, module.group, module.name)
             .collect::<Vec<_>>();
-        let located = metadata::located(&self.repositories, self.arena, module, version)?;
+        let located = metadata::located(&self.repositories, self.arena, module, (version, rejected))?;
         let located = if self.build.strategies().has_jvm_ecosystem(project) {
             metadata::derived(self.arena, located, (module.group, module.name, version))
         } else {
@@ -157,7 +173,7 @@ impl<'a> ResolveState<'a> {
         let Selector::Latest(wanted) = selector else {
             return Ok(Some(true));
         };
-        let metadata = match self.component_metadata(coordinates, self.arena.alloc_str(candidate)) {
+        let metadata = match self.metadata(coordinates, self.arena.alloc_str(candidate), false) {
             Ok(metadata) => metadata,
             Err(Failure::NotFound { .. }) => return Ok(None),
             Err(failure) => return Err(failure),
@@ -199,8 +215,10 @@ impl<'a> ResolveState<'a> {
         versions.dedup();
         let mut rejected = None;
         let mut missing = false;
+        let (mut unmatched, mut by_rule) = (Vec::new(), Vec::new());
         for &candidate in &versions {
             if !selector.accepts(candidate) {
+                unmatched.push(candidate.to_owned());
                 continue;
             }
             match self.status_accepts(coordinates, candidate, selector)? {
@@ -208,19 +226,28 @@ impl<'a> ResolveState<'a> {
                     missing = true;
                     break;
                 }
-                Some(false) => {}
+                Some(false) => unmatched.push(candidate.to_owned()),
                 Some(true) if self.all_rejects(module, candidate) => {
                     rejected = rejected.or(Some(candidate));
                 }
+                Some(true) if self.rule_rejects(coordinates, candidate) => by_rule.push(candidate.to_owned()),
                 Some(true) => return Ok((candidate, false)),
             }
         }
         if !missing && let Some(candidate) = rejected {
             return Ok((candidate, true));
         }
+        if unmatched.is_empty() && by_rule.is_empty() {
+            return Err(Failure::NoVersions {
+                notation: notation(),
+                module: coordinates.to_string(),
+                locations,
+            });
+        }
         Err(Failure::NoMatch {
             notation: notation(),
-            unmatched: versions.iter().map(|version| (*version).to_owned()).collect(),
+            unmatched,
+            rejected: by_rule,
             locations,
         })
     }

@@ -91,8 +91,8 @@ impl<'a> ResolveState<'a> {
             return Ok(None);
         };
         let module = Coordinates {
-            group: select.module().group(),
-            name: select.module().name(),
+            group: select.module.group(),
+            name: select.module.name(),
         };
         let component = |node: NodeId| match self.components[self.nodes[node].component].key {
             ComponentKey::Module {
@@ -102,9 +102,9 @@ impl<'a> ResolveState<'a> {
             ComponentKey::Project(_) => None,
         };
         let nodes = candidates.iter().map(|&(node, _)| node);
-        if let Some(variant) = select.variant() {
+        if let Some(variant) = select.variant.as_deref() {
             return Ok(nodes
-                .filter(|&node| component(node) == Some((module, select.version())))
+                .filter(|&node| component(node) == Some((module, select.version.as_str())))
                 .find(|&node| self.variant_name(node) == variant));
         }
         let mut nodes = nodes;
@@ -117,7 +117,7 @@ impl<'a> ResolveState<'a> {
             names.sort();
             Failure::Local(format!(
                 "{module}:{} is not a valid candidate for conflict resolution on capability '{group}:{name}{appendix}': candidates are [{}]",
-                select.version(),
+                select.version,
                 names.join(", ")
             ))
         })

@@ -2,7 +2,7 @@ use std::{fmt, path::PathBuf};
 
 use thiserror::Error;
 
-use super::config::{PATH_SEPARATOR, SIZE_LIMIT};
+use super::config::{PATH_SEPARATOR, RULE_REJECTED_VERSIONS, SIZE_LIMIT, UNMATCHED_VERSIONS};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Location {
@@ -40,25 +40,23 @@ impl fmt::Display for Locations<'_> {
     }
 }
 
-pub struct Unmatched<'a>(pub &'a [String]);
+pub struct Unmatched<'a>(pub &'a str, pub &'a [String]);
 
 impl fmt::Display for Unmatched<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.0.is_empty() {
+        let Self(title, versions) = *self;
+        if versions.is_empty() {
             return Ok(());
         }
-        f.write_str(
-            "
-Versions that do not match:",
-        )?;
-        self.0.iter().take(SIZE_LIMIT).try_for_each(|version| {
+        write!(f, "\n{title}:")?;
+        versions.iter().take(SIZE_LIMIT).try_for_each(|version| {
             write!(
                 f,
                 "
   - {version}"
             )
         })?;
-        match self.0.len().checked_sub(SIZE_LIMIT) {
+        match versions.len().checked_sub(SIZE_LIMIT) {
             Some(more) if more > 0 => write!(
                 f,
                 "
@@ -94,10 +92,16 @@ pub enum Failure {
         module: String,
         locations: Vec<Location>,
     },
-    #[error("Could not find any version that matches {notation}.{}{}", Unmatched(.unmatched), Locations(.locations))]
+    #[error(
+        "Could not find any version that matches {notation}.{}{}{}",
+        Unmatched(UNMATCHED_VERSIONS, .unmatched),
+        Unmatched(RULE_REJECTED_VERSIONS, .rejected),
+        Locations(.locations)
+    )]
     NoMatch {
         notation: String,
         unmatched: Vec<String>,
+        rejected: Vec<String>,
         locations: Vec<Location>,
     },
     #[error("Could not resolve {selector}{}.", Requested(.requested.as_deref()))]
