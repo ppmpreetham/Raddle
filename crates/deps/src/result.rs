@@ -1,8 +1,10 @@
 mod files;
 mod insight;
 mod locking;
+mod verification;
+mod xml;
 
-use super::{builder, config, descriptor, error, repository, verification, version};
+use super::{builder, config, descriptor, error, repository, version};
 
 pub use files::{File, into_files};
 pub use insight::{Entry, Header, Insight, Requested, Row, Section, Variant};

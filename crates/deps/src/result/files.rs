@@ -5,13 +5,13 @@ use raddle_model::{Build, ConfigurationId, Declared, FilePattern, Projects};
 use super::{
     builder::{Resolution, Visit},
     config::{
-        JAR_EXTENSION, MODULE_SEPARATOR, POM_EXTENSION, VERIFICATION_DOCS, VERIFICATION_FILE, VERIFICATION_HEADER,
-        VERIFICATION_INDENT, VERIFICATION_LENIENT, VERIFICATION_OFF, VERIFICATION_ORIGIN, VERIFICATION_PROPERTY,
-        VERIFICATION_UNSUPPORTED,
+        JAR_EXTENSION, MODULE_SEPARATOR, POM_EXTENSION, VERIFICATION_DECLARATION, VERIFICATION_DOCS,
+        VERIFICATION_LENIENT, VERIFICATION_OFF, VERIFICATION_ORIGIN, VERIFICATION_PGP, VERIFICATION_PROPERTY,
+        VERIFICATION_ROOT, VERIFICATION_UNSUPPORTED,
     },
     descriptor::{Artifact, Coordinates, Metadata, VariantFile},
-    error::{Failure, ResolveError},
-    repository, verification,
+    error::{Failure, ResolveError, VerificationError},
+    repository, verification, xml,
 };
 
 mod verified;
@@ -43,12 +43,10 @@ pub fn into_files<'b>(
         .nodes()
         .try_for_each(|(node, visit)| match visit {
             Visit::Configuration { configuration, root } => {
-                let mut found = Vec::new();
-                declared_files(build, configuration, &mut found);
+                sink.extend(declared_files(build, configuration));
                 if !root {
-                    project_files(build, configuration, &mut found);
+                    sink.extend(project_files(build, configuration));
                 }
-                sink.extend(found);
                 Ok(())
             }
             Visit::Module {
@@ -93,7 +91,7 @@ fn variant_file<'r>(
     resolution: &Resolution<'_>,
     repository: usize,
     (module, version): (Coordinates<'r>, &'r str),
-    file: &VariantFile<'_>,
+    file: &VariantFile<'r>,
     sink: &mut Sink<'_, 'r>,
 ) -> Result<(), Failure> {
     let lookup = |file: &VariantFile<'_>| {
@@ -117,7 +115,7 @@ fn variant_file<'r>(
     };
     match found {
         Ok((path, name)) => {
-            sink.push((path, name.to_owned()), (module, version, repository));
+            sink.push((path, name), (module, version, repository));
             Ok(())
         }
         Err(_) if file.optional => Ok(()),
@@ -130,7 +128,7 @@ fn variant_file<'r>(
 }
 
 fn module_file<'r>(
-    resolution: &Resolution<'_>,
+    resolution: &Resolution<'r>,
     metadata: &Metadata<'_>,
     (module, version): (Coordinates<'r>, &'r str),
     artifact: Option<Artifact<'_>>,
@@ -149,16 +147,12 @@ fn module_file<'r>(
             extension.unwrap_or(JAR_EXTENSION),
         )
     })?;
-    let name = |extension: &str| {
-        let classifier = classifier.map_or_default(|classifier| format!("-{classifier}"));
-        format!("{}-{version}{classifier}.{extension}", module.name)
-    };
     match found {
         Ok(path) => {
-            sink.push(
-                (path, name(extension.unwrap_or(JAR_EXTENSION))),
-                (module, version, metadata.repository),
-            );
+            let (separator, classifier) = classifier.map_or(("", ""), |classifier| ("-", classifier));
+            let extension = extension.unwrap_or(JAR_EXTENSION);
+            let name = bumpalo::format!(in resolution.arena(), "{}-{}{}{}.{}", module.name, version, separator, classifier, extension);
+            sink.push((path, name.into_bump_str()), (module, version, metadata.repository));
             Ok(())
         }
         Err(_) if optional => Ok(()),
@@ -172,25 +166,26 @@ fn module_file<'r>(
     }
 }
 
-fn declared_files<'b>(build: &'b Build, configuration: ConfigurationId, files: &mut Vec<File<'b>>) {
+fn declared_files(build: &Build, configuration: ConfigurationId) -> impl Iterator<Item = File<'_>> {
     let configurations = build.configurations();
     let dir = build.projects().dir(configurations.get(configuration).project());
-    files.extend(
-        configurations
-            .dependencies(configuration)
-            .filter_map(|dependency| match dependency {
-                Declared::Files(patterns) => Some(patterns),
-                Declared::Module { .. } | Declared::Project(_) | Declared::Constraint { .. } => None,
-            })
-            .flatten()
-            .map(|pattern| File::Pattern(dir, pattern)),
-    );
+    configurations
+        .dependencies(configuration)
+        .filter_map(|dependency| match dependency {
+            Declared::Files(patterns) => Some(patterns),
+            Declared::Module { .. } | Declared::Project(_) | Declared::Constraint { .. } => None,
+        })
+        .flatten()
+        .map(move |pattern| File::Pattern(dir, pattern))
 }
 
-fn project_files<'b>(build: &'b Build, configuration: ConfigurationId, files: &mut Vec<File<'b>>) {
-    let (configurations, tasks) = (build.configurations(), build.tasks());
-    configurations.artifacts(configuration).for_each(|task| {
+fn project_files(build: &Build, configuration: ConfigurationId) -> impl Iterator<Item = File<'_>> {
+    let tasks = build.tasks();
+    build.configurations().artifacts(configuration).flat_map(move |task| {
         let dir = build.projects().dir(tasks.project(task));
-        files.extend(tasks.spec(task).outputs().map(|pattern| File::Pattern(dir, pattern)));
-    });
+        tasks
+            .spec(task)
+            .outputs()
+            .map(move |pattern| File::Pattern(dir, pattern))
+    })
 }

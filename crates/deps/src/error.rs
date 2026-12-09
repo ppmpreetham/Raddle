@@ -178,5 +178,27 @@ pub enum ResolveError {
     #[error("Resolving dependency {configuration} is not allowed as it is defined as 'canBeResolved=false'.")]
     Unresolvable { configuration: String },
     #[error("{0}")]
-    Verification(String),
+    Verification(#[from] VerificationError),
+    #[error("{0}")]
+    Unverified(String),
+}
+
+#[derive(Debug, Error)]
+pub enum VerificationError {
+    #[error("Unable to read dependency verification metadata")]
+    Unreadable,
+    #[error("Invalid dependency verification metadata file: Missing attribute: {0}")]
+    Missing(&'static str),
+    #[error("Invalid dependency verification metadata file: {0}")]
+    Pattern(#[from] regex::Error),
+    #[error("Writing dependency verification metadata with pgp keys or key servers is not supported")]
+    Keys,
+    #[error(
+        "Generating a file with signature verification requires at least one checksum type (sha256 or sha512) as fallback."
+    )]
+    PgpFallback,
+    #[error("Generating pgp verification metadata is not supported")]
+    Pgp,
+    #[error("Unable to write dependency verification metadata")]
+    Unwritable,
 }

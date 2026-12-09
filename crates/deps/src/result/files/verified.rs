@@ -1,18 +1,20 @@
 use std::{
-    fmt::Write as _,
+    cmp::Ordering,
+    fmt::{self, Write as _},
+    iter,
     path::{Path, PathBuf},
 };
 
 use super::{
     Build, ConfigurationId, Coordinates, File, MODULE_SEPARATOR, Metadata, Projects, ResolveError, VERIFICATION_DOCS,
     VERIFICATION_LENIENT, VERIFICATION_OFF, VERIFICATION_PROPERTY,
-    verification::{Problem, Verification},
-    written,
+    verification::{self, Problem, Verification},
+    written::{self, Entry},
 };
 
 struct Origin<'r> {
     index: usize,
-    name: String,
+    name: &'r str,
     module: Coordinates<'r>,
     version: &'r str,
     repository: usize,
@@ -25,8 +27,50 @@ pub struct Sink<'b, 'r> {
     metadata: Vec<&'r Metadata<'r>>,
 }
 
+struct Failed<'f> {
+    file: &'f str,
+    coordinates: (&'f str, &'f str, &'f str),
+    repository: &'f str,
+    problem: Problem,
+}
+
+impl Failed<'_> {
+    fn text(&self) -> impl Iterator<Item = char> + '_ {
+        let (group, name, version) = self.coordinates;
+        let separator = iter::once(MODULE_SEPARATOR);
+        self.file
+            .chars()
+            .chain(" (".chars())
+            .chain(group.chars())
+            .chain(separator.clone())
+            .chain(name.chars())
+            .chain(separator)
+            .chain(version.chars())
+            .chain(iter::once(')'))
+    }
+
+    fn compare(&self, other: &Self) -> Ordering {
+        self.text().cmp(other.text())
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self.compare(other).is_eq()
+    }
+}
+
+impl fmt::Display for Failed<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (group, name, version) = self.coordinates;
+        write!(
+            f,
+            "{} ({group}{MODULE_SEPARATOR}{name}{MODULE_SEPARATOR}{version}) from repository {}",
+            self.file, self.repository
+        )
+    }
+}
+
 impl<'b, 'r> Sink<'b, 'r> {
-    pub fn extend(&mut self, files: Vec<File<'b>>) {
+    pub fn extend(&mut self, files: impl IntoIterator<Item = File<'b>>) {
         self.files.extend(files);
     }
 
@@ -38,7 +82,7 @@ impl<'b, 'r> Sink<'b, 'r> {
 
     pub fn push(
         &mut self,
-        (path, name): (PathBuf, String),
+        (path, name): (PathBuf, &'r str),
         (module, version, repository): (Coordinates<'r>, &'r str, usize),
     ) {
         self.origins.push(Origin {
@@ -51,15 +95,19 @@ impl<'b, 'r> Sink<'b, 'r> {
         self.files.push(File::Path(path));
     }
 
-    fn entries(&self) -> impl Iterator<Item = ((&str, &str, &str), &str, &Path)> {
+    fn entries(&self) -> impl Iterator<Item = (Entry<'_>, usize)> {
         let artifacts = self
             .origins
             .iter()
             .filter_map(|origin| match &self.files[origin.index] {
                 File::Path(path) => Some((
-                    (origin.module.group, origin.module.name, origin.version),
-                    origin.name.as_str(),
-                    path.as_path(),
+                    (
+                        (origin.module.group, origin.module.name, origin.version),
+                        origin.name,
+                        path.as_path(),
+                        false,
+                    ),
+                    origin.repository,
                 )),
                 File::Pattern(..) => None,
             });
@@ -67,119 +115,74 @@ impl<'b, 'r> Sink<'b, 'r> {
             metadata
                 .descriptors
                 .iter()
-                .map(|&(coordinates, file, path)| (coordinates, file, Path::new(path)))
+                .map(|&(coordinates, file, path)| ((coordinates, file, Path::new(path), true), metadata.repository))
         });
         artifacts.chain(descriptors)
     }
 
     pub fn verified(self, build: &Build, configuration: ConfigurationId) -> Result<Vec<File<'b>>, ResolveError> {
-        let sink = self;
-        let configurations = build.configurations();
-        let title = configurations.get(configuration).display(build.projects()).to_string();
+        let root = build.projects().dir(Projects::ROOT);
+        let text = verification::read(root)?;
+        let document = text.as_deref().map(verification::parse).transpose()?;
         let kinds = build.properties().writes().verification;
         if !kinds.is_empty() {
-            let root = build.projects().dir(Projects::ROOT);
-            written::write(root, kinds, sink.entries()).map_err(ResolveError::Verification)?;
-            return Ok(sink.files);
+            written::write(root, kinds, document.as_ref(), self.entries().map(|(entry, _)| entry))?;
+            return Ok(self.files);
         }
         let mode = build.properties().build_option(VERIFICATION_PROPERTY);
-        if mode == Some(VERIFICATION_OFF) {
-            return Ok(sink.files);
-        }
-        let Some(verification) =
-            Verification::load(build.projects().dir(Projects::ROOT)).map_err(ResolveError::Verification)?
-        else {
-            return Ok(sink.files);
+        let Some(document) = document.as_ref().filter(|_| mode != Some(VERIFICATION_OFF)) else {
+            return Ok(self.files);
         };
+        let verification = Verification::new(document)?;
+        let configurations = build.configurations();
         let names = configurations.repository_names(configurations.get(configuration).project());
-        let repository = |index: usize| names.get(index).map_or_default(String::as_str);
-        let descriptors = sink
-            .metadata
-            .iter()
-            .filter(|_| verification.verifies_metadata())
-            .flat_map(|metadata| {
-                metadata
-                    .descriptors
-                    .iter()
-                    .map(move |descriptor| (descriptor, metadata.repository))
-            })
-            .filter_map(|(&((group, name, version), file, path), index)| {
-                let problem = verification.verify((group, name, version), file, Path::new(path))?;
+        let mut failures = self
+            .entries()
+            .filter(|&((.., descriptor), _)| verification.verifies_metadata() || !descriptor)
+            .filter_map(|((coordinates, file, path, _), repository)| {
                 Some(Failed {
-                    artifact: format!("{file} ({group}{MODULE_SEPARATOR}{name}{MODULE_SEPARATOR}{version})"),
-                    repository: repository(index),
-                    problem,
-                })
-            });
-        let failures = sink
-            .origins
-            .iter()
-            .filter_map(|origin| {
-                let File::Path(path) = &sink.files[origin.index] else {
-                    return None;
-                };
-                let (module, version) = (origin.module, origin.version);
-                let problem = verification.verify((module.group, module.name, version), &origin.name, path)?;
-                Some(Failed {
-                    artifact: format!("{} ({module}{MODULE_SEPARATOR}{version})", origin.name),
-                    repository: repository(origin.repository),
-                    problem,
+                    file,
+                    coordinates,
+                    repository: names.get(repository).map_or_default(String::as_str),
+                    problem: verification.verify(coordinates, file, path)?,
                 })
             })
-            .chain(descriptors)
             .collect::<Vec<_>>();
         if failures.is_empty() || mode == Some(VERIFICATION_LENIENT) {
-            return Ok(sink.files);
+            return Ok(self.files);
         }
-        Err(ResolveError::Verification(render(&title, &failures)))
+        let title = configurations.get(configuration).display(build.projects());
+        Err(ResolveError::Unverified(render(title, &mut failures)))
     }
 }
 
-pub struct Failed<'v> {
-    pub artifact: String,
-    pub repository: &'v str,
-    pub problem: Problem<'v>,
-}
-
-pub fn render(title: &str, failures: &[Failed<'_>]) -> String {
-    let any = |artifact: &str, problem: &Problem<'_>| {
-        failures
-            .iter()
-            .any(|failed| failed.artifact == artifact && failed.problem == *problem)
-    };
-    let mut ordered = failures.iter().collect::<Vec<_>>();
-    ordered.sort_by_key(|failed| {
-        let artifact = failed.artifact.as_str();
-        (
-            any(artifact, &Problem::Deleted),
-            any(artifact, &Problem::Missing),
-            artifact,
-        )
-    });
-    let mut artifacts = Vec::<String>::new();
-    ordered.iter().for_each(|failed| {
-        let line = format!("{} from repository {}", failed.artifact, failed.repository);
-        if !artifacts.contains(&line) {
-            artifacts.push(line);
-        }
-    });
+fn render(title: impl fmt::Display, failures: &mut [Failed<'_>]) -> String {
+    let compromised = failures.iter().any(|failed| failed.problem.is_compromised());
+    let missing = failures.iter().any(|failed| failed.problem == Problem::Missing);
+    failures.sort_by(|left, right| left.compare(right).then_with(|| left.repository.cmp(right.repository)));
+    let mut keyed = failures
+        .chunk_by(Failed::same)
+        .flat_map(|group| {
+            let has = |problem| group.iter().any(|failed| failed.problem == problem);
+            let flags = (has(Problem::Deleted), has(Problem::Missing));
+            group.iter().map(move |failed| (flags, failed))
+        })
+        .collect::<Vec<_>>();
+    keyed.sort_by_key(|&(flags, _)| flags);
+    keyed.dedup_by(|(_, next), (_, kept)| next.same(kept) && next.repository == kept.repository);
     let mut out = String::new();
     writeln!(out, "Dependency verification failed for {title}").ok();
-    match artifacts.as_slice() {
-        [only] => writeln!(out, "One artifact failed verification: {only}").ok(),
-        many => {
-            writeln!(out, "{} artifacts failed verification:", many.len()).ok();
-            many.iter()
-                .try_for_each(|artifact| writeln!(out, "  - {artifact}"))
-                .ok()
-        }
-    };
-    let compromised = failures.iter().any(|failed| failed.problem.is_compromised());
+    match keyed.as_slice() {
+        [(_, only)] => writeln!(out, "One artifact failed verification: {only}"),
+        many => writeln!(out, "{} artifacts failed verification:", many.len())
+            .and_then(|()| many.iter().try_for_each(|(_, failed)| writeln!(out, "  - {failed}"))),
+    }
+    .ok();
     if compromised {
         out.push_str(
             "This can indicate that a dependency has been compromised. Please carefully verify the checksums.",
         );
-    } else if failures.iter().any(|failed| failed.problem == Problem::Missing) {
+    } else if missing {
         write!(
             out,
             "If the artifacts are trustworthy, you will need to update the gradle/verification-metadata.xml file. For more on how to do this, please refer to {VERIFICATION_DOCS} in the Gradle documentation."

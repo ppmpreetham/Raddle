@@ -1,5 +1,7 @@
 use std::{fmt, path::PathBuf};
 
+use bumpalo::Bump;
+
 use raddle_model::ConfigurationId;
 
 use super::{
@@ -54,6 +56,10 @@ impl<'a> ResolveState<'a> {
         }
         self.order = order;
         self
+    }
+
+    pub const fn arena(&self) -> &'a Bump {
+        self.arena
     }
 
     pub fn into_failure(mut self) -> Result<Self, Failure> {
