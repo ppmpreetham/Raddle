@@ -21,7 +21,6 @@
 - ivy version listing reads directory listings of the pattern's `[revision]` segment only; `[revision]` patterns that span segments, `latest.status` statuses and ivy's `branch` token are not supported
 - the module metadata parser accepts any `formatVersion`, ignores component-level attributes and status, `requestedCapabilities`, constraint attributes and classifier tie-breaks between files
 - attribute compatibility, disambiguation and precedence rules come from the `jvm-ecosystem` plugin only (usage, library elements, bundling, jvm version and environment); there are no user-declared rules or attribute types, failures use the generic attribute descriptions instead of the java ecosystem describer ("compatible with Java 8"), and `jvm-ecosystem` does not install the java variant derivation strategy, so pom-only modules keep one legacy `runtime` variant
-- dependencies cannot request capabilities or declare attributes in the build file
 - capability conflicts record no selection reason for `dependencyInsight`; project components have no group and version, so they have no implicit capability and never take part in capability conflicts; capability rules select modules only (not projects), an invalid `select` notation fails when the build loads instead of during resolution, the rejection lacks gradle's two documentation hints, and a rule naming no candidate marks the root dependencies failed instead of failing the whole configuration
 - variant selection failures use gradle's texts without styling, without the one-line form for a single child, and without the suggestions gradle adds under "Try"
 - `dependencyManagement` entries are not applied as constraints; gradle adds them as `(c)` constraints on transitive modules
@@ -34,7 +33,7 @@
 - maven repositories list versions from `maven-metadata.xml` only and have no unique snapshot versions; flat dir repositories list no versions; parent and bom versions are exact paths, not maven selectors
 - pom entities beyond xml's own are rejected, a `${...}` cycle is left unexpanded instead of failing, and optional and managed dependencies are not kept as variants or constraints
 - `latest.release` and `latest.integration` decide status by the `-SNAPSHOT` suffix; project components have no status
-- component metadata rules are declarative `[components."group:name"]` or `[components."group:*"]` tables that only declare `belongs-to` platforms; gradle's rules run arbitrary code and can also change dependencies, attributes, status, variants and capabilities
+- component metadata rules are declarative `[components."group:name"]` or `[components."group:*"]` tables instead of rule classes or closures, so a rule cannot inspect the component's metadata to decide what to change
 - strict versions are endorsed with `endorse-strict-versions` on a module dependency, while gradle's `endorseStrictVersions()` also applies to platform project dependencies; a module without gradle module metadata has one legacy `runtime` variant
 - a rich version is declared with a `version` table on a `module` dependency; gradle's `version { }` block also applies to catalog libraries and project dependencies, and constraints only take modules and libraries
 - project components are keyed by project, not by their `group:name` coordinates, so a project never conflicts with an external module and excludes never match projects
@@ -66,11 +65,11 @@
 - `Copy` and `Zip` take plain paths in `from`; gradle also takes file trees with includes, excludes, renames, filters and a duplicates strategy
 - an unknown task property is reported for the first property in a fixed order; gradle reports whichever assignment its script runs first
 - the duplicate entry and missing value failures leave out gradle's links to its documentation
-- only `Exec`, `Delete`, `Copy` and `Zip` exist among gradle's task types
+- only `Exec`, `Delete`, `Copy`, `Zip`, `Jar` and `JavaCompile` exist among gradle's task types
 - plugins are built in and applied by id; gradle resolves plugins from the plugin portal, included builds and the classpath
-- the `base` plugin leaves out `buildDependents`, `buildNeeded`, archive conventions and the `base` extension
+- the `base` plugin leaves out the `archivesName`, `libsDirectory` and `distsDirectory` conventions and the `base` extension
 - `clean<TaskName>` rule tasks exist for every task of a project with the `base` plugin, hidden from reports and abbreviations; gradle creates them on demand
-- the `build<ConfigurationName>` rule is listed in the tasks report but creates no tasks, as there are no configurations
+- the `build<ConfigurationName>` rule is listed in the tasks report but creates no tasks
 - a wired input takes every output of the task; gradle can wire one output property or a mapped provider
 - input file paths are hashed relative to the build root; gradle normalizes each input property by its own path sensitivity
 - `--info` and `--debug` print the same as the default lifecycle level; gradle adds info and debug messages and, for `--debug`, stacktraces
@@ -80,7 +79,7 @@
 - `buildNeeded` and `buildDependents` depend only on `build`: they do not reach the projects in `testRuntimeClasspath` or the projects depending on this one, and print no deprecation warning
 - java plugin configurations do not lock their roles: `can-be-resolved` can be changed and every configuration is consumable by name, where gradle locks `implementation`, `compileOnly` and `runtimeOnly` as dependency scopes, the classpaths as resolvable and the elements as consumable
 - the jar skips the source tree's own `META-INF/` directory entry after writing its own; gradle may write the directory entry twice
-- `processResources` and `processTestResources` are `Copy` tasks where gradle has `ProcessResources`, jar names have no version or classifier because projects have no `version`, and the base plugin does not declare `default` and `archives` itself
+- `processResources` and `processTestResources` are `Copy` tasks where gradle has `ProcessResources`, and jar names have no version or classifier because projects have no `version`
 # P1
 
 - the output pump zero-fills its 8 KiB buffer before every read, and drops the pooled buffer at end of stream instead of recycling it
