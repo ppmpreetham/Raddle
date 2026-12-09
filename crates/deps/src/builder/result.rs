@@ -1,4 +1,4 @@
-use std::{fmt, path::PathBuf};
+use std::fmt;
 
 use bumpalo::Bump;
 
@@ -8,8 +8,6 @@ use super::{
     descriptor::{Artifact, Attribute, Coordinates, Metadata, Target, Variant as ModuleVariant},
     entities::{ComponentId, ComponentKey, EdgeId, NodeId, ROOT, Resolved, Variant},
     error::Failure,
-    error::Location,
-    repository::Root,
     state::ResolveState,
 };
 
@@ -133,15 +131,6 @@ impl<'a> ResolveState<'a> {
                 .any(|&known| self.edges[known].dependency.artifact == Some(artifact));
             (!seen).then_some(artifact)
         })
-    }
-
-    pub fn find(
-        &self,
-        repository: usize,
-        key: (&str, &str, &str),
-        locate: impl FnOnce(Root<'_>) -> Vec<Location>,
-    ) -> Result<Result<PathBuf, Vec<Location>>, Failure> {
-        self.repositories.find(repository, key, locate)
     }
 
     pub fn edges(&self, node: NodeId) -> impl Iterator<Item = EdgeId> + Clone {

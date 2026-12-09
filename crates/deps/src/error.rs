@@ -213,6 +213,10 @@ pub enum VerificationError {
         "Generating a file with signature verification requires at least one checksum type (sha256 or sha512) as fallback."
     )]
     PgpFallback,
+    #[error(
+        "The following trusted GPG IDs are not in a minimum 160-bit fingerprint format (For more on this, please refer to https://docs.gradle.org/current/userguide/securing_dependencies.html#sec:understanding-signature-verification in the Gradle documentation.):\n  - '{0}'"
+    )]
+    ShortKey(String),
     #[error("Generating pgp verification metadata is not supported")]
     Pgp,
     #[error("Unable to write dependency verification metadata")]

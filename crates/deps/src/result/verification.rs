@@ -1,6 +1,10 @@
 mod digest;
+mod keys;
+mod signature;
 
 pub use digest::{Digest, Kind};
+
+use keys::Keys;
 
 use std::{
     fs,
@@ -12,7 +16,10 @@ use regex::Regex;
 use roxmltree::{Document, Node};
 
 use super::{
-    config::{DIGEST_BUFFER, HEX_DIGITS, VERIFICATION_FILE, VERIFICATION_PGP},
+    config::{
+        DIGEST_BUFFER, HEX_DIGITS, HEX_UPPER, HKP_PORT, HKP_SCHEME, KEY_LOOKUP, KEY_SERVERS, KEYRING_FILES,
+        MINIMUM_FINGERPRINT, VERIFICATION_FILE, VERIFICATION_PGP,
+    },
     error::VerificationError,
     xml::{children, flag},
 };
@@ -22,11 +29,24 @@ pub enum Problem {
     Checksum,
     Missing,
     Deleted,
+    Unsigned,
+    IgnoredOnly,
+    Invalid,
+    Corrupt,
+    Signature { untrusted: bool },
 }
 
 impl Problem {
     pub const fn is_compromised(self) -> bool {
-        matches!(self, Self::Checksum | Self::Deleted)
+        !matches!(self, Self::Missing | Self::Signature { untrusted: true })
+    }
+
+    pub const fn fails_signature(self) -> bool {
+        matches!(self, Self::Invalid | Self::Corrupt | Self::Signature { .. })
+    }
+
+    const fn is_fatal(self) -> bool {
+        matches!(self, Self::Corrupt | Self::Signature { .. })
     }
 }
 
@@ -44,10 +64,26 @@ struct Trusted<'d> {
 
 type Indexed<'d> = ((&'d str, &'d str, &'d str), Node<'d, 'd>);
 
+impl Trusted<'_> {
+    fn matches(&self, (group, name, version): (&str, &str, &str), file: &str) -> bool {
+        let matches = |matcher: &Option<Matcher<'_>>, value: &str| {
+            matcher.as_ref().is_none_or(|matcher| match matcher {
+                Matcher::Exact(expected) => *expected == value,
+                Matcher::Pattern(pattern) => pattern.is_match(value),
+            })
+        };
+        matches(&self.group, group)
+            && matches(&self.name, name)
+            && matches(&self.version, version)
+            && matches(&self.file, file)
+    }
+}
+
 pub struct Verification<'d> {
     components: Vec<Indexed<'d>>,
     verify_metadata: bool,
     trusted: Vec<Trusted<'d>>,
+    keys: Keys<'d>,
 }
 
 pub fn path(root: &Path) -> PathBuf {
@@ -62,6 +98,14 @@ pub fn read(root: &Path) -> Result<Option<String>, VerificationError> {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(_) => Err(VerificationError::Unreadable),
     }
+}
+
+pub fn signs(document: &Document<'_>) -> bool {
+    flag(
+        children(document.root_element(), "configuration").next(),
+        "verify-signatures",
+        false,
+    )
 }
 
 pub fn parse(text: &str) -> Result<Document<'_>, VerificationError> {
@@ -115,7 +159,7 @@ fn checked(root: Node<'_, '_>) -> Result<(), VerificationError> {
 }
 
 impl<'d> Verification<'d> {
-    pub fn new(document: &'d Document<'d>) -> Result<Self, VerificationError> {
+    pub fn new(document: &'d Document<'d>, dir: &Path) -> Result<Self, VerificationError> {
         let root = document.root_element();
         checked(root)?;
         let configuration = children(root, "configuration").next();
@@ -137,6 +181,7 @@ impl<'d> Verification<'d> {
             components,
             verify_metadata: flag(configuration, "verify-metadata", true),
             trusted,
+            keys: Keys::new(configuration, dir)?,
         })
     }
 
@@ -144,54 +189,69 @@ impl<'d> Verification<'d> {
         self.verify_metadata
     }
 
-    fn is_trusted(&self, (group, name, version): (&str, &str, &str), file: &str) -> bool {
-        let matches = |matcher: &Option<Matcher<'_>>, value: &str| {
-            matcher.as_ref().is_none_or(|matcher| match matcher {
-                Matcher::Exact(expected) => *expected == value,
-                Matcher::Pattern(pattern) => pattern.is_match(value),
-            })
-        };
-        self.trusted.iter().any(|trusted| {
-            matches(&trusted.group, group)
-                && matches(&trusted.name, name)
-                && matches(&trusted.version, version)
-                && matches(&trusted.file, file)
-        })
+    pub const fn verifies_signatures(&self) -> bool {
+        self.keys.verifies()
     }
 
-    pub fn verify(&self, coordinates: (&str, &str, &str), file: &str, path: &Path) -> Option<Problem> {
-        self.problem(coordinates, file, path)
-            .filter(|_| !self.is_trusted(coordinates, file))
+    pub const fn key_servers_disabled(&self) -> bool {
+        self.keys.servers_disabled()
     }
 
-    fn problem(&self, (group, name, version): (&str, &str, &str), file: &str, path: &Path) -> Option<Problem> {
-        if !path.is_file() {
-            return Some(Problem::Deleted);
+    pub fn verify(
+        &mut self,
+        (coordinates, file): ((&str, &str, &str), &str),
+        (path, signature): (&Path, Option<&Path>),
+        download: &mut impl FnMut(&str, &str) -> Option<PathBuf>,
+        report: &mut impl FnMut(Problem),
+    ) {
+        if self.trusted.iter().any(|trusted| trusted.matches(coordinates, file)) {
+            return;
         }
-        let key = (group, name, version);
-        let first = self.components.partition_point(|&(known, _)| known < key);
+        if !path.is_file() {
+            return report(Problem::Deleted);
+        }
+        let first = self.components.partition_point(|&(known, _)| known < coordinates);
         let declared = self.components[first..]
             .iter()
-            .take_while(|&&(known, _)| known == key)
+            .take_while(|&&(known, _)| known == coordinates)
             .flat_map(|&(_, component)| children(component, "artifact"))
             .find(|artifact| artifact.attribute("name") == Some(file));
-        let mut checksums = declared
+        let checksums = declared
             .into_iter()
             .flat_map(|artifact| artifact.children())
             .filter_map(|checksum| Kind::parse(checksum.tag_name().name()).map(|kind| (kind, checksum)));
-        if checksums.clone().next().is_none() {
-            return Some(Problem::Missing);
+        let signed = signature.map(|signature| {
+            self.keys
+                .check((coordinates, file), declared, (path, signature), download)
+        });
+        match (declared, signed) {
+            (Some(_), None) if self.keys.verifies() => report(Problem::Unsigned),
+            (_, Some(Some(problem))) => {
+                report(problem);
+                if problem.is_fatal() {
+                    return;
+                }
+            }
+            (Some(_), Some(None)) if checksums.clone().next().is_none() => return,
+            (None, Some(None)) => return,
+            (Some(_), None | Some(None)) | (None, None) => {}
+        }
+        if declared.is_none() || checksums.clone().next().is_none() {
+            return report(Problem::Missing);
         }
         let Some(digest) = Kind::digests(path, checksums.clone().map(|(kind, _)| kind)) else {
-            return Some(Problem::Deleted);
+            return report(Problem::Deleted);
         };
-        checksums.find_map(|(kind, checksum)| {
-            let actual = digest(kind)?;
-            let accepted = checksum.attribute("value").is_some_and(|value| actual.matches(value))
-                || children(checksum, "also-trust")
-                    .filter_map(|also| also.attribute("value"))
-                    .any(|value| actual.matches(value));
-            (!accepted).then_some(Problem::Checksum)
-        })
+        checksums.for_each(|(kind, checksum)| {
+            let accepted = digest(kind).is_some_and(|actual| {
+                checksum.attribute("value").is_some_and(|value| actual.matches(value))
+                    || children(checksum, "also-trust")
+                        .filter_map(|also| also.attribute("value"))
+                        .any(|value| actual.matches(value))
+            });
+            if !accepted {
+                report(Problem::Checksum);
+            }
+        });
     }
 }

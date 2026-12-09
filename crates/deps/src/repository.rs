@@ -13,7 +13,10 @@ use std::{
 use raddle_model::{Build, IvyRepository, ProjectId, Repository};
 
 use super::{
-    config::{self, GROUP_SEPARATOR, METADATA_FILE, MODULE_EXTENSION, MODULE_SEPARATOR, PATH_SEPARATOR, POM_EXTENSION},
+    config::{
+        self, GROUP_SEPARATOR, KEY_STORE, METADATA_FILE, MODULE_EXTENSION, MODULE_SEPARATOR, PATH_SEPARATOR,
+        POM_EXTENSION, SIGNATURE_EXTENSION,
+    },
     descriptor::{self, Attribute, VariantFile},
     error::{self, Failure, Location},
     version,
@@ -219,6 +222,33 @@ impl<'b> Repositories<'b> {
             Ok(false) => None,
             Err(message) => Some((index, Err(Failure::Local(message)))),
         })
+    }
+
+    pub fn signature(
+        &self,
+        repository: usize,
+        key: (&str, &str, &str),
+        locate: impl FnOnce(Root<'_>) -> Vec<Location>,
+    ) -> Option<PathBuf> {
+        let root = self.root(repository).ok()?;
+        locate(root).into_iter().find_map(|location| {
+            let signed = match location {
+                Location::Path(path) => {
+                    let mut path = path.into_os_string();
+                    path.push(SIGNATURE_EXTENSION);
+                    Location::Path(path.into())
+                }
+                Location::Url(mut url) => {
+                    url.push_str(SIGNATURE_EXTENSION);
+                    Location::Url(url)
+                }
+            };
+            self.fetch(repository, &signed, key).ok().flatten().map(Cow::into_owned)
+        })
+    }
+
+    pub fn key(&self, url: &str, id: &str) -> Option<PathBuf> {
+        self.remote.fetch(url, &[KEY_STORE, id], None).ok().flatten()
     }
 
     pub fn fetch<'l>(

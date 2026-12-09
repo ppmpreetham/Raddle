@@ -111,7 +111,7 @@ fn table(out: &mut impl Write, rows: &[Row]) -> fmt::Result {
             if column + 1 < values.len() {
                 write!(out, "{pad}|{pad}")?;
             }
-            Ok(())
+            Ok::<(), fmt::Error>(())
         })?;
         write!(out, "{pad}|")
     };

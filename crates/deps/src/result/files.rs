@@ -5,23 +5,25 @@ use std::{
 
 use itertools::Either;
 
-use raddle_model::{Build, ConfigurationId, Declared, FilePattern, Projects};
+use raddle_model::{Build, ConfigurationId, Declared, FilePattern, ProjectId, Projects};
 
 use super::{
     builder::{NodeId, Resolution, Visit},
     config::{
-        JAR_EXTENSION, JAR_PACKAGINGS, LEGACY_CONFIGURATIONS, MODULE_SEPARATOR, PLACEHOLDER_END, PLACEHOLDER_START,
-        POM_EXTENSION, VERIFICATION_DECLARATION, VERIFICATION_DOCS, VERIFICATION_LENIENT, VERIFICATION_OFF,
-        VERIFICATION_ORIGIN, VERIFICATION_PROPERTY, VERIFICATION_ROOT, VERIFICATION_UNSUPPORTED,
+        JAR_EXTENSION, JAR_PACKAGINGS, LEGACY_CONFIGURATIONS, MODULE_EXTENSION, MODULE_SEPARATOR, PLACEHOLDER_END,
+        PLACEHOLDER_START, POM_EXTENSION, VERIFICATION_DECLARATION, VERIFICATION_DOCS, VERIFICATION_LENIENT,
+        VERIFICATION_OFF, VERIFICATION_ORIGIN, VERIFICATION_PROPERTY, VERIFICATION_ROOT, VERIFICATION_UNSUPPORTED,
     },
-    descriptor::{Artifact, Coordinates, Metadata, VariantFile},
+    descriptor::{Artifact, Coordinates, Metadata, Variant, VariantFile},
     error::{Failure, ResolveError, VerificationError},
     repository, transform, verification, xml,
 };
 
+mod located;
 mod verified;
 mod written;
 
+use located::{descriptors, file_type, legacy_type, module_files, variant_file, variant_kind};
 use verified::Sink;
 
 pub enum File<'b> {
@@ -45,6 +47,10 @@ pub fn into_files<'b: 'r, 'r>(
     let resolution = resolution.into_failure().map_err(failed)?;
     let project = build.configurations().get(configuration).project();
     let registrations = transform::registrations(resolution.arena(), build.strategies().transforms(project));
+    let text = verified::text(build)?;
+    let document = text.as_deref().map(verification::parse).transpose()?;
+    let signing =
+        document.as_ref().is_some_and(verification::signs) && build.properties().writes().verification.is_empty();
     let mut sink = Sink::default();
     resolution
         .nodes()
@@ -82,7 +88,7 @@ pub fn into_files<'b: 'r, 'r>(
                 );
                 let selected = transform::select(&resolution, registrations, names, attributes)?;
                 let start = sink.next_index();
-                module_files(&resolution, node, (module, version, metadata), &mut sink)?;
+                module_files((&resolution, signing), node, (module, version, metadata), &mut sink)?;
                 sink.transformed(start, selected);
                 Ok(())
             }
@@ -93,11 +99,7 @@ pub fn into_files<'b: 'r, 'r>(
                 variant,
             } => {
                 sink.read(metadata);
-                let kind = if metadata.maven.is_some() || variant.ivy.is_some() {
-                    "configuration"
-                } else {
-                    "variant"
-                };
+                let kind = variant_kind(metadata, variant);
                 let types = variant.files.iter().map(file_type);
                 let attributes = transform::typed(resolution.arena(), variant.attributes, types);
                 let names = (
@@ -107,7 +109,13 @@ pub fn into_files<'b: 'r, 'r>(
                 let selected = transform::select(&resolution, registrations, names, attributes)?;
                 let start = sink.next_index();
                 variant.files.iter().try_for_each(|file| {
-                    variant_file(&resolution, metadata.repository, (module, version), file, &mut sink)
+                    variant_file(
+                        (&resolution, signing),
+                        metadata.repository,
+                        (module, version),
+                        file,
+                        &mut sink,
+                    )
                 })?;
                 sink.transformed(start, selected);
                 Ok(())
@@ -116,7 +124,23 @@ pub fn into_files<'b: 'r, 'r>(
         })
         .map_err(failed)?;
     let pending = sink.pending();
-    let files = sink.verified(build, configuration)?;
+    let files = sink.verified(
+        (build, configuration),
+        document.as_ref(),
+        |coordinates, file, repository| {
+            resolution.signature(repository, coordinates, |root| descriptors(root, coordinates, file))
+        },
+        |url, id| resolution.key(url, id),
+    )?;
+    applied(files, &pending, registrations, (build, project)).map_err(failed)
+}
+
+fn applied<'b>(
+    files: Vec<File<'b>>,
+    pending: &[transform::Pending<'_>],
+    registrations: &[transform::Registration<'_>],
+    (build, project): (&Build, ProjectId),
+) -> Result<Vec<File<'b>>, Failure> {
     if pending.is_empty() {
         return Ok(files);
     }
@@ -127,126 +151,16 @@ pub fn into_files<'b: 'r, 'r>(
     for (index, file) in files.into_iter().enumerate() {
         match (pending.next_if(|&&(at, ..)| at == index), file) {
             (Some(transformed), File::Path(path)) => {
-                let outputs = transform::run(registrations, transformed, path, context).map_err(failed)?;
-                applied.extend(outputs.into_iter().map(File::Path));
+                applied.extend(
+                    transform::run(registrations, transformed, path, context)?
+                        .into_iter()
+                        .map(File::Path),
+                );
             }
             (_, file) => applied.push(file),
         }
     }
     Ok(applied)
-}
-
-fn legacy_type(packaging: &str) -> &str {
-    let placeholder = packaging.starts_with(PLACEHOLDER_START) && packaging.ends_with(PLACEHOLDER_END);
-    if packaging == POM_EXTENSION || JAR_PACKAGINGS.contains(&packaging) || placeholder {
-        JAR_EXTENSION
-    } else {
-        packaging
-    }
-}
-
-fn file_type<'r>(file: &VariantFile<'r>) -> &'r str {
-    file.ivy.map_or_else(|| transform::extension(file.name), |ivy| ivy.kind)
-}
-
-fn module_files<'r>(
-    resolution: &Resolution<'r>,
-    node: NodeId,
-    (module, version, metadata): (Coordinates<'r>, &'r str, &'r Metadata<'r>),
-    sink: &mut Sink<'_, 'r>,
-) -> Result<(), Failure> {
-    let mut artifacts = resolution.artifacts(node).map(Some).peekable();
-    if artifacts.peek().is_some() {
-        return artifacts.try_for_each(|artifact| module_file(resolution, metadata, (module, version), artifact, sink));
-    }
-    if metadata.relocated {
-        return Ok(());
-    }
-    match metadata.files {
-        Some(declared) => declared
-            .iter()
-            .try_for_each(|file| variant_file(resolution, metadata.repository, (module, version), file, sink)),
-        None => module_file(resolution, metadata, (module, version), None, sink),
-    }
-}
-
-fn variant_file<'r>(
-    resolution: &Resolution<'_>,
-    repository: usize,
-    (module, version): (Coordinates<'r>, &'r str),
-    file: &VariantFile<'r>,
-    sink: &mut Sink<'_, 'r>,
-) -> Result<(), Failure> {
-    let lookup = |file: &VariantFile<'_>| {
-        resolution.find(repository, (module.group, module.name, version), |root| {
-            repository::variant_file(root, module.group, module.name, version, file)
-        })
-    };
-    let found = match (lookup(file)?, file.fallback) {
-        (Err(mut locations), Some(fallback)) => lookup(&VariantFile {
-            name: fallback,
-            url: fallback,
-            fallback: None,
-            ..*file
-        })?
-        .map(|path| (path, fallback))
-        .map_err(|more| {
-            locations.extend(more);
-            locations
-        }),
-        (found, _) => found.map(|path| (path, file.name)),
-    };
-    match found {
-        Ok((path, name)) => {
-            sink.push((path, name), (module, version, repository));
-            Ok(())
-        }
-        Err(_) if file.optional => Ok(()),
-        Err(locations) => Err(Failure::Artifact {
-            file: file.name.to_owned(),
-            notation: format!("{module}{MODULE_SEPARATOR}{version}"),
-            locations,
-        }),
-    }
-}
-
-fn module_file<'r>(
-    resolution: &Resolution<'r>,
-    metadata: &Metadata<'_>,
-    (module, version): (Coordinates<'r>, &'r str),
-    artifact: Option<Artifact<'_>>,
-    sink: &mut Sink<'_, 'r>,
-) -> Result<(), Failure> {
-    let classifier = artifact.and_then(|artifact| artifact.classifier);
-    let extension = artifact.and_then(|artifact| artifact.extension);
-    let optional = artifact.is_none() && metadata.packaging == POM_EXTENSION;
-    let found = resolution.find(metadata.repository, (module.group, module.name, version), |root| {
-        repository::artifacts(
-            root,
-            module.group,
-            module.name,
-            version,
-            classifier,
-            extension.unwrap_or(JAR_EXTENSION),
-        )
-    })?;
-    match found {
-        Ok(path) => {
-            let (separator, classifier) = classifier.map_or(("", ""), |classifier| ("-", classifier));
-            let extension = extension.unwrap_or(JAR_EXTENSION);
-            let name = bumpalo::format!(in resolution.arena(), "{}-{}{}{}.{}", module.name, version, separator, classifier, extension);
-            sink.push((path, name.into_bump_str()), (module, version, metadata.repository));
-            Ok(())
-        }
-        Err(_) if optional => Ok(()),
-        Err(candidates) => Err(Failure::Artifact {
-            file: candidates
-                .first()
-                .map_or_default(|candidate| candidate.file_name().to_owned()),
-            notation: format!("{module}{MODULE_SEPARATOR}{version}"),
-            locations: candidates,
-        }),
-    }
 }
 
 fn declared_files(build: &Build, configuration: ConfigurationId) -> impl Iterator<Item = File<'_>> {

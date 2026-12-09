@@ -1,12 +1,39 @@
+use std::path::PathBuf;
+
 use super::{
     config::MODULE_SEPARATOR,
     descriptor::{Coordinates, Metadata, Target},
     entities::{Choice, ComponentKey, IdResult, ModuleId, SelectorId},
-    error::{Failure, Reason},
+    error::{Failure, Location, Reason},
     metadata,
+    repository::Root,
     state::ResolveState,
     version::{Constraint, Requested, Selector, compare},
 };
+
+impl ResolveState<'_> {
+    pub fn find(
+        &self,
+        repository: usize,
+        key: (&str, &str, &str),
+        locate: impl FnOnce(Root<'_>) -> Vec<Location>,
+    ) -> Result<Result<PathBuf, Vec<Location>>, Failure> {
+        self.repositories.find(repository, key, locate)
+    }
+
+    pub fn signature(
+        &self,
+        repository: usize,
+        key: (&str, &str, &str),
+        locate: impl FnOnce(Root<'_>) -> Vec<Location>,
+    ) -> Option<PathBuf> {
+        self.repositories.signature(repository, key, locate)
+    }
+
+    pub fn key(&self, url: &str, id: &str) -> Option<PathBuf> {
+        self.repositories.key(url, id)
+    }
+}
 
 impl<'a> ResolveState<'a> {
     pub fn has_rejects(&self, module: ModuleId) -> bool {

@@ -264,3 +264,131 @@ fn verification_off_never_reads_the_metadata_file() {
     let files = raddle_deps::files(&build, compile).expect("a malformed file is ignored when verification is off");
     assert_eq!(files.len(), 1);
 }
+
+const SIGNATURES: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/a/1/a-1.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>
+    --- repo/g/b/1/b-1.pom
+    <project><groupId>g</groupId><artifactId>b</artifactId><version>1</version></project>
+    --- repo/g/c/1/c-1.pom
+    <project><groupId>g</groupId><artifactId>c</artifactId><version>1</version></project>
+    --- repo/g/d/1/d-1.pom
+    <project><groupId>g</groupId><artifactId>d</artifactId><version>1</version></project>
+    --- repo/g/e/1/e-1.pom
+    <project><groupId>g</groupId><artifactId>e</artifactId><version>1</version></project>
+    --- repo/g/f/1/f-1.pom
+    <project><groupId>g</groupId><artifactId>f</artifactId><version>1</version></project>
+    --- repo/g/a/1/a-1.jar.asc
+    -----BEGIN PGP SIGNATURE-----
+
+    iHUEABYIAB0WIQRrzJ3M/eBX0GwxZ5x7WObLTVrQXQUCaxktygAKCRB7WObLTVrQ
+    XaQsAQCz2KrTxZazZCYsF5axrKCqHRHBaWa1fvstbqq66xfFJAD/UWhBFNy/IrPW
+    bLLiHN6xb+1BZQg+sRcuFgkLlxIsHgg=
+    =0UO/
+    -----END PGP SIGNATURE-----
+    --- repo/g/b/1/b-1.jar.asc
+    -----BEGIN PGP SIGNATURE-----
+
+    iHUEABYIAB0WIQRrzJ3M/eBX0GwxZ5x7WObLTVrQXQUCaxktygAKCRB7WObLTVrQ
+    XXDSAP9+ZqIclqbvr/Q8tjFuzAyJh4moCFZkbSh/L3sFaKWjqAD6A8jEuKSeI/7U
+    3T7C6fiiCG5oe5PPYx1Ly6hC3PY75gA=
+    =Yedp
+    -----END PGP SIGNATURE-----
+    --- repo/g/c/1/c-1.jar.asc
+    -----BEGIN PGP SIGNATURE-----
+
+    iHUEABYIAB0WIQRrzJ3M/eBX0GwxZ5x7WObLTVrQXQUCaxktygAKCRB7WObLTVrQ
+    XR64AQD71EGERTzSFSCPtg3mhjhEPLsDsP3kUpN3A8Ykg4HauwEA3i8pQJ/YPaEN
+    PmIm+K+T8knapR3HX4fgp7PnvlC4ugg=
+    =wzih
+    -----END PGP SIGNATURE-----
+    --- repo/g/e/1/e-1.jar.asc
+    -----BEGIN PGP SIGNATURE-----
+
+    iHUEABYIAB0WIQSIAn1q/roVUf845vHjKU1I5KJkVgUCaxktygAKCRDjKU1I5KJk
+    VmfHAQDiv53UG3suU7dI5jHpJ2nb0nGnXLmsnP/Gnu8UouNQywD+KVWOHMcqM7mQ
+    JZA1e0RIKkTUIu2GQijeVay+MgZzTgQ=
+    =rAmw
+    -----END PGP SIGNATURE-----
+    --- repo/g/f/1/f-1.jar.asc
+    -----BEGIN PGP SIGNATURE-----
+
+    iHUEABYIAB0WIQRrzJ3M/eBX0GwxZ5x7WObLTVrQXQUCaxktygAKCRB7WObLTVrQ
+    XVB2AQCuVz72sCtcpIsZKHXjTbWPnPIKenuZQZdcbFm8jNC3LQD+JFqI7I28pyE/
+    1sGSQF9kWcI8JWW8qfgSbDM1iT0egAM=
+    =Miyj
+    -----END PGP SIGNATURE-----
+    --- gradle/verification-keyring.keys
+    -----BEGIN PGP PUBLIC KEY BLOCK-----
+
+    mDMEaxktwxYJKwYBBAHaRw8BAQdAm1rePjUEUKTFXbHSiAGNMwerNO5K7ua1uFGk
+    50eXwJm0IFJhZGRsZSBPbmUgPG9uZUBleGFtcGxlLmludmFsaWQ+iJAEExYIADgW
+    IQRrzJ3M/eBX0GwxZ5x7WObLTVrQXQUCaxktwwIbAwULCQgHAgYVCgkICwIEFgID
+    AQIeAQIXgAAKCRB7WObLTVrQXd6aAQDIK5vWXq0vlf1lb0uGn0k3pPRUzPQnLiGp
+    a954cNebFQD/ZmrMgFSIn2bV41mPXysWqV1S/aRt7UgNTE/RN05NAwg=
+    =p0uK
+    -----END PGP PUBLIC KEY BLOCK-----
+    --- gradle/verification-metadata.xml
+    <verification-metadata>
+      <configuration>
+        <verify-metadata>false</verify-metadata>
+        <verify-signatures>true</verify-signatures>
+        <key-servers enabled="false"/>
+        <trusted-keys>
+          <trusted-key id="6BCC9DCCFDE057D06C31679C7B58E6CB4D5AD05D" group="g" name="a"/>
+        </trusted-keys>
+      </configuration>
+      <components>
+        <component group="g" name="d" version="1">
+          <artifact name="d-1.jar"/>
+        </component>
+        <component group="g" name="f" version="1">
+          <artifact name="f-1.jar"><ignored-keys><ignored-key id="6bcc9dccfde057d06c31679c7b58e6cb4d5ad05d"/></ignored-keys></artifact>
+        </component>
+      </components>
+    </verification-metadata>
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.trusted]
+    [configurations.untrusted]
+    [configurations.tampered]
+    [configurations.unsigned]
+    [configurations.unknown]
+    [configurations.ignored]
+    [dependencies]
+    trusted = ["g:a:1"]
+    untrusted = ["g:b:1"]
+    tampered = ["g:c:1"]
+    unsigned = ["g:d:1"]
+    unknown = ["g:e:1"]
+    ignored = ["g:f:1"]
+"#};
+
+#[test]
+fn signature_verification_checks_like_gradle() {
+    let dir = unpack(SIGNATURES).expect("fixture unpacks");
+    for (name, content) in [
+        ("a", "a1"),
+        ("b", "b1"),
+        ("c", "c1"),
+        ("d", "d1"),
+        ("e", "e1"),
+        ("f", "f1"),
+    ] {
+        std::fs::write(dir.path().join(format!("repo/g/{name}/1/{name}-1.jar")), content).expect("artifact is written");
+    }
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let configurations = build.configurations();
+    let files = configurations
+        .of(Projects::ROOT)
+        .map(|id| match raddle_deps::files(&build, id) {
+            Ok(files) => format!("{}: {} files", configurations.get(id).name(), files.len()),
+            Err(error) => std::iter::successors(std::error::Error::source(&error), |&cause| cause.source())
+                .fold(error.to_string(), |message, cause| format!("{message}\n> {cause}")),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_fixture_snapshot!(SIGNATURES, format!("{files}\n"));
+}

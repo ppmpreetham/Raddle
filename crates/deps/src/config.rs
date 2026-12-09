@@ -191,6 +191,7 @@ pub(crate) const VERIFICATION_UNSUPPORTED: [&str; 6] = [
 ];
 pub(crate) const DIGEST_BUFFER: usize = 8192;
 pub(crate) const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
+pub(crate) const HEX_UPPER: &[u8; 16] = b"0123456789ABCDEF";
 
 pub(crate) const ARTIFACT_TYPE: &str = "artifactType";
 pub(crate) const TRANSFORMS_STORE: &str = "caches/raddle-transforms-1";
@@ -198,3 +199,17 @@ pub(crate) const TRANSFORMED_DIR: &str = "transformed";
 pub(crate) const TRANSFORM_INPUT: &str = "{input}";
 pub(crate) const TRANSFORM_OUTPUT: &str = "{output}";
 pub(crate) const UNZIP_TRANSFORM: &str = "UnzipTransform";
+
+pub(crate) const SIGNATURE_EXTENSION: &str = ".asc";
+pub(crate) const KEYRING_FILES: [&str; 2] = ["verification-keyring.gpg", "verification-keyring.keys"];
+pub(crate) const KEY_SERVERS: [&str; 4] = [
+    "hkp://ha.pool.sks-keyservers.net",
+    "https://keyserver.ubuntu.com",
+    "https://keys.openpgp.org",
+    "https://pgp.mit.edu",
+];
+pub(crate) const HKP_SCHEME: &str = "hkp://";
+pub(crate) const HKP_PORT: &str = "11371";
+pub(crate) const KEY_LOOKUP: &str = "/pks/lookup?op=get&options=mr&search=0x";
+pub(crate) const KEY_STORE: &str = "raddle-keys";
+pub(crate) const MINIMUM_FINGERPRINT: usize = 40;

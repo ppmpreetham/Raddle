@@ -37,6 +37,7 @@ insta = "1.49"
 miette = { version = "7.6", features = ["fancy"] }
 petgraph = { version = "0.8", default-features = false, features = ["graphmap", "std"] }
 parking_lot = "0.13"
+pgp = { version = "0.22", default-features = false }
 postcard = { version = "1.1", features = ["use-std"] }
 proptest = "1.12"
 regex = "1.13"
