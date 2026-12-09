@@ -234,3 +234,33 @@ fn verification_metadata_is_written_like_gradle() {
         .expect("metadata is written");
     assert_fixture_snapshot!(WRITE, written);
 }
+
+const OFF: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/a/1/a-1.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>
+    --- repo/g/a/1/a-1.jar
+    a1
+    --- gradle/verification-metadata.xml
+    <verification-metadata><components>
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.compile]
+    [dependencies]
+    compile = ["g:a:1"]
+"#};
+
+#[test]
+fn verification_off_never_reads_the_metadata_file() {
+    let dir = unpack(OFF).expect("fixture unpacks");
+    let start = StartParameter::default().verification(Some("off".to_owned()));
+    let (build, _) = load(dir.path(), start).expect("build loads");
+    let compile = build
+        .configurations()
+        .of(Projects::ROOT)
+        .next()
+        .expect("compile exists");
+    let files = raddle_deps::files(&build, compile).expect("a malformed file is ignored when verification is off");
+    assert_eq!(files.len(), 1);
+}

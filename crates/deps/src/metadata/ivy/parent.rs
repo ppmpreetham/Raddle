@@ -1,5 +1,4 @@
 use std::{
-    fs,
     io::ErrorKind,
     path::{Path, PathBuf},
 };
@@ -11,7 +10,7 @@ use super::{
     Failure, Repositories,
     config::{IVY_EXTEND_ALL, IVY_LIST_SEPARATOR, IVY_PARENT_LOCATION},
     read::element,
-    repository,
+    read_in, repository,
 };
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -72,12 +71,12 @@ impl Extends<'_> {
     }
 
     fn parsed<'a>(&self, arena: &'a Bump, path: &Path) -> Result<Option<Document<'a>>, Failure> {
-        let text = match fs::read_to_string(path) {
+        let text = match read_in(arena, path) {
             Ok(text) => text,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
             Err(_) => return Err(Failure::Local(self.describe())),
         };
-        Document::parse(arena.alloc_str(&text))
+        Document::parse(text)
             .map(Some)
             .map_err(|_| Failure::Local(self.describe()))
     }
@@ -97,12 +96,19 @@ impl Extends<'_> {
         }
         let key = (self.organisation, self.module, self.revision);
         for (index, root) in repositories.roots() {
-            let Some(candidates) = repository::ivy_descriptors(root?, self.organisation, self.module, self.revision)
-            else {
+            let Some(candidates) = repository::ivy_descriptors(
+                root.map_err(|_| Failure::Local(self.describe()))?,
+                self.organisation,
+                self.module,
+                self.revision,
+            ) else {
                 continue;
             };
             for candidate in candidates {
-                let Some(path) = repositories.fetch(index, &candidate, key)? else {
+                let Some(path) = repositories
+                    .fetch(index, &candidate, key)
+                    .map_err(|_| Failure::Local(self.describe()))?
+                else {
                     continue;
                 };
                 let document = self

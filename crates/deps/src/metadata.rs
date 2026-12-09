@@ -1,4 +1,9 @@
-use std::{fmt, fs, path::Path};
+use std::{
+    fmt,
+    fs::{self, File},
+    io,
+    path::Path,
+};
 
 use bumpalo::{Bump, collections::Vec as ArenaVec};
 
@@ -150,4 +155,16 @@ fn described<'a>(
         bumpalo::format!(in arena, "{}", file).into_bump_str(),
         arena.alloc_str(path),
     ))
+}
+
+fn read_in<'a>(arena: &'a Bump, path: &Path) -> io::Result<&'a str> {
+    let mut file = File::open(path)?;
+    let size = file
+        .metadata()
+        .map_or(0, |metadata| usize::try_from(metadata.len()).unwrap_or(0));
+    let mut bytes = ArenaVec::with_capacity_in(size, arena);
+    io::copy(&mut file, &mut bytes)?;
+    bumpalo::collections::String::from_utf8(bytes)
+        .map(bumpalo::collections::String::into_bump_str)
+        .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))
 }

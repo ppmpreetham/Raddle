@@ -8,10 +8,9 @@ use std::{
 use roxmltree::{Document, Node, NodeType};
 
 use super::{
-    VERIFICATION_DECLARATION, VERIFICATION_ORIGIN, VERIFICATION_PGP, VERIFICATION_ROOT, VERIFICATION_UNSUPPORTED,
-    VerificationError,
+    VERIFICATION_DECLARATION, VERIFICATION_ORIGIN, VERIFICATION_ROOT, VERIFICATION_UNSUPPORTED, VerificationError,
     verification::{self, Digest, Kind},
-    xml::{Escaped, Indent, children, flag},
+    xml::{Escaped, Indent, Safe, children, flag},
 };
 
 pub type Entry<'w> = ((&'w str, &'w str, &'w str), &'w str, &'w Path, bool);
@@ -48,7 +47,6 @@ struct Checksum<'w> {
     also: Vec<Value<'w>>,
 }
 
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct Trust<'w> {
     regex: bool,
     group: Option<&'w str>,
@@ -56,6 +54,12 @@ struct Trust<'w> {
     version: Option<&'w str>,
     file: Option<&'w str>,
     reason: Option<&'w str>,
+}
+
+impl Trust<'_> {
+    const fn key(&self) -> (bool, Option<&str>, Option<&str>, Option<&str>, Option<&str>) {
+        (self.regex, self.group, self.name, self.version, self.file)
+    }
 }
 
 type Artifacts<'w> = BTreeMap<&'w str, BTreeMap<Kind, Checksum<'w>>>;
@@ -124,7 +128,7 @@ fn read<'w>(document: Option<&'w Document<'w>>) -> Result<Written<'w>, Verificat
             reason: trust.attribute("reason"),
         })
         .collect::<Vec<_>>();
-    trusted.sort();
+    trusted.sort_by(|left, right| left.key().cmp(&right.key()));
     Ok(Written {
         verify_metadata: flag(configuration, "verify-metadata", true),
         verify_signatures: flag(configuration, "verify-signatures", false),
@@ -162,7 +166,7 @@ fn render(written: &Written<'_>, out: &mut String) -> fmt::Result {
         } else {
             " "
         };
-        writeln!(out, "<!--{open}{}{close}-->", Escaped(comment))
+        writeln!(out, "<!--{open}{}{close}-->", Safe(comment))
     })?;
     writeln!(out, "{VERIFICATION_ROOT}")?;
     writeln!(out, "{}<configuration>", Indent(1))?;
@@ -246,24 +250,22 @@ fn component(out: &mut String, (group, name, version): (&str, &str, &str), artif
     writeln!(out, "{}</component>", Indent(2))
 }
 
-fn kinds(requested: &[String]) -> Result<impl Iterator<Item = Kind> + Clone, VerificationError> {
-    let pgp = requested.iter().any(|kind| kind == VERIFICATION_PGP);
-    match (pgp, requested.len()) {
-        (true, 1) => Err(VerificationError::PgpFallback),
-        (true, _) => Err(VerificationError::Pgp),
-        (false, _) => Ok(requested.iter().filter_map(|kind| Kind::parse(kind))),
-    }
-}
-
-fn add<'w>(written: &mut Written<'w>, kinds: impl Iterator<Item = Kind>, (coordinates, file, path, _): Entry<'w>) {
+fn add<'w>(
+    written: &mut Written<'w>,
+    kinds: impl Iterator<Item = Kind> + Clone,
+    (coordinates, file, path, _): Entry<'w>,
+) {
     let checksums = written
         .components
         .entry(coordinates)
         .or_default()
         .entry(file)
         .or_default();
+    let Some(digest) = Kind::digests(path, kinds.clone()) else {
+        return;
+    };
     kinds.for_each(|kind| {
-        let Some(actual) = kind.digest(path) else {
+        let Some(actual) = digest(kind) else {
             return;
         };
         let checksum = checksums.entry(kind).or_default();
@@ -282,7 +284,7 @@ pub fn write<'w>(
     existing: Option<&'w Document<'w>>,
     entries: impl Iterator<Item = Entry<'w>>,
 ) -> Result<(), VerificationError> {
-    let kinds = kinds(requested)?;
+    let kinds = Kind::requested(requested)?;
     let mut written = read(existing)?;
     let metadata = written.verify_metadata;
     entries

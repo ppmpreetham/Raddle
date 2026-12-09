@@ -3,7 +3,7 @@ mod parent;
 mod read;
 mod variant;
 
-use std::{borrow::Cow, fs, path::Path};
+use std::{borrow::Cow, path::Path};
 
 use bumpalo::{Bump, collections::Vec as ArenaVec};
 use roxmltree::{Document, Node};
@@ -19,7 +19,7 @@ use super::{
     config::{IVY_DESCRIPTOR, IVY_EXTENSION, PARENT_DEPTH},
     described, descriptor,
     descriptor::Metadata,
-    error, repository, version,
+    error, read_in, repository, version,
 };
 
 struct Level<'d> {
@@ -136,9 +136,11 @@ pub fn read<'a>(
         path: path.to_path_buf(),
         message,
     };
-    let text = fs::read_to_string(path).map_err(|error| failed(error.to_string()))?;
-    let document = Document::parse(arena.alloc_str(&text)).map_err(|error| failed(error.to_string()))?;
-    let mut documents = vec![document];
+    let scratch = Bump::new();
+    let text = read_in(arena, path).map_err(|error| failed(error.to_string()))?;
+    let document = Document::parse(text).map_err(|error| failed(error.to_string()))?;
+    let mut documents = ArenaVec::with_capacity_in(PARENT_DEPTH, &scratch);
+    documents.push(document);
     let file = format_args!("{IVY_DESCRIPTOR}-{version}.{IVY_EXTENSION}");
     let mut descriptors = ArenaVec::from_iter_in(described(arena, (group, name, version), file, path), arena);
     let mut base = Cow::Borrowed(path);
@@ -161,7 +163,6 @@ pub fn read<'a>(
         documents.push(document);
         base = Cow::Owned(parent);
     }
-    let scratch = Bump::new();
     let coordinates = (&*arena.alloc_str(group), &*arena.alloc_str(version));
     let metadata = parse(arena, &scratch, &documents, index, coordinates).map_err(|error| failed(error.to_string()))?;
     Ok(arena.alloc(Metadata {

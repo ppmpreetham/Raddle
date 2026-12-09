@@ -12,7 +12,7 @@ use regex::Regex;
 use roxmltree::{Document, Node};
 
 use super::{
-    config::{DIGEST_BUFFER, HEX_DIGITS, VERIFICATION_FILE},
+    config::{DIGEST_BUFFER, HEX_DIGITS, VERIFICATION_FILE, VERIFICATION_PGP},
     error::VerificationError,
     xml::{children, flag},
 };
@@ -42,8 +42,10 @@ struct Trusted<'d> {
     file: Option<Matcher<'d>>,
 }
 
+type Indexed<'d> = ((&'d str, &'d str, &'d str), Node<'d, 'd>);
+
 pub struct Verification<'d> {
-    root: Node<'d, 'd>,
+    components: Vec<Indexed<'d>>,
     verify_metadata: bool,
     trusted: Vec<Trusted<'d>>,
 }
@@ -123,8 +125,16 @@ impl<'d> Verification<'d> {
             .flat_map(|artifacts| children(artifacts, "trust"))
             .map(trusted)
             .collect::<Result<_, _>>()?;
+        let mut components = children(root, "components")
+            .flat_map(|components| children(components, "component"))
+            .map(|component| {
+                let attribute = |name| component.attribute(name).unwrap_or_default();
+                ((attribute("group"), attribute("name"), attribute("version")), component)
+            })
+            .collect::<Vec<_>>();
+        components.sort_by_key(|&(key, _)| key);
         Ok(Self {
-            root,
+            components,
             verify_metadata: flag(configuration, "verify-metadata", true),
             trusted,
         })
@@ -158,25 +168,25 @@ impl<'d> Verification<'d> {
         if !path.is_file() {
             return Some(Problem::Deleted);
         }
-        let declared = children(self.root, "components")
-            .flat_map(|components| children(components, "component"))
-            .filter(|component| {
-                component.attribute("group") == Some(group)
-                    && component.attribute("name") == Some(name)
-                    && component.attribute("version") == Some(version)
-            })
-            .flat_map(|component| children(component, "artifact"))
+        let key = (group, name, version);
+        let first = self.components.partition_point(|&(known, _)| known < key);
+        let declared = self.components[first..]
+            .iter()
+            .take_while(|&&(known, _)| known == key)
+            .flat_map(|&(_, component)| children(component, "artifact"))
             .find(|artifact| artifact.attribute("name") == Some(file));
         let mut checksums = declared
             .into_iter()
             .flat_map(|artifact| artifact.children())
-            .filter_map(|checksum| Kind::parse(checksum.tag_name().name()).map(|kind| (kind, checksum)))
-            .peekable();
-        if checksums.peek().is_none() {
+            .filter_map(|checksum| Kind::parse(checksum.tag_name().name()).map(|kind| (kind, checksum)));
+        if checksums.clone().next().is_none() {
             return Some(Problem::Missing);
         }
+        let Some(digest) = Kind::digests(path, checksums.clone().map(|(kind, _)| kind)) else {
+            return Some(Problem::Deleted);
+        };
         checksums.find_map(|(kind, checksum)| {
-            let actual = kind.digest(path)?;
+            let actual = digest(kind)?;
             let accepted = checksum.attribute("value").is_some_and(|value| actual.matches(value))
                 || children(checksum, "also-trust")
                     .filter_map(|also| also.attribute("value"))

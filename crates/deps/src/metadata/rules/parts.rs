@@ -92,26 +92,37 @@ pub fn files<'a>(
     rules: impl Iterator<Item = &'a FileRules>,
     module_artifacts: bool,
 ) -> Result<&'a [VariantFile<'a>], RuleError<'a>> {
+    let kept = existing
+        .iter()
+        .filter(|file| !module_artifacts || extension(file) == JAR_EXTENSION);
     let mut clear = false;
-    let mut added = ArenaVec::new_in(arena);
+    let mut start = None;
+    let mut files = ArenaVec::new_in(arena);
     for rule in rules {
         if rule.remove_all {
             clear = true;
-            added.clear();
+            files.clear();
+            start = Some(0);
         }
         for (name, url) in &rule.add {
             let url = url.as_deref().unwrap_or(name);
             if url.contains(BACKSLASH) {
                 return Err(RuleError::Separator { name, url });
             }
-            if let Some(defined) = added.iter().find(|file: &&VariantFile<'_>| file.name == name) {
+            let first = *start.get_or_insert_with(|| {
+                if !clear {
+                    files.extend(kept.clone().copied());
+                }
+                files.len()
+            });
+            if let Some(defined) = files[first..].iter().find(|file| file.name == name) {
                 return Err(RuleError::Defined {
                     name,
                     url,
                     defined: defined.url,
                 });
             }
-            added.push(VariantFile {
+            files.push(VariantFile {
                 name,
                 url,
                 ivy: None,
@@ -120,14 +131,8 @@ pub fn files<'a>(
             });
         }
     }
-    if added.is_empty() {
-        return Ok(existing);
+    match start {
+        Some(first) if files.len() > first => Ok(files.into_bump_slice()),
+        Some(_) | None => Ok(existing),
     }
-    if clear {
-        return Ok(added.into_bump_slice());
-    }
-    let kept = existing
-        .iter()
-        .filter(|file| !module_artifacts || extension(file) == JAR_EXTENSION);
-    Ok(ArenaVec::from_iter_in(kept.chain(added.iter()).copied(), arena).into_bump_slice())
 }

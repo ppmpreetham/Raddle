@@ -121,16 +121,19 @@ impl<'b, 'r> Sink<'b, 'r> {
     }
 
     pub fn verified(self, build: &Build, configuration: ConfigurationId) -> Result<Vec<File<'b>>, ResolveError> {
+        let kinds = build.properties().writes().verification;
+        let mode = build.properties().build_option(VERIFICATION_PROPERTY);
+        if kinds.is_empty() && mode == Some(VERIFICATION_OFF) {
+            return Ok(self.files);
+        }
         let root = build.projects().dir(Projects::ROOT);
         let text = verification::read(root)?;
         let document = text.as_deref().map(verification::parse).transpose()?;
-        let kinds = build.properties().writes().verification;
         if !kinds.is_empty() {
             written::write(root, kinds, document.as_ref(), self.entries().map(|(entry, _)| entry))?;
             return Ok(self.files);
         }
-        let mode = build.properties().build_option(VERIFICATION_PROPERTY);
-        let Some(document) = document.as_ref().filter(|_| mode != Some(VERIFICATION_OFF)) else {
+        let Some(document) = document.as_ref() else {
             return Ok(self.files);
         };
         let verification = Verification::new(document)?;
@@ -159,17 +162,24 @@ impl<'b, 'r> Sink<'b, 'r> {
 fn render(title: impl fmt::Display, failures: &mut [Failed<'_>]) -> String {
     let compromised = failures.iter().any(|failed| failed.problem.is_compromised());
     let missing = failures.iter().any(|failed| failed.problem == Problem::Missing);
-    failures.sort_by(|left, right| left.compare(right).then_with(|| left.repository.cmp(right.repository)));
+    failures.sort_by(Failed::compare);
     let mut keyed = failures
         .chunk_by(Failed::same)
         .flat_map(|group| {
             let has = |problem| group.iter().any(|failed| failed.problem == problem);
             let flags = (has(Problem::Deleted), has(Problem::Missing));
-            group.iter().map(move |failed| (flags, failed))
+            group
+                .iter()
+                .enumerate()
+                .filter(move |&(index, failed)| {
+                    !group[..index]
+                        .iter()
+                        .any(|earlier| earlier.repository == failed.repository)
+                })
+                .map(move |(_, failed)| (flags, failed))
         })
         .collect::<Vec<_>>();
     keyed.sort_by_key(|&(flags, _)| flags);
-    keyed.dedup_by(|(_, next), (_, kept)| next.same(kept) && next.repository == kept.repository);
     let mut out = String::new();
     writeln!(out, "Dependency verification failed for {title}").ok();
     match keyed.as_slice() {
