@@ -1,5 +1,7 @@
 use fixedbitset::FixedBitSet;
-use raddle_model::{AttributeValue as DeclaredValue, Content, ContentMatch, ContentSpec, Exclusive, MavenContent};
+use raddle_model::{
+    AttributeValue as DeclaredValue, Content, ContentMatch, ContentSpec, Exclusive, MavenContent, MetadataSource,
+};
 
 use super::{
     config::SNAPSHOT_SUFFIX,
@@ -97,6 +99,10 @@ impl<'b> Filters<'b> {
             contents,
             exclusive,
         }
+    }
+
+    pub fn sources(&self, index: usize) -> &'b [MetadataSource] {
+        self.contents.get(index).map_or(&[], |content| &content.sources)
     }
 
     pub fn allows(&self, index: usize, module: (&str, &str), version: Option<&str>) -> bool {

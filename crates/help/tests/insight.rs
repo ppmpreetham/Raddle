@@ -208,3 +208,79 @@ fn dependency_reasons_explain_selection_like_gradle() {
     ];
     assert_fixture_snapshot!(BECAUSE, out.join("\n"));
 }
+
+const SOURCES: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["defaults", "ignored"]
+    --- repo/g/plain/1/plain-1.pom
+    <project><groupId>g</groupId><artifactId>plain</artifactId><version>1</version></project>
+    --- repo/g/plain/1/plain-1.module
+    {
+      "formatVersion": "1.1",
+      "component": { "group": "g", "module": "plain", "version": "1" },
+      "variants": [{ "name": "fromModule", "attributes": {}, "files": [] }]
+    }
+    --- repo/g/marked/1/marked-1.pom
+    <project>
+      <!-- do_not_remove: published-with-gradle-metadata -->
+      <groupId>g</groupId><artifactId>marked</artifactId><version>1</version>
+    </project>
+    --- repo/g/marked/1/marked-1.module
+    {
+      "formatVersion": "1.1",
+      "component": { "group": "g", "module": "marked", "version": "1" },
+      "variants": [{ "name": "redirected", "attributes": {}, "files": [] }]
+    }
+    --- repo/g/bare/1/bare-1.jar
+    bare
+    --- build.toml
+    repositories = [{ maven = { url = "repo", metadata-sources = ["gradle-metadata", "maven-pom", "artifact"] } }]
+    [configurations.runtime]
+    [dependencies]
+    runtime = ["g:plain:1", "g:bare:1"]
+    --- defaults/build.toml
+    repositories = [{ maven = "../repo" }]
+    [configurations.runtime]
+    [dependencies]
+    runtime = ["g:plain:1", "g:marked:1", "g:bare:1"]
+    --- ignored/build.toml
+    repositories = [{ maven = { url = "../repo", metadata-sources = ["maven-pom", "ignore-gradle-metadata-redirection"] } }]
+    [configurations.runtime]
+    [dependencies]
+    runtime = ["g:marked:1"]
+"#};
+
+#[test]
+fn metadata_sources_choose_descriptors_like_gradle() {
+    let dir = unpack(SOURCES).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let root = dir.path().to_string_lossy();
+    let out = build
+        .projects()
+        .ids()
+        .map(|project| {
+            raddle_help::render(
+                &build,
+                project,
+                &Invocation::DependencyInsight {
+                    configuration: Some("runtime"),
+                    dependency: Some("g:"),
+                    single_path: false,
+                },
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .lines()
+        .map(|line| {
+            if line.contains(root.as_ref()) {
+                line.replace(root.as_ref(), "<dir>").replace('\\', "/")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_fixture_snapshot!(SOURCES, out);
+}

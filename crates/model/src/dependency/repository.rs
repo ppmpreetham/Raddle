@@ -87,6 +87,15 @@ pub struct Content {
     pub not_for: Option<Vec<String>>,
     pub required: Vec<(String, Vec<AttributeValue>)>,
     pub maven: MavenContent,
+    pub sources: Vec<MetadataSource>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetadataSource {
+    GradleMetadata,
+    Descriptor,
+    Artifact,
+    IgnoreRedirection,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

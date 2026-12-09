@@ -18,8 +18,9 @@ pub use dependency::{
     Addition, ArtifactSelection, AttributeRule, AttributeSchema, AttributeValue, CapabilityRequest, CapabilityRules,
     ComponentDetails, ComponentRule, Configuration, Configurations, Content, ContentMatch, ContentSpec, Credentials,
     Declared, DependencyRule, DependencyRules, Exclude, Exclusive, FileRules, IvyRepository, IvyRoot, MavenContent,
-    Modification, Module, ModuleDependency, ModulePattern, Pick, PlatformCategory, PlatformOwner, Repository,
-    RichVersion, RuleDependency, RuleTarget, Substitute, Transform, TransformAction, VariantRule, VersionConstraint,
+    MetadataSource, Modification, Module, ModuleDependency, ModulePattern, Pick, PlatformCategory, PlatformOwner,
+    Repository, RichVersion, RuleDependency, RuleTarget, Substitute, Transform, TransformAction, VariantRule,
+    VersionConstraint,
 };
 pub use error::{CatalogError, LoadError, LoadErrorKind, MissingValue, NotationError, ReferenceError};
 pub use load::load;

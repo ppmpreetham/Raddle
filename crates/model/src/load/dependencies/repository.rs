@@ -4,7 +4,7 @@ use super::{
     Content, ContentFile, Credentials, DEFAULT_REPOSITORY_NAME, Deserialize, Deserializer, FLAT_DIR_NAME, FsPath,
     GOOGLE_NAME, GOOGLE_URL, GRADLE_ARTIFACT_PATTERN, GRADLE_IVY_PATTERN, IVY_ARTIFACT_PATTERN, IVY_REPOSITORY_NAME,
     IvyRepository, IvyRoot, MAVEN_CENTRAL_NAME, MAVEN_CENTRAL_URL, MAVEN_LOCAL_NAME, MapAccess, MapAccessDeserializer,
-    MavenContent, REMOTE_SCHEMES, Repository, Visitor, de,
+    MavenContent, MetadataSource, REMOTE_SCHEMES, Repository, Visitor, de,
 };
 
 #[derive(Debug, Deserialize)]
@@ -56,6 +56,52 @@ pub struct MavenTable {
     content: ContentFile,
     #[serde(default)]
     maven_content: MavenContent,
+    #[serde(default)]
+    metadata_sources: Vec<MavenSource>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MavenSource {
+    GradleMetadata,
+    MavenPom,
+    Artifact,
+    IgnoreGradleMetadataRedirection,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IvySource {
+    GradleMetadata,
+    IvyDescriptor,
+    Artifact,
+    IgnoreGradleMetadataRedirection,
+}
+
+impl From<MavenSource> for MetadataSource {
+    fn from(source: MavenSource) -> Self {
+        match source {
+            MavenSource::GradleMetadata => Self::GradleMetadata,
+            MavenSource::MavenPom => Self::Descriptor,
+            MavenSource::Artifact => Self::Artifact,
+            MavenSource::IgnoreGradleMetadataRedirection => Self::IgnoreRedirection,
+        }
+    }
+}
+
+impl From<IvySource> for MetadataSource {
+    fn from(source: IvySource) -> Self {
+        match source {
+            IvySource::GradleMetadata => Self::GradleMetadata,
+            IvySource::IvyDescriptor => Self::Descriptor,
+            IvySource::Artifact => Self::Artifact,
+            IvySource::IgnoreGradleMetadataRedirection => Self::IgnoreRedirection,
+        }
+    }
+}
+
+fn sources<T: Into<MetadataSource>>(declared: Vec<T>) -> Vec<MetadataSource> {
+    declared.into_iter().map(Into::into).collect()
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
@@ -84,6 +130,8 @@ pub struct IvyTable {
     credentials: Option<CredentialsFile>,
     #[serde(default)]
     content: ContentFile,
+    #[serde(default)]
+    metadata_sources: Vec<IvySource>,
 }
 
 impl From<String> for MavenTable {
@@ -94,6 +142,7 @@ impl From<String> for MavenTable {
             credentials: None,
             content: ContentFile::default(),
             maven_content: MavenContent::All,
+            metadata_sources: Vec::new(),
         }
     }
 }
@@ -109,6 +158,7 @@ impl From<String> for IvyTable {
             m2compatible: false,
             credentials: None,
             content: ContentFile::default(),
+            metadata_sources: Vec::new(),
         }
     }
 }
@@ -145,7 +195,11 @@ impl IvyTable {
             m2compatible,
             credentials: self.credentials.map(|credentials| credentials.resolve(name)),
         });
-        (repository, self.content.into_content(MavenContent::All))
+        (
+            repository,
+            self.content
+                .into_content((MavenContent::All, sources(self.metadata_sources))),
+        )
     }
 }
 
@@ -217,6 +271,7 @@ impl RepositoryFile {
                 credentials,
                 content,
                 maven_content,
+                metadata_sources,
                 ..
             })) => {
                 let repository = if REMOTE_SCHEMES.iter().any(|scheme| url.starts_with(scheme)) {
@@ -224,7 +279,10 @@ impl RepositoryFile {
                 } else {
                     Repository::Maven(dir.join(url))
                 };
-                (repository, content.into_content(maven_content))
+                (
+                    repository,
+                    content.into_content((maven_content, sources(metadata_sources))),
+                )
             }
             Self::Ivy(UrlOr(table)) => table.located(dir, name),
             Self::MavenLocal => (Repository::MavenLocal, Content::default()),

@@ -25,7 +25,7 @@ use super::{
     },
     dependency::{
         ArtifactSelection, AttributeRule, AttributeSchema, Content, ContentMatch, ContentSpec, Exclusive, MavenContent,
-        Patterns, Pick, PlatformCategory, Transform, TransformAction,
+        MetadataSource, Patterns, Pick, PlatformCategory, Transform, TransformAction,
     },
     name::{Configuration as ConfigurationNoun, Name},
     resolution::{FailOn, LockMode},

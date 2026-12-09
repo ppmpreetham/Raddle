@@ -1,0 +1,47 @@
+---
+source: crates/help/tests/insight.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"defaults\", \"ignored\"]\n--- repo/g/plain/1/plain-1.pom\n<project><groupId>g</groupId><artifactId>plain</artifactId><version>1</version></project>\n--- repo/g/plain/1/plain-1.module\n{\n  \"formatVersion\": \"1.1\",\n  \"component\": { \"group\": \"g\", \"module\": \"plain\", \"version\": \"1\" },\n  \"variants\": [{ \"name\": \"fromModule\", \"attributes\": {}, \"files\": [] }]\n}\n--- repo/g/marked/1/marked-1.pom\n<project>\n  <!-- do_not_remove: published-with-gradle-metadata -->\n  <groupId>g</groupId><artifactId>marked</artifactId><version>1</version>\n</project>\n--- repo/g/marked/1/marked-1.module\n{\n  \"formatVersion\": \"1.1\",\n  \"component\": { \"group\": \"g\", \"module\": \"marked\", \"version\": \"1\" },\n  \"variants\": [{ \"name\": \"redirected\", \"attributes\": {}, \"files\": [] }]\n}\n--- repo/g/bare/1/bare-1.jar\nbare\n--- build.toml\nrepositories = [{ maven = { url = \"repo\", metadata-sources = [\"gradle-metadata\", \"maven-pom\", \"artifact\"] } }]\n[configurations.runtime]\n[dependencies]\nruntime = [\"g:plain:1\", \"g:bare:1\"]\n--- defaults/build.toml\nrepositories = [{ maven = \"../repo\" }]\n[configurations.runtime]\n[dependencies]\nruntime = [\"g:plain:1\", \"g:marked:1\", \"g:bare:1\"]\n--- ignored/build.toml\nrepositories = [{ maven = { url = \"../repo\", metadata-sources = [\"maven-pom\", \"ignore-gradle-metadata-redirection\"] } }]\n[configurations.runtime]\n[dependencies]\nruntime = [\"g:marked:1\"]\n"
+---
+g:bare:1
+  Variant runtime:
+
+
+g:bare:1
+\--- runtime
+
+g:plain:1
+  Variant fromModule:
+
+
+g:plain:1
+\--- runtime
+
+g:bare:1 FAILED
+   Failures:
+      - Could not find g:bare:1.
+        Searched in the following locations:
+          - <dir>/defaults/../repo/g/bare/1/bare-1.pom
+
+g:bare:1 FAILED
+\--- runtime
+
+g:marked:1
+  Variant redirected:
+
+
+g:marked:1
+\--- runtime
+
+g:plain:1
+  Variant runtime:
+
+
+g:plain:1
+\--- runtime
+
+g:marked:1
+  Variant runtime:
+
+
+g:marked:1
+\--- runtime

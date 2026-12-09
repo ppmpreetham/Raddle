@@ -1,8 +1,8 @@
 use regex::Regex;
 
 use super::{
-    AttributeValue, Content, ContentMatch, ContentSpec, Deserialize, Exclusive, IndexMap, MavenContent, Patterns,
-    Spanned,
+    AttributeValue, Content, ContentMatch, ContentSpec, Deserialize, Exclusive, IndexMap, MavenContent, MetadataSource,
+    Patterns, Spanned,
 };
 
 #[derive(Debug, Deserialize)]
@@ -125,7 +125,7 @@ pub struct ContentFile {
 }
 
 impl ContentFile {
-    pub fn into_content(self, maven: MavenContent) -> Content {
+    pub fn into_content(self, (maven, sources): (MavenContent, Vec<MetadataSource>)) -> Content {
         Content {
             includes: self.include.0,
             excludes: self.exclude.0,
@@ -133,6 +133,7 @@ impl ContentFile {
             not_for: self.not_for_configurations,
             required: self.only_for_attribute.into_iter().collect(),
             maven,
+            sources,
         }
     }
 }

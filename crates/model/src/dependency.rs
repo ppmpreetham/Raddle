@@ -17,8 +17,8 @@ pub(crate) use catalog::normalized;
 pub(crate) use catalog::{Catalog, CatalogVersion, Library};
 pub use module::{CapabilityRequest, Exclude, Module, ModuleDependency};
 pub use repository::{
-    Content, ContentMatch, ContentSpec, Credentials, Exclusive, IvyRepository, IvyRoot, MavenContent, Patterns,
-    Repository,
+    Content, ContentMatch, ContentSpec, Credentials, Exclusive, IvyRepository, IvyRoot, MavenContent, MetadataSource,
+    Patterns, Repository,
 };
 pub use rules::{
     Addition, ArtifactSelection, AttributeRule, AttributeSchema, CapabilityRules, ComponentDetails, ComponentRule,

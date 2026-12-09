@@ -10,6 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub use raddle_model::MetadataSource;
 use raddle_model::{Build, IvyRepository, ProjectId, Repository};
 
 use super::{
@@ -247,6 +248,10 @@ impl<'b> Repositories<'b> {
 
     pub fn key(&self, url: &str, id: &str) -> Result<Option<PathBuf>, Failure> {
         self.remote.fetch(url, &[KEY_STORE, id], None)
+    }
+
+    pub fn sources(&self, index: usize) -> &[MetadataSource] {
+        self.filters.sources(index)
     }
 
     pub fn fetch<'l>(
