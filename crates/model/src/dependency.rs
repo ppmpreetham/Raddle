@@ -27,9 +27,7 @@ pub use rules::{
 };
 pub use version::{RichVersion, VersionConstraint};
 
-use super::{
-    ConfigurationId, FilePattern, LoadError, LoadErrorKind, NotationError, ProjectId, Projects, TaskId, config,
-};
+use super::{ConfigurationId, FilePattern, NotationError, ProjectId, Projects, TaskId, config};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Options {
@@ -103,15 +101,14 @@ pub struct Configurations {
 
 impl Configurations {
     pub(crate) fn new(
-        projects: &Projects,
         declared: TiVec<ConfigurationId, Configuration>,
         extends_from: Rows<ConfigurationId, ConfigurationId>,
         artifacts: Rows<ConfigurationId, TaskId>,
         dependencies: Rows<ConfigurationId, Dependency>,
         (repositories, repository_names): (Rows<ProjectId, Repository>, Rows<ProjectId, String>),
         catalog: Catalog,
-    ) -> Result<Self, LoadError> {
-        let configurations = Self {
+    ) -> Self {
+        Self {
             declared,
             extends_from,
             artifacts,
@@ -119,14 +116,6 @@ impl Configurations {
             repositories,
             repository_names,
             catalog,
-        };
-        match configurations.cycle() {
-            None => Ok(configurations),
-            Some((child, parent)) => Err(LoadErrorKind::CyclicConfiguration {
-                child: configurations.get(child).display(projects).to_string(),
-                parent: configurations.get(parent).display(projects).to_string(),
-            }
-            .into()),
         }
     }
 
@@ -140,17 +129,6 @@ impl Configurations {
             .partition_point(|configuration| configuration.project <= project)
             .into();
         (start..end).map(ConfigurationId::from)
-    }
-
-    #[must_use]
-    fn cycle(&self) -> Option<(ConfigurationId, ConfigurationId)> {
-        self.declared.keys().find_map(|child| {
-            self.extends_from
-                .get(child)
-                .iter()
-                .find(|&&parent| self.hierarchy(parent).contains(&child))
-                .map(|&parent| (child, parent))
-        })
     }
 
     #[must_use]

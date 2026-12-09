@@ -5,14 +5,17 @@ use raddle_model::{Build, Builtin, ProjectId};
 use raddle_plan::NameMatcher;
 use raddle_text::forest;
 
-use super::config::{CONFIGURATION, CONFIGURATIONS, REPEATED_LEGEND};
+use super::{
+    Problem,
+    config::{CONFIGURATION, CONFIGURATIONS, REPEATED_LEGEND},
+};
 
 pub fn report(
     out: &mut impl Write,
     build: &Build,
     project: ProjectId,
     (configuration, dependency, single_path): (Option<&str>, Option<&str>, bool),
-) -> fmt::Result {
+) -> Result<(), Problem> {
     let path = build.projects().path(project);
     let task = if path.to_string().ends_with(':') {
         format!("{path}{}", Builtin::DependencyInsight.name())
@@ -20,40 +23,40 @@ pub fn report(
         format!("{path}:{}", Builtin::DependencyInsight.name())
     };
     let Some(name) = configuration else {
-        return writeln!(
-            out,
+        return Err(Problem::Invalid(format!(
             "Dependency insight report cannot be generated because the input configuration was not specified. \nIt can be specified from the command line, e.g: '{task} --configuration someConf --dependency someDep'"
-        );
+        )));
     };
     let Some(dependency) = dependency else {
-        return writeln!(
-            out,
+        return Err(Problem::Invalid(format!(
             "Dependency insight report cannot be generated because the dependency to show was not specified.\nIt can be specified from the command line, e.g: '{task} --dependency someDep'"
-        );
+        )));
     };
     if dependency.trim().is_empty() {
-        return writeln!(
+        return Ok(writeln!(
             out,
             "Please check the input for the DependencyInsight.dependency element."
-        );
+        )?);
     }
     let configurations = build.configurations();
     let candidates = configurations.of(project).map(|id| (configurations.get(id).name(), id));
     let id = match NameMatcher::new(name).map(|matcher| matcher.find(candidates)) {
         Ok(Ok(id)) => id,
-        Ok(Err(mismatch)) => return writeln!(out, "{}", mismatch.describe(CONFIGURATION, name, CONFIGURATIONS)),
-        Err(error) => return writeln!(out, "{error}"),
+        Ok(Err(mismatch)) => {
+            return Err(Problem::Invalid(mismatch.describe(CONFIGURATION, name, CONFIGURATIONS)));
+        }
+        Err(error) => return Err(Problem::Invalid(error.to_string())),
     };
     let arena = Arena::new();
     let resolution = raddle_deps::resolve(build, &arena, id);
     let insight = Insight::new(&resolution);
     let entries = insight.entries(build, dependency, single_path);
     if entries.is_empty() {
-        return writeln!(
+        return Ok(writeln!(
             out,
             "No dependencies matching given input were found in {}",
             configurations.get(id).display(build.projects())
-        );
+        )?);
     }
     let configuration = configurations.get(id).name();
     let mut repeated = false;

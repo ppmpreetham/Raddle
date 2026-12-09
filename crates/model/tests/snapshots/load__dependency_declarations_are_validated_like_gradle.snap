@@ -4,6 +4,6 @@ description: "--- build.toml\n[dependencies]\nimplementation = [\"org.example:a:
 ---
 error: Configuration with name 'implementation' not found.
 error: Library 'missing-lib' not found in version catalog 'libs'.
-error: Cyclic extendsFrom from configuration ':a' and configuration ':b' is not allowed.
+error: Cyclic extendsFrom from configuration ':b' and configuration ':a' is not allowed. See existing hierarchy: [configuration ':a', configuration ':b']
 error: Supplied String module notation 'org.example' is invalid. Example notations: 'org.gradle:gradle-core:2.2', 'org.mockito:mockito-core:1.9.5:javadoc'.
 error: Invalid catalog definition: In version catalog libs, a bundle with name 'all' declares a dependency on 'missing' which doesn't exist.

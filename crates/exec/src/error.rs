@@ -88,6 +88,8 @@ pub enum ActionError {
     },
     #[error("{0}")]
     CompilerArguments(&'static str),
+    #[error("{0}")]
+    Report(String),
     #[error("Could not find a Java installation: set JAVA_HOME or put javac on the PATH.")]
     NoToolchain,
     #[error("Could not determine the Java version of '{}'.", .home.display())]

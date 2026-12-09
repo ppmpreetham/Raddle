@@ -62,6 +62,23 @@ impl<'t> Requested<'t> {
                 .flatten();
             if let Some(builtin) = builtin {
                 let invocation = invocation(builtin, &arguments, selector)?;
+                if let Invocation::Dependencies {
+                    configuration: Some(name),
+                }
+                | Invocation::DependencyInsight {
+                    configuration: Some(name),
+                    ..
+                } = invocation
+                {
+                    selected.iter().try_for_each(|&task| {
+                        selector
+                            .configuration(tasks.project(task), name)
+                            .map_err(|cause| PlanError::Configuration {
+                                task: tasks.path(task).to_string(),
+                                cause,
+                            })
+                    })?;
+                }
                 requested
                     .invocations
                     .extend(selected.iter().copied().zip(iter::repeat_n(invocation, selected.len())));

@@ -83,6 +83,9 @@ pub enum OptionError {
     #[error("Multiple arguments were provided for command-line option '--{0}'.")]
     #[diagnostic(code(raddle::multiple_arguments))]
     Multiple(&'static str),
+    #[error("{0}")]
+    #[diagnostic(code(raddle::invalid_argument))]
+    Invalid(String),
 }
 
 impl OptionError {

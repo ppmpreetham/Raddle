@@ -1,11 +1,59 @@
 use typed_index_collections::TiSlice;
 
 use super::{
-    Configuration, ConfigurationFile, ConfigurationId, Failure, ProjectId, Reference, ReferenceError, StrategyFile,
-    Unresolved, position,
+    Configuration, ConfigurationFile, ConfigurationId, Failure, LoadError, LoadErrorKind, ProjectId, Projects,
+    Reference, ReferenceError, StrategyFile, Unresolved, position,
 };
 
 pub type Links = TiSlice<ConfigurationId, Link>;
+
+pub fn acyclic<'a>(
+    projects: &Projects,
+    configurations: &TiSlice<ConfigurationId, Configuration>,
+    parents: impl Iterator<Item = &'a [ConfigurationId]>,
+) -> Result<(), LoadError> {
+    let parents = parents.collect::<Vec<_>>();
+    let Some((child, parent, hierarchy)) = cycle(&parents) else {
+        return Ok(());
+    };
+    let display = |id: ConfigurationId| configurations[id].display(projects).to_string();
+    let hierarchy = hierarchy.into_iter().map(display).collect::<Vec<_>>().join(", ");
+    Err(LoadErrorKind::CyclicConfiguration {
+        child: display(child),
+        parent: display(parent),
+        hierarchy,
+    }
+    .into())
+}
+
+fn cycle(parents: &[&[ConfigurationId]]) -> Option<(ConfigurationId, ConfigurationId, Vec<ConfigurationId>)> {
+    let mut added = Vec::new();
+    parents.iter().enumerate().find_map(|(child, declared)| {
+        let child = ConfigurationId::from(child);
+        declared.iter().find_map(|&parent| {
+            let mut hierarchy = vec![parent];
+            collect(parent, &added, &mut hierarchy);
+            if hierarchy.contains(&child) {
+                return Some((child, parent, hierarchy));
+            }
+            added.push((child, parent));
+            None
+        })
+    })
+}
+
+fn collect(id: ConfigurationId, edges: &[(ConfigurationId, ConfigurationId)], hierarchy: &mut Vec<ConfigurationId>) {
+    edges
+        .iter()
+        .filter(|&&(child, _)| child == id)
+        .for_each(|&(_, parent)| {
+            hierarchy.retain(|&known| known != parent);
+            hierarchy.push(parent);
+            if Some(&parent) != hierarchy.first() {
+                collect(parent, edges, hierarchy);
+            }
+        });
+}
 
 pub fn consistent(
     configurations: &TiSlice<ConfigurationId, Configuration>,

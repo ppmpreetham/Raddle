@@ -25,7 +25,6 @@
 - variant selection failures use gradle's texts without styling, without the one-line form for a single child, and without the suggestions gradle adds under "Try"
 - `dependencyManagement` entries are not applied as constraints; gradle adds them as `(c)` constraints on transitive modules
 - `because` is declared on module dependencies and constraints only, not on library, bundle or project dependencies
-- `--configuration` that matches nothing prints the matcher text in the report instead of failing the task
 - the `dependencies` report leaves out gradle's closing line about `--scan`
 - `dependencyInsight` has no `--all-variants`, cannot match project dependencies by module coordinates, its variants do not list gradle's `org.gradle.status` attribute, its selection reasons leave out rejected and unmatched versions and `because` texts, a missing `--configuration` or `--dependency` is printed instead of failing the task, a blank `--dependency` prints only the last line of gradle's notation error, `--configuration` shares the `dependencies` option description, and failures omit gradle's resolution hints and the `--scan` line
 - dependency lock state is read and rewritten under a file lock each time a configuration resolves, while gradle loads it once and writes it when the build finishes, normalising the file even without `--write-locks`; raddle prints neither `Persisted dependency lock state` nor the warning about changing modules
@@ -43,7 +42,6 @@
 - consistent resolution is declared with `resolve-consistently-with` on a configuration; the java plugin's `consistentResolution { useCompileClasspathVersions() }` shorthand is missing, and the source configuration is resolved again for every configuration that names it
 - a version conflict failure leaves out gradle's suggestion to run `dependencyInsight`
 - a module whose selection keeps changing stops after 50 changes without gradle's warning
-- the cyclic `extendsFrom` error leaves out gradle's "See existing hierarchy" suffix
 - version catalog `[plugins]` are ignored
 - a failed resolution reports its first failure only, without gradle's "Required by" lines
 - the `base` plugin adds no `default` or `archives` configurations

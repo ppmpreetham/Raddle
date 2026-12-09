@@ -5,7 +5,10 @@ use raddle_model::{Build, ConfigurationId, ProjectId};
 use raddle_plan::NameMatcher;
 use raddle_text::{capitalized, forest, heading};
 
-use super::config::{CONFIGURATION, CONFIGURATIONS, CONSTRAINT_LEGEND, REPEATED_LEGEND, UNRESOLVABLE_LEGEND};
+use super::{
+    Problem,
+    config::{CONFIGURATION, CONFIGURATIONS, CONSTRAINT_LEGEND, REPEATED_LEGEND, UNRESOLVABLE_LEGEND},
+};
 
 #[derive(Default)]
 struct Legend {
@@ -14,7 +17,12 @@ struct Legend {
     unresolvable: bool,
 }
 
-pub fn report(out: &mut impl Write, build: &Build, project: ProjectId, configuration: Option<&str>) -> fmt::Result {
+pub fn report(
+    out: &mut impl Write,
+    build: &Build,
+    project: ProjectId,
+    configuration: Option<&str>,
+) -> Result<(), Problem> {
     let configurations = build.configurations();
     write!(out, "{}", heading(capitalized(build.projects().display(project))))?;
     let selected = match configuration {
@@ -24,14 +32,14 @@ pub fn report(out: &mut impl Write, build: &Build, project: ProjectId, configura
             match NameMatcher::new(name).map(|matcher| matcher.find(candidates)) {
                 Ok(Ok(id)) => vec![id],
                 Ok(Err(mismatch)) => {
-                    return writeln!(out, "{}", mismatch.describe(CONFIGURATION, name, CONFIGURATIONS));
+                    return Err(Problem::Invalid(mismatch.describe(CONFIGURATION, name, CONFIGURATIONS)));
                 }
-                Err(error) => return writeln!(out, "{error}"),
+                Err(error) => return Err(Problem::Invalid(error.to_string())),
             }
         }
     };
     if selected.is_empty() {
-        return writeln!(out, "No configurations");
+        return Ok(writeln!(out, "No configurations")?);
     }
     let mut legend = Legend::default();
     selected.iter().enumerate().try_for_each(|(index, &id)| {

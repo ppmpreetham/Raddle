@@ -23,7 +23,7 @@ use super::{
     dependency::{AttributeSchema, ComponentRule, Content, Exclusive, Transform},
     error::Source,
     file::{Reference, Unresolved},
-    resolution::{Locking, Replacement, Strategies},
+    resolution::{Locking, Replacement, ResolutionStrategy, Strategies},
     resolve::Declared,
     strategy,
 };
@@ -104,6 +104,28 @@ pub fn configurations(
         .unzip();
     let (repositories, modules): (Vec<_>, Vec<_>) = declared.into_iter().unzip();
     let (repositories, names): (Vec<_>, Vec<_>) = repositories.into_iter().unzip();
+    link::acyclic(
+        projects,
+        &configurations,
+        links.iter().map(|(parents, _)| parents.as_slice()),
+    )?;
+    let configurations = Configurations::new(
+        configurations,
+        links.iter().map(|(parents, _)| parents.iter().copied()).collect(),
+        links.iter().map(|(_, tasks)| tasks.iter().copied()).collect(),
+        Rows::grouped(count, pairs),
+        (repositories.into_iter().collect(), names.into_iter().collect()),
+        catalog,
+    );
+    let strategies = strategies_of(strategies, modules, jvm);
+    Ok((configurations, strategies))
+}
+
+fn strategies_of(
+    configurations: TiVec<ConfigurationId, ResolutionStrategy>,
+    modules: Vec<ProjectModules>,
+    jvm: &[bool],
+) -> Strategies {
     let mut replacements = TiVec::<ProjectId, _>::new();
     let mut components = TiVec::<ProjectId, _>::new();
     let mut locking = TiVec::<ProjectId, _>::new();
@@ -118,17 +140,8 @@ pub fn configurations(
         components.push(project.components);
         locking.push(project.locking);
     });
-    let configurations = Configurations::new(
-        projects,
+    Strategies {
         configurations,
-        links.iter().map(|(parents, _)| parents.iter().copied()).collect(),
-        links.iter().map(|(_, tasks)| tasks.iter().copied()).collect(),
-        Rows::grouped(count, pairs),
-        (repositories.into_iter().collect(), names.into_iter().collect()),
-        catalog,
-    )?;
-    let strategies = Strategies {
-        configurations: strategies,
         replacements,
         locking,
         components,
@@ -136,8 +149,7 @@ pub fn configurations(
         schemas,
         transforms,
         contents,
-    };
-    Ok((configurations, strategies))
+    }
 }
 
 fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>) -> Split {

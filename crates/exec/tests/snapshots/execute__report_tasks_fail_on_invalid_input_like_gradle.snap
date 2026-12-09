@@ -1,0 +1,10 @@
+---
+source: crates/exec/tests/execute.rs
+description: "--- build.toml\n[configurations.runtime]\n"
+---
+Problem configuring task :dependencies from command line.
+> configuration 'nope' not found in configuration container.
+1 actionable task: 1 executed
+Execution failed for task ':dependencyInsight'.
+> Dependency insight report cannot be generated because the input configuration was not specified. 
+It can be specified from the command line, e.g: ':dependencyInsight --configuration someConf --dependency someDep'

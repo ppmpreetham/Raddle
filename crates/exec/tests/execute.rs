@@ -839,3 +839,28 @@ fn configurations_feed_inputs_and_build_project_artifacts_like_gradle() {
     let out = [dist, copied.join(" "), fails];
     assert_fixture_snapshot!(CLASSPATH, out.join("\n"));
 }
+
+const REPORTS: &str = indoc! {r"
+    --- build.toml
+    [configurations.runtime]
+"};
+
+#[test]
+fn report_tasks_fail_on_invalid_input_like_gradle() {
+    let dir = unpack(REPORTS).expect("fixture unpacks");
+    let (build, current) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let configuring = plan(&build, current, &["dependencies", "--configuration", "nope"], NOTHING).map_or_else(
+        |error| {
+            iter::successors(Some(&error as &dyn Error), |&cause| cause.source())
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n> ")
+        },
+        |_| String::new(),
+    );
+    let out = [
+        configuring,
+        summaries(REPORTS, &["dependencyInsight", "--dependency", "g"], &[OPTIONS]),
+    ];
+    assert_fixture_snapshot!(REPORTS, out.join("\n"));
+}

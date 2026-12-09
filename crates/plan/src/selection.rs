@@ -1,8 +1,9 @@
 use fixedbitset::FixedBitSet;
 use itertools::Itertools;
-use raddle_model::{Build, Path, ProjectId, Projects, SEPARATOR, TaskId};
+use raddle_model::{Build, OptionError, Path, ProjectId, Projects, SEPARATOR, TaskId};
 
 use super::{
+    config::{CONFIGURATION, CONFIGURATIONS},
     error::{PlanError, Purpose},
     graph::implies_subprojects,
     matcher::{Mismatch, NameMatcher},
@@ -35,6 +36,20 @@ pub struct Selector<'a> {
 impl<'a> Selector<'a> {
     pub const fn new(build: &'a Build, current: ProjectId) -> Self {
         Self { build, current }
+    }
+
+    pub fn configuration(&self, project: ProjectId, name: &str) -> Result<(), OptionError> {
+        let configurations = self.build.configurations();
+        let candidates = configurations.of(project).map(|id| (configurations.get(id).name(), id));
+        match NameMatcher::new(name).map(|matcher| matcher.find(candidates)) {
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(mismatch)) => Err(OptionError::Invalid(mismatch.describe(
+                CONFIGURATION,
+                name,
+                CONFIGURATIONS,
+            ))),
+            Err(error) => Err(OptionError::Invalid(error.to_string())),
+        }
     }
 
     pub fn select(&self, request: Request) -> Result<Vec<TaskId>, PlanError> {

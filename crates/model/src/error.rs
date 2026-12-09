@@ -80,9 +80,13 @@ pub enum LoadErrorKind {
     #[error("Cannot add task '{0}' as a task with that name already exists.")]
     #[diagnostic(code(raddle::duplicate_task))]
     DuplicateTask(Cow<'static, str>),
-    #[error("Cyclic extendsFrom from {child} and {parent} is not allowed.")]
+    #[error("Cyclic extendsFrom from {child} and {parent} is not allowed. See existing hierarchy: [{hierarchy}]")]
     #[diagnostic(code(raddle::cyclic_configuration))]
-    CyclicConfiguration { child: String, parent: String },
+    CyclicConfiguration {
+        child: String,
+        parent: String,
+        hierarchy: String,
+    },
     #[error(transparent)]
     #[diagnostic(code(raddle::catalog))]
     Catalog(#[from] CatalogError),
