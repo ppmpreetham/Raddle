@@ -9,3 +9,5 @@ pub(crate) const UNRESOLVABLE_LEGEND: &str = "(n) - A dependency or dependency c
 pub(crate) const CONFIGURATION: &str = "configuration";
 pub(crate) const CONFIGURATIONS: &str = "configuration container";
 pub(crate) const CONSTRAINT_LEGEND: &str = "(c) - A dependency constraint, not a dependency. The dependency affected by the constraint occurs elsewhere in the tree.";
+pub const SELECTED_VARIANTS: &str = "-------------------\nSelected Variant(s)\n-------------------";
+pub const UNSELECTED_VARIANTS: &str = "---------------------\nUnselected Variant(s)\n---------------------";

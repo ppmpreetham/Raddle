@@ -82,6 +82,7 @@ fn insight(
             configuration,
             dependency,
             single_path,
+            all_variants: false,
         },
     )
 }
@@ -267,6 +268,7 @@ fn metadata_sources_choose_descriptors_like_gradle() {
                     configuration: Some("runtime"),
                     dependency: Some("g:"),
                     single_path: false,
+                    all_variants: false,
                 },
             )
         })
@@ -339,4 +341,47 @@ fn consistent_resolution_aligns_versions_like_gradle() {
         failures.join("\n\n"),
     ];
     assert_fixture_snapshot!(CONSISTENT, out.join("\n"));
+}
+
+const ALL_VARIANTS: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/lib/1/lib-1.pom
+    <project>
+      <!-- do_not_remove: published-with-gradle-metadata -->
+      <groupId>g</groupId><artifactId>lib</artifactId><version>1</version>
+    </project>
+    --- repo/g/lib/1/lib-1.module
+    {
+      "formatVersion": "1.1",
+      "component": { "group": "g", "module": "lib", "version": "1" },
+      "variants": [
+        { "name": "runtimeElements", "attributes": { "org.gradle.usage": "java-runtime" } },
+        { "name": "apiElements", "attributes": { "org.gradle.usage": "java-api" } },
+        { "name": "sourcesElements", "attributes": { "org.gradle.docstype": "sources", "org.gradle.usage": "java-runtime" } }
+      ]
+    }
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.runtime]
+    attributes = { "org.gradle.usage" = "java-runtime" }
+    [dependencies]
+    runtime = ["g:lib:1"]
+"#};
+
+#[test]
+fn all_variants_list_unselected_variants_like_gradle() {
+    let dir = unpack(ALL_VARIANTS).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let report = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::DependencyInsight {
+            configuration: Some("runtime"),
+            dependency: Some("g:lib"),
+            single_path: false,
+            all_variants: true,
+        },
+    );
+    assert_fixture_snapshot!(ALL_VARIANTS, report);
 }

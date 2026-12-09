@@ -13,6 +13,7 @@ use super::config::{PREFIX, SHORT, VALUE};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, EnumIter)]
 pub enum TaskOption {
     All,
+    AllVariants,
     Configuration,
     Dependency,
     Property,
@@ -31,6 +32,7 @@ impl TaskOption {
     const fn name(self) -> &'static str {
         match self {
             Self::All => "all",
+            Self::AllVariants => "all-variants",
             Self::Configuration => "configuration",
             Self::Dependency => "dependency",
             Self::Property => "property",
@@ -44,6 +46,7 @@ impl TaskOption {
     pub const fn description(self) -> &'static str {
         match self {
             Self::All => "Show additional tasks and detail.",
+            Self::AllVariants => "Show all variants of each dependency",
             Self::Configuration => "The configuration to generate the report for.",
             Self::Dependency => "Shows the details of given dependency.",
             Self::Property => "A specific property to output",
@@ -196,6 +199,7 @@ impl Builtin {
         match self {
             Self::Dependencies => &[TaskOption::Configuration, TaskOption::Rerun],
             Self::DependencyInsight => &[
+                TaskOption::AllVariants,
                 TaskOption::Configuration,
                 TaskOption::Dependency,
                 TaskOption::Rerun,

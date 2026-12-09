@@ -669,6 +669,7 @@ fn projects_conflict_with_modules_by_coordinates_like_gradle() {
             configuration: Some("preferred"),
             dependency: Some("org.demo:lib:2.0"),
             single_path: false,
+            all_variants: false,
         },
     );
     assert_fixture_snapshot!(PROJECT_MODULES, format!("{report}\n{failures}\n{insight}"));

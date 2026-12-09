@@ -1,4 +1,5 @@
 mod filter;
+mod variant;
 
 use raddle_model::Build;
 
@@ -9,9 +10,7 @@ use super::{
     builder::{ComponentId, EdgeId, Resolution},
     config,
     config::{TREE_CHILD, TREE_COLLAPSE_WIDTH, TREE_INDENT},
-    descriptor,
-    descriptor::Attribute,
-    version,
+    descriptor, version,
 };
 
 pub struct Row {
@@ -36,6 +35,7 @@ pub struct Header {
     pub description: Option<String>,
     pub failed: bool,
     pub variants: Vec<Variant>,
+    pub unselected: Vec<Variant>,
     pub sections: Vec<Section>,
 }
 
@@ -54,12 +54,21 @@ pub enum Entry {
 
 pub struct Insight<'r, 'a> {
     resolution: &'r Resolution<'a>,
+    all_variants: bool,
 }
 
 impl<'r, 'a> Insight<'r, 'a> {
     #[must_use]
     pub const fn new(resolution: &'r Resolution<'a>) -> Self {
-        Self { resolution }
+        Self {
+            resolution,
+            all_variants: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn showing_all_variants(self, all_variants: bool) -> Self {
+        Self { all_variants, ..self }
     }
 
     #[must_use]
@@ -162,69 +171,17 @@ impl<'r, 'a> Insight<'r, 'a> {
                 children: failures,
             });
         }
+        let (variants, unselected) = resolution
+            .selected(edge)
+            .map_or_default(|component| self.variants(component, resolution.edge_attributes(edge)));
         Header {
             name: self.actual(edge),
             description,
             failed: resolution.selected(edge).is_none(),
-            variants: resolution
-                .selected(edge)
-                .map_or_default(|component| self.variants(component, resolution.edge_attributes(edge))),
+            variants,
+            unselected,
             sections,
         }
-    }
-
-    fn variants(&self, component: ComponentId, dependency: &[Attribute<'_>]) -> Vec<Variant> {
-        let resolution = self.resolution;
-        let consumer = resolution.consumer();
-        let requested = consumer
-            .iter()
-            .filter(|(name, _)| !dependency.iter().any(|(known, _)| known == name))
-            .chain(dependency)
-            .copied()
-            .collect::<Vec<_>>();
-        resolution
-            .selected_variants(component)
-            .map(|node| {
-                let provided = resolution.variant_attributes(node);
-                let mut only = Vec::new();
-                let mut both = Vec::new();
-                provided.iter().for_each(
-                    |&(name, value)| match requested.iter().find(|(known, _)| *known == name) {
-                        Some(&(_, wanted)) => both.push(Row {
-                            name: name.to_owned(),
-                            provided: value.to_string(),
-                            requested: wanted.to_string(),
-                            requested_only: false,
-                        }),
-                        None => only.push(Row {
-                            name: name.to_owned(),
-                            provided: value.to_string(),
-                            requested: String::new(),
-                            requested_only: false,
-                        }),
-                    },
-                );
-                let mut wanted = requested
-                    .iter()
-                    .filter(|(name, _)| !provided.iter().any(|(known, _)| known == name))
-                    .map(|&(name, value)| Row {
-                        name: name.to_owned(),
-                        provided: String::new(),
-                        requested: value.to_string(),
-                        requested_only: true,
-                    })
-                    .collect::<Vec<_>>();
-                [&mut only, &mut both, &mut wanted]
-                    .into_iter()
-                    .for_each(|rows| rows.sort_by(|left, right| left.name.cmp(&right.name)));
-                only.append(&mut both);
-                only.append(&mut wanted);
-                Variant {
-                    name: resolution.variant_name(node).to_owned(),
-                    rows: only,
-                }
-            })
-            .collect()
     }
 
     #[must_use]

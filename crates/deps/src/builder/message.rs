@@ -4,14 +4,14 @@ use super::{
     config::{
         CONSTRAINT_PATH, DEPENDENCY_PATH, MODULE_SEPARATOR, NULL_VERSION, PATH_ARROW, PLATFORM_VARIANT, RUNTIME_VARIANT,
     },
-    descriptor::{Pin, Target},
+    descriptor::{Attribute, Pin, Target},
     entities::{ComponentId, ComponentKey, EdgeId, ModuleId, ModuleKey, NodeId, Resolved, Rule, Variant},
     error::{Failure, Reason},
     state::ResolveState,
     version::Constraint,
 };
 
-impl ResolveState<'_> {
+impl<'a> ResolveState<'a> {
     pub fn rejection(&self, module: ModuleId) -> String {
         let reject_all = self.modules[module].selectors.list.iter().any(|&selector| {
             self.selectors[selector]
@@ -95,6 +95,14 @@ impl ResolveState<'_> {
                 name => write!(f, " ({name})"),
             }
         })
+    }
+
+    pub fn component_variants(&self, component: ComponentId) -> impl Iterator<Item = (&'a str, &'a [Attribute<'a>])> {
+        let variants = match self.components[component].resolved {
+            Resolved::Module(metadata) => metadata.variants,
+            Resolved::Pending | Resolved::Project | Resolved::Virtual | Resolved::Failed(_) => &[],
+        };
+        variants.iter().map(|variant| (variant.name, variant.attributes))
     }
 
     pub fn variant_name(&self, node: NodeId) -> &str {
