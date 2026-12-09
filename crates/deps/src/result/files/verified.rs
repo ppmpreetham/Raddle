@@ -204,16 +204,23 @@ impl<'b, 'r> Sink<'b, 'r> {
             };
             verification.verify((coordinates, file), (path, signature), &mut download, &mut report);
         }
-        let fatal = failures
-            .iter()
-            .map(|failed| {
-                failures
+        failures.sort_by(Failed::compare);
+        let (mut start, mut kept) = (0, 0);
+        while start < failures.len() {
+            let end = start
+                + failures[start..]
                     .iter()
-                    .any(|other| other.same(failed) && other.problem.fails_build())
-            })
-            .collect::<Vec<_>>();
-        let mut fatal = fatal.into_iter();
-        failures.retain(|_| fatal.next().unwrap_or_default());
+                    .take_while(|failed| failed.same(&failures[start]))
+                    .count();
+            if failures[start..end].iter().any(|failed| failed.problem.fails_build()) {
+                (start..end).for_each(|index| {
+                    failures.swap(kept, index);
+                    kept += 1;
+                });
+            }
+            start = end;
+        }
+        failures.truncate(kept);
         if failures.is_empty() || mode == Some(VERIFICATION_LENIENT) {
             return Ok(self.files);
         }

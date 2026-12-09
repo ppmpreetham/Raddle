@@ -44,6 +44,7 @@ pub struct Keyring {
 }
 
 const ARMOR: &[u8] = b"-----BEGIN";
+const SIGNATURE_ARMOR: &[u8] = b"-----BEGIN PGP SIGNATURE-----";
 
 impl Keyring {
     pub fn load(path: Option<&Path>) -> Self {
@@ -122,11 +123,18 @@ pub fn verify(
     download: &mut impl FnMut(&str) -> Option<PathBuf>,
     rules: &Rules<'_>,
 ) -> Option<Problem> {
-    let Ok(reader) = File::open(signature) else {
+    let Ok(bytes) = fs::read(signature) else {
         return Some(Problem::Corrupt);
     };
-    let Ok((signatures, _)) = DetachedSignature::from_reader_many(BufReader::new(reader)) else {
-        return Some(Problem::Invalid);
+    let contains = |marker: &[u8]| bytes.windows(marker.len()).any(|window| window == marker);
+    match (bytes.trim_ascii().first(), contains(ARMOR)) {
+        (None, _) => return Some(Problem::Invalid),
+        (Some(_), true) if !contains(SIGNATURE_ARMOR) => return Some(Problem::Invalid),
+        (Some(&first), false) if first & 0x80 == 0 => return Some(Problem::Corrupt),
+        _ => {}
+    }
+    let Ok((signatures, _)) = DetachedSignature::from_reader_many(&bytes[..]) else {
+        return Some(Problem::Corrupt);
     };
     let mut outcome = 0;
     let mut any = false;
