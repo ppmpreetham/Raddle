@@ -662,5 +662,14 @@ fn projects_conflict_with_modules_by_coordinates_like_gradle() {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    assert_fixture_snapshot!(PROJECT_MODULES, format!("{report}\n{failures}\n"));
+    let insight = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::DependencyInsight {
+            configuration: Some("preferred"),
+            dependency: Some("org.demo:lib:2.0"),
+            single_path: false,
+        },
+    );
+    assert_fixture_snapshot!(PROJECT_MODULES, format!("{report}\n{failures}\n{insight}"));
 }

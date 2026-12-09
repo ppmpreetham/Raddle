@@ -27,3 +27,15 @@ preferred
 newer: ok
 older: ok
 preferred: ok
+project ':lib'
+  Variant default:
+
+   Selection reasons:
+      - By conflict resolution: between versions 2.0 and 3.0
+
+project :lib
+\--- preferred
+
+org.demo:lib:3.0 -> project ':lib'
+\--- g:new:1
+     \--- preferred
