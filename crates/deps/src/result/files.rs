@@ -15,10 +15,8 @@ use super::{
         VERIFICATION_OFF, VERIFICATION_ORIGIN, VERIFICATION_PROPERTY, VERIFICATION_ROOT, VERIFICATION_UNSUPPORTED,
     },
     descriptor::{Artifact, Coordinates, Metadata, Variant, VariantFile},
-    error::{Failure, ResolveError, VerificationError},
-    repository,
-    required::{self, Required},
-    transform, verification, xml,
+    error::{Failure, Required, ResolveError, VerificationError},
+    repository, required, transform, verification, xml,
 };
 
 mod located;
@@ -44,7 +42,8 @@ pub fn into_files<'b: 'r, 'r>(
             .configurations()
             .get(configuration)
             .display(build.projects())
-            .to_string(),
+            .to_string()
+            .into_boxed_str(),
         failure: Required { failure, paths },
     };
     let resolution = resolution.into_failure().map_err(|failure| failed(failure, paths))?;
@@ -125,7 +124,7 @@ pub fn into_files<'b: 'r, 'r>(
             }
             Visit::Unresolved => Ok(()),
         })
-        .map_err(|failure| failed(failure, Vec::new()))?;
+        .map_err(|failure| failed(failure, Box::default()))?;
     let pending = sink.pending();
     let files = sink.verified(
         (build, configuration, session),
@@ -135,7 +134,7 @@ pub fn into_files<'b: 'r, 'r>(
         },
         |url, id| resolution.key(url, id),
     )?;
-    applied(files, &pending, registrations, (build, project)).map_err(|failure| failed(failure, Vec::new()))
+    applied(files, &pending, registrations, (build, project)).map_err(|failure| failed(failure, Box::default()))
 }
 
 fn applied<'b>(

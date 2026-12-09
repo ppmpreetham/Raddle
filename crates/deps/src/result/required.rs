@@ -1,38 +1,12 @@
-use std::{collections::VecDeque, error::Error, fmt};
+use std::collections::VecDeque;
 
 use raddle_model::{Build, ConfigurationId};
 
-use super::{
-    builder::{ComponentId, EdgeId, Resolution},
-    error::Failure,
-};
+use super::builder::{ComponentId, EdgeId, Resolution};
 
-#[derive(Debug)]
-pub struct Required {
-    pub failure: Failure,
-    pub paths: Vec<String>,
-}
-
-impl fmt::Display for Required {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.failure)?;
-        if self.paths.is_empty() {
-            return Ok(());
-        }
-        f.write_str("\nRequired by:")?;
-        self.paths.iter().try_for_each(|path| write!(f, "\n    {path}"))
-    }
-}
-
-impl Error for Required {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        self.failure.source()
-    }
-}
-
-pub fn paths(resolution: &Resolution<'_>, build: &Build, configuration: ConfigurationId) -> Vec<String> {
+pub fn paths(resolution: &Resolution<'_>, build: &Build, configuration: ConfigurationId) -> Box<[String]> {
     if resolution.is_aborted() {
-        return Vec::new();
+        return Box::default();
     }
     let failing = resolution
         .nodes()
@@ -40,7 +14,7 @@ pub fn paths(resolution: &Resolution<'_>, build: &Build, configuration: Configur
         .filter_map(|edge| Some((edge, resolution.failure(edge)?)))
         .collect::<Vec<_>>();
     let Some(&(_, first)) = failing.first() else {
-        return Vec::new();
+        return Box::default();
     };
     let mut starts = Vec::new();
     failing

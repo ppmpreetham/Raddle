@@ -2,10 +2,7 @@ use std::{fmt, path::PathBuf};
 
 use thiserror::Error;
 
-use super::{
-    config::{PATH_SEPARATOR, RULE_REJECTED_VERSIONS, SIZE_LIMIT, UNMATCHED_VERSIONS},
-    result::Required,
-};
+use super::config::{PATH_SEPARATOR, RULE_REJECTED_VERSIONS, SIZE_LIMIT, UNMATCHED_VERSIONS};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Location {
@@ -103,8 +100,8 @@ pub enum Failure {
     )]
     NoMatch {
         notation: String,
-        unmatched: Vec<String>,
-        rejected: Vec<String>,
+        unmatched: Box<[String]>,
+        rejected: Box<[String]>,
         locations: Vec<Location>,
     },
     #[error("Could not resolve {selector}{}.", Requested(.requested.as_deref()))]
@@ -190,11 +187,34 @@ impl Failure {
     }
 }
 
+#[derive(Debug)]
+pub struct Required {
+    pub failure: Failure,
+    pub paths: Box<[String]>,
+}
+
+impl fmt::Display for Required {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.failure)?;
+        if self.paths.is_empty() {
+            return Ok(());
+        }
+        f.write_str("\nRequired by:")?;
+        self.paths.iter().try_for_each(|path| write!(f, "\n    {path}"))
+    }
+}
+
+impl std::error::Error for Required {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.failure)
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum ResolveError {
     #[error("Could not resolve all files for {configuration}.")]
     Failed {
-        configuration: String,
+        configuration: Box<str>,
         #[source]
         failure: Required,
     },
