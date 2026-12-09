@@ -207,7 +207,9 @@ impl<'a> ResolveState<'a> {
                         write!(f, " -> {actual}")
                     }
                 }
-                (Target::Project(project), ComponentKey::Project(actual)) if project == actual => Ok(()),
+                (Target::Project(project), ComponentKey::Project { project: actual, .. }) if project == actual => {
+                    Ok(())
+                }
                 _ => write!(f, " -> {}", self.component_display(selected)),
             }
         })

@@ -304,7 +304,7 @@ fn matches(resolution: &Resolution<'_>, build: &Build, edge: EdgeId, notation: &
             .selected(edge)
             .is_some_and(|component| match resolution.component_key(component) {
                 ComponentKey::Module { module, version } => format!("{module}:{version}").contains(notation),
-                ComponentKey::Project(_) => false,
+                ComponentKey::Project { .. } => false,
             })
 }
 
@@ -352,7 +352,7 @@ fn strict_match(resolution: &Resolution<'_>, edge: EdgeId) -> bool {
                 version: actual,
             }),
         ) => module == chosen && version.required() == actual,
-        (Target::Project(project), Some(ComponentKey::Project(actual))) => project == actual,
+        (Target::Project(project), Some(ComponentKey::Project { project: actual, .. })) => project == actual,
         (Target::Module { module, version }, None) => match resolution.attempted(edge) {
             Target::Module {
                 module: attempted,
@@ -377,7 +377,7 @@ fn compare_versions(left: &str, right: &str) -> Ordering {
 fn compare_from(resolution: &Resolution<'_>, build: &Build, left: EdgeId, right: EdgeId) -> Ordering {
     let key = |edge: EdgeId| resolution.component_key(resolution.origin(edge));
     match (key(left), key(right)) {
-        (ComponentKey::Project(left), ComponentKey::Project(right)) => {
+        (ComponentKey::Project { project: left, .. }, ComponentKey::Project { project: right, .. }) => {
             let projects = build.projects();
             projects.path(left).to_string().cmp(&projects.path(right).to_string())
         }
@@ -395,7 +395,7 @@ fn compare_from(resolution: &Resolution<'_>, build: &Build, left: EdgeId, right:
             .cmp(right_module.group)
             .then_with(|| left_module.name.cmp(right_module.name))
             .then_with(|| compare(left_version, right_version)),
-        (ComponentKey::Project(_), ComponentKey::Module { .. }) => Ordering::Less,
-        (ComponentKey::Module { .. }, ComponentKey::Project(_)) => Ordering::Greater,
+        (ComponentKey::Project { .. }, ComponentKey::Module { .. }) => Ordering::Less,
+        (ComponentKey::Module { .. }, ComponentKey::Project { .. }) => Ordering::Greater,
     }
 }

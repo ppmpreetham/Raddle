@@ -605,3 +605,62 @@ fn assigned_coordinates_override_properties_like_gradle() {
         .concat();
     assert_fixture_snapshot!(COORDINATES, out);
 }
+
+const PROJECT_MODULES: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["lib"]
+    --- repo/org/demo/lib/1.0/lib-1.0.pom
+    <project><groupId>org.demo</groupId><artifactId>lib</artifactId><version>1.0</version></project>
+    --- repo/org/demo/lib/3.0/lib-3.0.jar
+    lib3
+    --- repo/g/old/1/old-1.jar
+    old
+    --- repo/g/new/1/new-1.jar
+    new
+    --- repo/org/demo/lib/3.0/lib-3.0.pom
+    <project><groupId>org.demo</groupId><artifactId>lib</artifactId><version>3.0</version></project>
+    --- repo/g/old/1/old-1.pom
+    <project><groupId>g</groupId><artifactId>old</artifactId><version>1</version>
+      <dependencies><dependency><groupId>org.demo</groupId><artifactId>lib</artifactId><version>1.0</version></dependency></dependencies>
+    </project>
+    --- repo/g/new/1/new-1.pom
+    <project><groupId>g</groupId><artifactId>new</artifactId><version>1</version>
+      <dependencies><dependency><groupId>org.demo</groupId><artifactId>lib</artifactId><version>3.0</version></dependency></dependencies>
+    </project>
+    --- lib/build.toml
+    group = "org.demo"
+    version = "2.0"
+    [configurations.default]
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.older]
+    [configurations.newer]
+    [configurations.preferred.resolution-strategy]
+    prefer-project-modules = true
+    [dependencies]
+    older = [{ project = ":lib" }, "g:old:1"]
+    newer = [{ project = ":lib" }, "g:new:1"]
+    preferred = [{ project = ":lib" }, "g:new:1"]
+"#};
+
+#[test]
+fn projects_conflict_with_modules_by_coordinates_like_gradle() {
+    let dir = unpack(PROJECT_MODULES).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let report = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::Dependencies { configuration: None },
+    );
+    let configurations = build.configurations();
+    let failures = configurations
+        .of(Projects::ROOT)
+        .map(|id| match raddle_deps::files(&build, id) {
+            Ok(_) => format!("{}: ok", configurations.get(id).name()),
+            Err(error) => error.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_fixture_snapshot!(PROJECT_MODULES, format!("{report}\n{failures}\n"));
+}

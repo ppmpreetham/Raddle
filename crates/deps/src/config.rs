@@ -220,3 +220,5 @@ pub(crate) const METADATA_EXTENSIONS: [&str; 3] = ["pom", "module", "xml"];
 pub(crate) const CAUSE_STEP: usize = 3;
 pub(crate) const CAUSE_OFFSET: usize = 2;
 pub(crate) const CAUSE_INDENT: &str = "                              ";
+pub(crate) const GROUP_PROPERTY: &str = "group";
+pub(crate) const VERSION_PROPERTY: &str = "version";

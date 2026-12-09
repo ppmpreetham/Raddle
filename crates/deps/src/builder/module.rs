@@ -1,9 +1,42 @@
 use super::{
     config::MAX_SELECTION_CHANGE,
-    entities::{ComponentId, EdgeId, ModuleId, NodeId, Replacement},
+    entities::{ComponentId, EdgeId, ModuleId, ModuleKey, NodeId, Replacement, Variant},
     state::ResolveState,
     version::compare,
 };
+
+impl ResolveState<'_> {
+    pub fn select(&mut self, module: ModuleId, selected: ComponentId) {
+        self.modules[module].selected = Some(selected);
+        self.unreplace(module);
+        self.evict_other_components(module, selected);
+    }
+
+    pub fn unreplace(&mut self, module: ModuleId) {
+        if self.modules[module].replacement == Replacement::Replaced {
+            self.modules[module].replacement = Replacement::Overridden;
+        }
+    }
+
+    pub fn evict_other_components(&mut self, module: ModuleId, selected: ComponentId) {
+        let components = &mut self.components;
+        self.modules[module]
+            .versions
+            .iter()
+            .for_each(|&version| components[version].evicted = version != selected);
+    }
+
+    pub fn rooted(mut self) -> Self {
+        let configuration = self.root;
+        let project = self.build.configurations().get(configuration).project();
+        let module = self.module(ModuleKey::Project(project));
+        self.modules[module].root = true;
+        let component = self.version(module, self.project(project));
+        self.select(module, component);
+        self.node(component, Variant::Configuration(configuration));
+        self
+    }
+}
 
 impl ResolveState<'_> {
     pub fn change_selection(&mut self, module: ModuleId, selected: ComponentId) {

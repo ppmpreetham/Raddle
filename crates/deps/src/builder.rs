@@ -38,7 +38,7 @@ pub struct DependencyGraphBuilder<'a, Phase> {
 impl<'a> DependencyGraphBuilder<'a, Traversing> {
     pub fn new(build: &'a Build, arena: &'a Bump, root: ConfigurationId, locks: &'a [Dependency<'a>]) -> Self {
         Self {
-            state: ResolveState::new(build, arena, root, locks),
+            state: ResolveState::new(build, arena, root, locks).rooted(),
             phase: PhantomData,
         }
     }

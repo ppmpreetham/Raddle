@@ -1,5 +1,6 @@
 use super::{
-    entities::{Cause, Choice, ComponentId, IdResult, ModuleId, SelectorId},
+    descriptor::Target,
+    entities::{Cause, Choice, ComponentId, ComponentKey, IdResult, ModuleId, SelectorId},
     state::ResolveState,
     version::{Selector, compare, latest},
 };
@@ -180,7 +181,11 @@ impl<'a> ResolveState<'a> {
         };
         let state = &self.selectors[selector];
         match state.constraint {
-            None => candidate.component.module() == state.target.module(),
+            None => match (state.target, candidate.component) {
+                (Target::Project(project), ComponentKey::Project { project: actual, .. }) => project == actual,
+                (Target::Project(_), ComponentKey::Module { .. }) => false,
+                (Target::Module { .. }, _) => candidate.component.module() == state.target.module(),
+            },
             Some(constraint) => {
                 let required = constraint.required();
                 if !locked && !required.can_short_circuit() {
@@ -202,14 +207,17 @@ impl<'a> ResolveState<'a> {
     }
 
     fn resolve_conflicts(&mut self, candidates: &[ComponentId]) -> ComponentId {
-        let best = latest(
+        let project = |candidate: ComponentId| matches!(self.components[candidate].key, ComponentKey::Project { .. });
+        let preferred = self.build.strategies().strategy(self.root).prefer_project_modules
+            && candidates.iter().any(|&candidate| project(candidate));
+        let eligible = || {
             candidates
                 .iter()
-                .map(|&candidate| self.components[candidate].key.version()),
-        );
-        let selected = candidates
-            .iter()
-            .copied()
+                .copied()
+                .filter(move |&candidate| !preferred || project(candidate))
+        };
+        let best = latest(eligible().map(|candidate| self.components[candidate].key.version()));
+        let selected = eligible()
             .find(|&candidate| Some(self.components[candidate].key.version()) == best)
             .unwrap_or(candidates[0]);
         if !self.components[selected].causes.contains(&Cause::VersionConflict) {

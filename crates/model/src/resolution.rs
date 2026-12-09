@@ -85,6 +85,7 @@ pub struct ResolutionStrategy {
     pub(crate) selection: Vec<SelectionRule>,
     pub cache_dynamic_versions_for: Option<Duration>,
     pub cache_changing_modules_for: Option<Duration>,
+    pub prefer_project_modules: bool,
     pub(crate) capabilities: Vec<CapabilityRule>,
     pub(crate) locking: Option<bool>,
 }

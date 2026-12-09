@@ -104,7 +104,7 @@ impl<'a> ResolveState<'a> {
         let (coordinates, requested) = match target {
             Target::Project(project) => {
                 return Ok(Choice {
-                    component: ComponentKey::Project(project),
+                    component: self.project(project),
                     rejected: false,
                 });
             }

@@ -2,10 +2,8 @@ mod platform;
 mod strict;
 
 use super::{
-    config, declared, descriptor,
-    descriptor::Target,
-    entities,
-    entities::{EdgeId, EdgeState, ModuleId, NodeId, ROOT, Rule, StrictVersions, Variant, Visited},
+    config, declared, descriptor, entities,
+    entities::{EdgeId, EdgeState, ModuleId, ModuleKey, NodeId, ROOT, Rule, StrictVersions, Variant, Visited},
     exclude,
     exclude::ExcludeSpec,
     state,
@@ -247,9 +245,9 @@ impl<'a> ResolveState<'a> {
     }
 
     fn is_excluded(&self, filter: ExcludeSpec<'a>, edge: EdgeId) -> bool {
-        match self.edges[edge].dependency.target {
-            Target::Module { module, .. } => filter.excludes(module),
-            Target::Project(_) => false,
+        match self.module_key(self.edges[edge].dependency.target.module()) {
+            ModuleKey::Module(module) => filter.excludes(module),
+            ModuleKey::Project(_) => false,
         }
     }
 

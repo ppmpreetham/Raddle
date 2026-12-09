@@ -1,4 +1,5 @@
 use super::{
+    config::DEFAULT_CONFIGURATION,
     entities::{ComponentId, ComponentKey, EdgeId, ModuleId, NodeId, ROOT, Resolved, Variant},
     exclude::ExcludeSpec,
     state::ResolveState,
@@ -98,9 +99,19 @@ impl<'a> ResolveState<'a> {
             }
             Resolved::Module(_) => Variant::Runtime,
             Resolved::Virtual => Variant::Platform,
-            Resolved::Project => match self.edges[edge].dependency.configuration {
-                Some(configuration) => Variant::Configuration(configuration),
-                None => return,
+            Resolved::Project => match (self.edges[edge].dependency.configuration, self.components[target].key) {
+                (Some(configuration), _) => Variant::Configuration(configuration),
+                (None, ComponentKey::Project { project, .. }) => {
+                    let configurations = self.build.configurations();
+                    match configurations
+                        .of(project)
+                        .find(|&id| configurations.get(id).name() == DEFAULT_CONFIGURATION)
+                    {
+                        Some(configuration) => Variant::Configuration(configuration),
+                        None => return,
+                    }
+                }
+                (None, ComponentKey::Module { .. }) => return,
             },
         };
         let node = self.node(target, variant);
@@ -146,7 +157,7 @@ impl<'a> ResolveState<'a> {
     pub fn resolve_component(&mut self, component: ComponentId) -> Resolved<'a> {
         if let Resolved::Pending = self.components[component].resolved {
             let resolved = match self.components[component].key {
-                ComponentKey::Project(_) => Resolved::Project,
+                ComponentKey::Project { .. } => Resolved::Project,
                 ComponentKey::Module { .. } if self.is_virtual_platform(self.components[component].module) => {
                     Resolved::Virtual
                 }

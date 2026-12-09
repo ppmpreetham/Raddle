@@ -140,7 +140,7 @@ impl ResolveState<'_> {
     pub fn component_display(&self, component: ComponentId) -> impl fmt::Display {
         fmt::from_fn(move |f| match self.components[component].key {
             ComponentKey::Module { module, version } => write!(f, "{module}{MODULE_SEPARATOR}{version}"),
-            ComponentKey::Project(project) => write!(f, "{}", self.build.projects().display(project)),
+            ComponentKey::Project { project, .. } => write!(f, "{}", self.build.projects().display(project)),
         })
     }
 

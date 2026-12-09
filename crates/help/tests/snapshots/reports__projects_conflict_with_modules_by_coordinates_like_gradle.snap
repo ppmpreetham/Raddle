@@ -1,0 +1,29 @@
+---
+source: crates/help/tests/reports.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"lib\"]\n--- repo/org/demo/lib/1.0/lib-1.0.pom\n<project><groupId>org.demo</groupId><artifactId>lib</artifactId><version>1.0</version></project>\n--- repo/org/demo/lib/3.0/lib-3.0.jar\nlib3\n--- repo/g/old/1/old-1.jar\nold\n--- repo/g/new/1/new-1.jar\nnew\n--- repo/org/demo/lib/3.0/lib-3.0.pom\n<project><groupId>org.demo</groupId><artifactId>lib</artifactId><version>3.0</version></project>\n--- repo/g/old/1/old-1.pom\n<project><groupId>g</groupId><artifactId>old</artifactId><version>1</version>\n  <dependencies><dependency><groupId>org.demo</groupId><artifactId>lib</artifactId><version>1.0</version></dependency></dependencies>\n</project>\n--- repo/g/new/1/new-1.pom\n<project><groupId>g</groupId><artifactId>new</artifactId><version>1</version>\n  <dependencies><dependency><groupId>org.demo</groupId><artifactId>lib</artifactId><version>3.0</version></dependency></dependencies>\n</project>\n--- lib/build.toml\ngroup = \"org.demo\"\nversion = \"2.0\"\n[configurations.default]\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.older]\n[configurations.newer]\n[configurations.preferred.resolution-strategy]\nprefer-project-modules = true\n[dependencies]\nolder = [{ project = \":lib\" }, \"g:old:1\"]\nnewer = [{ project = \":lib\" }, \"g:new:1\"]\npreferred = [{ project = \":lib\" }, \"g:new:1\"]\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+newer
++--- project :lib -> org.demo:lib:3.0
+\--- g:new:1
+     \--- org.demo:lib:3.0
+
+older
++--- project :lib
+\--- g:old:1
+     \--- org.demo:lib:1.0 -> project ':lib'
+
+preferred
++--- project :lib
+\--- g:new:1
+     \--- org.demo:lib:3.0 -> project ':lib'
+
+(*) - Indicates repeated occurrences of a transitive dependency subtree. Gradle expands transitive dependency subtrees only once per project; repeat occurrences only display the root of the subtree, followed by this annotation.
+
+newer: ok
+older: ok
+preferred: ok
