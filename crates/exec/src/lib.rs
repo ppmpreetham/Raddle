@@ -5,6 +5,8 @@ mod console;
 mod error;
 mod fingerprint;
 mod history;
+mod javac;
+mod job;
 mod operations;
 mod outcome;
 mod readiness;

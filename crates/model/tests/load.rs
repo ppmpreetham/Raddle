@@ -245,7 +245,7 @@ fn plugins_reject_unknown_ids_and_redeclared_types() {
     let fixtures = [
         indoc! {r#"
             --- build.toml
-            plugins = ["base", "java"]
+            plugins = ["base", "org.example.unknown"]
         "#},
         indoc! {r#"
             --- build.toml

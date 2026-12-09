@@ -1,6 +1,6 @@
 ---
 source: crates/model/tests/load.rs
-description: "--- build.toml\nplugins = [\"base\", \"java\"]\n\n--- build.toml\nplugins = [\"base\"]\n[tasks.clean]\ntype = \"Delete\"\ndelete = [\"out\"]\n"
+description: "--- build.toml\nplugins = [\"base\", \"org.example.unknown\"]\n\n--- build.toml\nplugins = [\"base\"]\n[tasks.clean]\ntype = \"Delete\"\ndelete = [\"out\"]\n"
 ---
-error: Plugin with id 'java' not found.
+error: Plugin with id 'org.example.unknown' not found.
 error: Cannot add task 'clean' as a task with that name already exists.

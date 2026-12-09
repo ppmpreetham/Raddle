@@ -12,7 +12,7 @@ use typed_index_collections::TiVec;
 
 use super::{
     Outcome,
-    action::{Chunk, Stream},
+    job::{Chunk, Stream},
 };
 
 pub struct Console {

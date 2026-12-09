@@ -1,14 +1,13 @@
 use std::{
-    fmt::{self, Display},
+    fmt,
     hash::{Hash, Hasher},
     process,
 };
 
 use glob::{Pattern, PatternError};
 use serde::Deserialize;
-use strum::{Display, IntoStaticStr};
 
-use super::{ConfigurationId, TaskId};
+use super::{ConfigurationId, TaskId, name::TaskType};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "Vec<String>")]
@@ -99,6 +98,17 @@ pub enum FileSource {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Compile {
+    pub source: Vec<FileSource>,
+    pub classpath: Vec<FileSource>,
+    pub processors: Vec<FileSource>,
+    pub destination: FilePattern,
+    pub headers: Option<FilePattern>,
+    pub generated: Option<FilePattern>,
+    pub arguments: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Exec(Command),
     Clean(TaskId),
@@ -111,19 +121,44 @@ pub enum Action {
         from: Vec<FileSource>,
         archive: FilePattern,
     },
+    Jar {
+        from: Vec<FileSource>,
+        archive: FilePattern,
+    },
+    JavaCompile(Compile),
 }
 
 impl Action {
     pub(crate) fn sources(&self) -> &[FileSource] {
         match self {
-            Self::Copy { from, .. } | Self::Zip { from, .. } => from,
+            Self::Copy { from, .. } | Self::Zip { from, .. } | Self::Jar { from, .. } => from,
+            Self::JavaCompile(compile) => &compile.source,
             Self::Exec(_) | Self::Clean(_) | Self::Delete(_) => &[],
         }
     }
 
+    pub(crate) fn inputs(&self) -> impl Iterator<Item = &FileSource> + Clone {
+        match self {
+            Self::JavaCompile(compile) => Some(compile.classpath.iter().chain(&compile.processors)),
+            Self::Exec(_)
+            | Self::Clean(_)
+            | Self::Delete(_)
+            | Self::Copy { .. }
+            | Self::Zip { .. }
+            | Self::Jar { .. } => None,
+        }
+        .into_iter()
+        .flatten()
+    }
+
     pub(crate) const fn outputs(&self) -> Option<&FilePattern> {
         match self {
-            Self::Copy { into: output, .. } | Self::Zip { archive: output, .. } => Some(output),
+            Self::Copy { into: output, .. }
+            | Self::Zip { archive: output, .. }
+            | Self::Jar { archive: output, .. }
+            | Self::JavaCompile(Compile {
+                destination: output, ..
+            }) => Some(output),
             Self::Exec(_) | Self::Clean(_) | Self::Delete(_) => None,
         }
     }
@@ -131,7 +166,12 @@ impl Action {
     pub(crate) fn destroys(&self) -> &[FilePattern] {
         match self {
             Self::Delete(paths) => paths,
-            Self::Exec(_) | Self::Clean(_) | Self::Copy { .. } | Self::Zip { .. } => &[],
+            Self::Exec(_)
+            | Self::Clean(_)
+            | Self::Copy { .. }
+            | Self::Zip { .. }
+            | Self::Jar { .. }
+            | Self::JavaCompile(_) => &[],
         }
     }
 
@@ -141,6 +181,8 @@ impl Action {
             Self::Clean(_) | Self::Delete(_) => TaskType::Delete,
             Self::Copy { .. } => TaskType::Copy,
             Self::Zip { .. } => TaskType::Zip,
+            Self::Jar { .. } => TaskType::Jar,
+            Self::JavaCompile(_) => TaskType::JavaCompile,
         }
     }
 }
@@ -152,92 +194,28 @@ impl Hash for Action {
             Self::Exec(command) => command.hash(state),
             Self::Clean(_) => {}
             Self::Delete(paths) => words(state, paths),
-            Self::Copy { from, into: output } | Self::Zip { from, archive: output } => {
+            Self::Copy { from, into: output }
+            | Self::Zip { from, archive: output }
+            | Self::Jar { from, archive: output } => {
                 sources(state, from);
                 words(state, [output]);
             }
+            Self::JavaCompile(compile) => {
+                sources(state, &compile.source);
+                sources(state, &compile.classpath);
+                sources(state, &compile.processors);
+                words(
+                    state,
+                    [
+                        Some(&compile.destination),
+                        compile.headers.as_ref(),
+                        compile.generated.as_ref(),
+                    ]
+                    .map(|directory| directory.map_or("", AsRef::as_ref)),
+                );
+                words(state, &compile.arguments);
+            }
         }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, IntoStaticStr, Display)]
-#[strum(serialize_all = "kebab-case")]
-pub enum TaskProperty {
-    Command,
-    Delete,
-    From,
-    Into,
-    Archive,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, IntoStaticStr, Display)]
-pub enum TaskType {
-    DefaultTask,
-    Exec,
-    Delete,
-    Copy,
-    Zip,
-}
-
-impl TaskType {
-    pub(crate) const fn qualified(self) -> &'static str {
-        match self {
-            Self::DefaultTask => "raddle.DefaultTask",
-            Self::Exec => "raddle.Exec",
-            Self::Delete => "raddle.Delete",
-            Self::Copy => "raddle.Copy",
-            Self::Zip => "raddle.Zip",
-        }
-    }
-
-    pub(crate) const fn properties(self) -> &'static [TaskProperty] {
-        match self {
-            Self::DefaultTask => &[],
-            Self::Exec => &[TaskProperty::Command],
-            Self::Delete => &[TaskProperty::Delete],
-            Self::Copy => &[TaskProperty::From, TaskProperty::Into],
-            Self::Zip => &[TaskProperty::From, TaskProperty::Archive],
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MissingValue {
-    task_type: TaskType,
-    property: TaskProperty,
-}
-
-impl MissingValue {
-    pub(crate) const fn new(task_type: TaskType, property: TaskProperty) -> Self {
-        Self { task_type, property }
-    }
-
-    pub(crate) const fn task_type(self) -> TaskType {
-        self.task_type
-    }
-
-    pub fn describe(self, task: impl Display) -> impl Display {
-        let Self { task_type, property } = self;
-        fmt::from_fn(move |f| {
-            writeln!(
-                f,
-                "A problem was found with the configuration of task '{task}' (type '{task_type}')."
-            )?;
-            writeln!(
-                f,
-                "  - Type '{}' property '{property}' doesn't have a configured value.",
-                task_type.qualified()
-            )?;
-            writeln!(f, "    ")?;
-            writeln!(
-                f,
-                "    Reason: This property isn't marked as optional and no value has been configured."
-            )?;
-            writeln!(f, "    ")?;
-            writeln!(f, "    Possible solutions:")?;
-            writeln!(f, "      1. Assign a value to '{property}'.")?;
-            write!(f, "      2. Mark property '{property}' as optional.")
-        })
     }
 }
 

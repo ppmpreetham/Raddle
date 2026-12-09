@@ -56,6 +56,28 @@ pub struct ConfigurationFile {
     pub attributes: IndexMap<String, AttributeValue>,
 }
 
+impl ConfigurationFile {
+    pub(crate) fn configure(mut self, configuration: Self) -> Self {
+        let Self {
+            description,
+            extends_from,
+            transitive,
+            can_be_resolved,
+            artifacts,
+            resolution_strategy,
+            attributes,
+        } = configuration;
+        self.description = description.or(self.description);
+        self.extends_from.extend(extends_from);
+        self.transitive = transitive.or(self.transitive);
+        self.can_be_resolved = can_be_resolved.or(self.can_be_resolved);
+        self.artifacts.extend(artifacts);
+        self.resolution_strategy = resolution_strategy.or(self.resolution_strategy);
+        self.attributes.extend(attributes);
+        self
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct DependencyFile {
     pub repositories: Vec<RepositoryFile>,

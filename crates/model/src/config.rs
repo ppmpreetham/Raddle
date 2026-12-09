@@ -56,3 +56,5 @@ pub(crate) const JVM_PRECEDENCE: [&str; 6] = [
     "org.gradle.jvm.environment",
 ];
 pub(crate) const VERIFICATION_PROPERTY: &str = "org.gradle.dependency.verification";
+pub(crate) const LIBS_DIRECTORY: &str = "build/libs";
+pub(crate) const JAR_EXTENSION: &str = "jar";

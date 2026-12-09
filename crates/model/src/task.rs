@@ -7,8 +7,10 @@ use typed_index_collections::TiVec;
 
 use super::{
     Builtin, Path, ProjectId, TaskId,
-    action::{Action, FilePattern, FileSource, MissingValue, TaskType},
+    action::{Action, FilePattern, FileSource},
     config::HELP_GROUP,
+    error::MissingValue,
+    name::TaskType,
     option::{self, Argument, OptionError, TaskOption},
 };
 
@@ -179,9 +181,10 @@ impl TaskSpec {
         self.timeout
     }
 
-    #[must_use]
-    pub fn inputs(&self) -> &[FileSource] {
-        &self.inputs
+    pub fn inputs(&self) -> impl Iterator<Item = &FileSource> + Clone {
+        self.inputs
+            .iter()
+            .chain(self.action().into_iter().flat_map(Action::inputs))
     }
 
     pub fn outputs(&self) -> impl Iterator<Item = &FilePattern> + Clone {

@@ -1,12 +1,16 @@
-use std::{borrow::Cow, io, path::PathBuf};
+use std::{
+    borrow::Cow,
+    fmt::{self, Display},
+    io,
+    path::PathBuf,
+};
 
 use miette::{Diagnostic, NamedSource, SourceSpan};
 use thiserror::Error;
 
 use super::{
     Path,
-    action::{TaskProperty, TaskType},
-    name::NameError,
+    name::{NameError, TaskProperty, TaskType},
 };
 
 pub type Source = NamedSource<String>;
@@ -174,4 +178,44 @@ pub enum CatalogError {
         "Invalid catalog definition: In version catalog libs, a bundle with name '{bundle}' declares a dependency on '{library}' which doesn't exist."
     )]
     Bundle { bundle: String, library: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MissingValue {
+    task_type: TaskType,
+    property: TaskProperty,
+}
+
+impl MissingValue {
+    pub(crate) const fn new(task_type: TaskType, property: TaskProperty) -> Self {
+        Self { task_type, property }
+    }
+
+    pub(crate) const fn task_type(self) -> TaskType {
+        self.task_type
+    }
+
+    pub fn describe(self, task: impl Display) -> impl Display {
+        let Self { task_type, property } = self;
+        fmt::from_fn(move |f| {
+            writeln!(
+                f,
+                "A problem was found with the configuration of task '{task}' (type '{task_type}')."
+            )?;
+            writeln!(
+                f,
+                "  - Type '{}' property '{property}' doesn't have a configured value.",
+                task_type.qualified()
+            )?;
+            writeln!(f, "    ")?;
+            writeln!(
+                f,
+                "    Reason: This property isn't marked as optional and no value has been configured."
+            )?;
+            writeln!(f, "    ")?;
+            writeln!(f, "    Possible solutions:")?;
+            writeln!(f, "      1. Assign a value to '{property}'.")?;
+            write!(f, "      2. Mark property '{property}' as optional.")
+        })
+    }
 }

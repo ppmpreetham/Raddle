@@ -74,6 +74,8 @@
 - input file paths are hashed relative to the build root; gradle normalizes each input property by its own path sensitivity
 - `--info` and `--debug` print the same as the default lifecycle level; gradle adds info and debug messages and, for `--debug`, stacktraces
 
+- the `java` plugin always recompiles everything after cleaning its output directories (gradle compiles incrementally and deletes only its previous outputs), runs `javac` from `JAVA_HOME` or the `PATH` instead of the toolchain gradle runs on, reads the language version from the jdk's `release` file, has no `release`, `sourceCompatibility`, `targetCompatibility`, `encoding`, `debug` or fork options besides `compiler-args`, no module path inference, no `org.gradle.jvm.version` attribute on classpaths and elements, no `classes` and `resources` secondary variants on `runtimeElements`, no `javadoc`, `test`, `buildNeeded`, `buildDependents`, `archives` or `java` extension, and project dependencies still resolve the target's `default` configuration instead of selecting `apiElements` or `runtimeElements` by attributes
+- `processResources` and `processTestResources` are `Copy` tasks where gradle has `ProcessResources`, jar names have no version or classifier because projects have no `version`, and the base plugin does not declare `default` and `archives` itself
 # P1
 
 - the output pump zero-fills its 8 KiB buffer before every read, and drops the pooled buffer at end of stream instead of recycling it

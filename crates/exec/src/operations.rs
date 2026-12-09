@@ -1,6 +1,6 @@
 use std::{
     fs::{self, File},
-    io::{self, ErrorKind},
+    io::{self, ErrorKind, Write},
     iter,
     path::{Path, PathBuf},
 };
@@ -14,7 +14,7 @@ use zip::{CompressionMethod, DateTime, ZipWriter, write::SimpleFileOptions};
 
 use super::{
     ActionError,
-    config::{ARCHIVE_DATE, ARCHIVE_DIRECTORY_MODE, ARCHIVE_FILE_MODE},
+    config::{ARCHIVE_DATE, ARCHIVE_DIRECTORY_MODE, ARCHIVE_FILE_MODE, MANIFEST, MANIFEST_DIRECTORY, MANIFEST_FILE},
     fingerprint,
 };
 
@@ -81,6 +81,7 @@ pub fn zip<'a>(
     dir: &Path,
     from: impl IntoIterator<Item = Root<'a>>,
     archive: &FilePattern,
+    manifest: bool,
 ) -> Result<bool, ActionError> {
     let archive = dir.join(archive.as_ref());
     let (year, month, day) = ARCHIVE_DATE;
@@ -95,7 +96,18 @@ pub fn zip<'a>(
         .map_err(Failure::Create)
         .and_then(|file| {
             let mut writer = ZipWriter::new(file);
+            if manifest {
+                writer
+                    .add_directory(MANIFEST_DIRECTORY, options.unix_permissions(ARCHIVE_DIRECTORY_MODE))
+                    .and_then(|()| writer.start_file(MANIFEST_FILE, options.unix_permissions(ARCHIVE_FILE_MODE)))
+                    .map_err(io::Error::other)
+                    .and_then(|()| writer.write_all(MANIFEST))
+                    .map_err(Failure::Create)?;
+            }
             added = visit(from, |source, relative, directory| {
+                if manifest && (named(relative, MANIFEST_DIRECTORY) || named(relative, MANIFEST_FILE)) {
+                    return Ok(());
+                }
                 add(&mut writer, source, relative, directory, options)
             })?;
             writer
@@ -108,6 +120,14 @@ pub fn zip<'a>(
         Failure::Add(file, source) => ActionError::Zip { file, archive, source },
         Failure::Create(source) => ActionError::ZipCreate { archive, source },
     })
+}
+
+fn named(relative: &Path, name: &str) -> bool {
+    let mut names = name.split('/');
+    relative
+        .iter()
+        .all(|part| names.next().is_some_and(|name| part.eq_ignore_ascii_case(name)))
+        && names.next().is_none()
 }
 
 enum Failure {

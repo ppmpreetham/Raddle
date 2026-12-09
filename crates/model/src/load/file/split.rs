@@ -3,11 +3,48 @@ use std::{borrow::Cow, convert};
 use derive_more::From;
 use enum_map::EnumMap;
 use miette::SourceSpan;
+use serde::Deserialize;
 
 use super::{
-    Action, Command, FileNotation, FilePattern, Implementation, MissingValue, Reference, ReferenceError, Relation,
-    Relations, Resolve, TaskFile, TaskProperty, TaskSpec, TaskType,
+    Action, Command, Compile, FileNotation, FilePattern, FileSource, Implementation, MissingValue, Reference,
+    ReferenceError, Relation, Relations, Resolve, TaskFile, TaskProperty, TaskSpec, TaskType,
+    config::{JAR_EXTENSION, LIBS_DIRECTORY},
+    extended,
 };
+
+type Notations = Option<Vec<FileNotation<String>>>;
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct OptionsFile {
+    annotation_processor_path: Notations,
+    header_output_directory: Option<String>,
+    generated_source_output_directory: Option<String>,
+    compiler_args: Option<Vec<String>>,
+}
+
+impl OptionsFile {
+    pub(super) fn configure(self, configuration: Self) -> Self {
+        Self {
+            annotation_processor_path: configuration
+                .annotation_processor_path
+                .or(self.annotation_processor_path),
+            header_output_directory: configuration.header_output_directory.or(self.header_output_directory),
+            generated_source_output_directory: configuration
+                .generated_source_output_directory
+                .or(self.generated_source_output_directory),
+            compiler_args: extended(self.compiler_args, configuration.compiler_args),
+        }
+    }
+}
+
+fn files(notations: Notations, resolver: &impl Resolve) -> Result<Vec<FileSource>, Unresolved> {
+    notations
+        .into_iter()
+        .flatten()
+        .map(|notation| notation.source(FilePattern::path, resolver))
+        .collect()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnknownProperty {
@@ -33,6 +70,10 @@ struct TypedProperties {
     from: Option<Vec<FileNotation<String>>>,
     into: Option<String>,
     archive: Option<String>,
+    source: Option<Vec<FileNotation<FilePattern>>>,
+    classpath: Notations,
+    destination_directory: Option<String>,
+    options: Option<Box<OptionsFile>>,
 }
 
 impl TypedProperties {
@@ -43,6 +84,10 @@ impl TypedProperties {
             (TaskProperty::From, self.from.is_some()),
             (TaskProperty::Into, self.into.is_some()),
             (TaskProperty::Archive, self.archive.is_some()),
+            (TaskProperty::Source, self.source.is_some()),
+            (TaskProperty::Classpath, self.classpath.is_some()),
+            (TaskProperty::DestinationDirectory, self.destination_directory.is_some()),
+            (TaskProperty::Options, self.options.is_some()),
         ]
         .into_iter()
         .filter_map(|(property, given)| given.then_some(property))
@@ -69,13 +114,13 @@ impl TypedProperties {
             from,
             into,
             archive,
+            source,
+            classpath,
+            destination_directory,
+            options,
         } = self;
         let missing = |property| Implementation::Invalid(MissingValue::new(task_type, property));
-        let from = from
-            .into_iter()
-            .flatten()
-            .map(|notation| notation.source(FilePattern::path, resolver))
-            .collect::<Result<Vec<_>, _>>()?;
+        let from = files(from, resolver)?;
         let action = |action| Implementation::Action(action);
         Ok(match task_type {
             TaskType::DefaultTask => None,
@@ -100,6 +145,37 @@ impl TypedProperties {
                     archive: FilePattern::path(archive),
                 }),
             }),
+            TaskType::Jar => Some(action(Action::Jar {
+                from,
+                archive: FilePattern::path(
+                    archive.unwrap_or_else(|| format!("{LIBS_DIRECTORY}/{}.{JAR_EXTENSION}", resolver.archives_name())),
+                ),
+            })),
+            TaskType::JavaCompile => Some(match (classpath, destination_directory) {
+                (None, _) => missing(TaskProperty::Classpath),
+                (_, None) => missing(TaskProperty::DestinationDirectory),
+                (classpath, Some(destination)) => {
+                    let OptionsFile {
+                        annotation_processor_path,
+                        header_output_directory,
+                        generated_source_output_directory,
+                        compiler_args,
+                    } = options.map_or_else(OptionsFile::default, |options| *options);
+                    action(Action::JavaCompile(Compile {
+                        source: source
+                            .into_iter()
+                            .flatten()
+                            .map(|notation| notation.source(convert::identity, resolver))
+                            .collect::<Result<_, _>>()?,
+                        classpath: files(classpath, resolver)?,
+                        processors: files(annotation_processor_path, resolver)?,
+                        destination: FilePattern::path(destination),
+                        headers: header_output_directory.map(FilePattern::path),
+                        generated: generated_source_output_directory.map(FilePattern::path),
+                        arguments: compiler_args.unwrap_or_default(),
+                    }))
+                }
+            }),
         })
     }
 }
@@ -114,6 +190,10 @@ pub fn split(task: TaskFile, resolver: &impl Resolve) -> Result<(TaskSpec, Relat
         from,
         into,
         archive,
+        source,
+        classpath,
+        destination_directory,
+        options,
         inputs,
         sources,
         outputs,
@@ -132,6 +212,10 @@ pub fn split(task: TaskFile, resolver: &impl Resolve) -> Result<(TaskSpec, Relat
         from,
         into,
         archive,
+        source,
+        classpath,
+        destination_directory,
+        options,
     };
     let files = |notations: Vec<FileNotation<FilePattern>>| {
         notations

@@ -7,7 +7,7 @@ use std::{
 use itertools::Itertools;
 use miette::NamedSource;
 use serde::de::DeserializeOwned;
-use typed_index_collections::TiVec;
+use typed_index_collections::{TiSlice, TiVec};
 
 mod apply;
 mod catalog;
@@ -29,26 +29,23 @@ use super::{
     Credentials, Exclude, FilePattern, FileSource, IvyRepository, IvyRoot, LoadError, LoadErrorKind, Module,
     ModuleDependency, NotationError, Path, ProjectId, Projects, Properties, ReferenceError, Relation, Repository,
     StartParameter, TaskId, TaskSpec, Tasks, action,
-    config::{self, BUILD_FILE, BUILD_SRC, CATALOG_FILE, DEFAULT_STATUS, INTEGRATION_STATUS, SETTINGS_FILE},
+    config::{self, BUILD_FILE, CATALOG_FILE, DEFAULT_STATUS, INTEGRATION_STATUS, SETTINGS_FILE},
     dependency::{self, Catalog, CatalogVersion, Dependency, Library, Options, RichVersion, VersionConstraint},
     error::{self, Source},
     name::{self, Name, Project},
     project, resolution, task,
 };
 
-struct Layout {
-    name: String,
-    paths: TiVec<ProjectId, Path>,
-    dirs: TiVec<ProjectId, PathBuf>,
-}
-
 pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, ProjectId), LoadError> {
     let start = canonical(start)?;
-    let Layout { name, paths, dirs } = layout(&start)?;
-    let Some(current) = dirs.position(|dir| canonical(dir).is_ok_and(|dir| dir == start)) else {
+    let layout = layout(&start)?;
+    let Some(current) = layout
+        .dirs()
+        .position(|dir| canonical(dir).is_ok_and(|dir| dir == start))
+    else {
         return Err(LoadErrorKind::OutsideBuild {
             dir: start,
-            root_name: name,
+            root_name: layout.into_root_name(),
         }
         .into());
     };
@@ -58,7 +55,7 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         mut sources,
         tasks,
         dependencies,
-    } = documents(&dirs)?;
+    } = documents(layout.dirs())?;
     let rules = plugins
         .iter()
         .map(|plugins| plugins.iter().flat_map(|plugin| plugin.rules()).copied().collect())
@@ -76,7 +73,7 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
             }
         })
         .collect();
-    let projects = Projects::new(name, paths, dirs, default_tasks, rules, status);
+    let projects = layout.into_projects(default_tasks, rules, status);
     let catalog = catalog(projects.dir(Projects::ROOT))?;
     let declared = resolve::declare(&projects, tasks, &plugins)?;
     let jvm = plugins
@@ -99,7 +96,7 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
     ))
 }
 
-fn layout(start: &FsPath) -> Result<Layout, LoadError> {
+fn layout(start: &FsPath) -> Result<project::Layout, LoadError> {
     let root = start
         .ancestors()
         .find(|dir| dir.join(SETTINGS_FILE).is_file())
@@ -113,22 +110,7 @@ fn layout(start: &FsPath) -> Result<Layout, LoadError> {
     }
     let SettingsFile { name, include } = settings.map_or_default(|(_, settings)| settings);
     let name = name.map_or_else(|| root_name(root), |name| Ok(Name::<Project>::into_string(name)))?;
-    let paths = project::ordered(include.into_iter().map(Into::into));
-    let dirs: TiVec<ProjectId, PathBuf> = paths.iter().map(|path| project::dir(root, path)).collect();
-    let mut layout = Layout { name, paths, dirs };
-    if layout
-        .paths
-        .iter()
-        .any(|path| path.depth() == 1 && path.name() == Some(BUILD_SRC))
-    {
-        return Err(LoadErrorKind::ReservedName.into());
-    }
-    if let Some(missing) = layout.dirs.iter().skip(1).position(|dir| !dir.is_dir()) {
-        let missing = ProjectId::from(missing + 1);
-        let (path, dir) = (layout.paths.swap_remove(missing), layout.dirs.swap_remove(missing));
-        return Err(LoadErrorKind::MissingProjectDir { path, dir }.into());
-    }
-    Ok(layout)
+    project::Layout::new(root, name, include.into_iter().map(Into::into)).checked()
 }
 
 #[derive(Default)]
@@ -140,7 +122,7 @@ struct Declarations {
     dependencies: TiVec<ProjectId, DependencyFile>,
 }
 
-fn documents(dirs: &TiVec<ProjectId, PathBuf>) -> Result<Declarations, LoadError> {
+fn documents(dirs: &TiSlice<ProjectId, PathBuf>) -> Result<Declarations, LoadError> {
     dirs.iter()
         .map(|dir| read::<BuildFile>(&dir.join(BUILD_FILE)).and_then(|file| file.map(declaration).transpose()))
         .process_results(|declarations| {
@@ -174,24 +156,33 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
         transforms,
         exclusive_content,
     } = file;
-    let dependencies = DependencyFile {
-        repositories,
-        configurations,
-        dependencies,
-        constraints,
-        modules,
-        components,
-        locking: dependency_locking,
-        attributes_schema,
-        transforms,
-        exclusive_content,
-    };
-    let plugins = plugins
-        .into_iter()
-        .map(|id| id.get_ref().parse::<Plugin>().map_err(|_| id))
-        .collect::<Result<Vec<_>, _>>();
+    let plugins = plugins.into_iter().try_fold(Vec::new(), |mut applied, id| {
+        let Ok(plugin) = id.get_ref().parse::<Plugin>() else {
+            return Err(id);
+        };
+        plugin.applied().iter().for_each(|&plugin| {
+            if !applied.contains(&plugin) {
+                applied.push(plugin);
+            }
+        });
+        Ok(applied)
+    });
     match plugins {
-        Ok(plugins) => Ok((default_tasks, plugins, Some(source), tasks, dependencies)),
+        Ok(plugins) => {
+            let dependencies = DependencyFile {
+                repositories,
+                configurations: apply::configurations(&plugins, configurations),
+                dependencies,
+                constraints,
+                modules,
+                components,
+                locking: dependency_locking,
+                attributes_schema,
+                transforms,
+                exclusive_content,
+            };
+            Ok((default_tasks, plugins, Some(source), tasks, dependencies))
+        }
         Err(id) => {
             let span = id.span().into();
             Err(LoadErrorKind::UnknownPlugin {

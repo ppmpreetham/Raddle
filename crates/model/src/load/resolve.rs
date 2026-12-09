@@ -101,16 +101,13 @@ impl Declared {
 }
 
 fn wired(spec: &TaskSpec, configurations: &Configurations) -> impl Iterator<Item = TaskId> {
-    spec.inputs()
-        .iter()
-        .chain(spec.sources())
-        .flat_map(|source| match source {
-            FileSource::Pattern(_) => Either::Left(None.into_iter()),
-            FileSource::Outputs(task) => Either::Left(Some(*task).into_iter()),
-            FileSource::Configuration(configuration) => {
-                Either::Right(build_dependencies(configurations, *configuration).into_iter())
-            }
-        })
+    spec.inputs().chain(spec.sources()).flat_map(|source| match source {
+        FileSource::Pattern(_) => Either::Left(None.into_iter()),
+        FileSource::Outputs(task) => Either::Left(Some(*task).into_iter()),
+        FileSource::Configuration(configuration) => {
+            Either::Right(build_dependencies(configurations, *configuration).into_iter())
+        }
+    })
 }
 
 struct Context<'a> {
@@ -127,6 +124,10 @@ impl Resolve for Context<'_> {
             reference,
             task(self.projects, self.project, self.path, self.owner, reference.get_ref()),
         )
+    }
+
+    fn archives_name(&self) -> &str {
+        self.projects.name(self.owner)
     }
 
     fn configuration(&self, reference: &Reference) -> Result<ConfigurationId, Unresolved> {

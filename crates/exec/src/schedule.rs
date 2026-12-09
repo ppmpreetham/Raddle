@@ -15,12 +15,12 @@ use smallvec::SmallVec;
 use typed_index_collections::TiVec;
 
 use super::{
-    Options, Outcome, Summary,
-    action::{self, Chunk, Done, Job, Message, Shared},
+    Options, Outcome, Summary, action,
     config::RECYCLED,
     console::Console,
     error::{Invalid, Stalled},
     history::{Entry, Files, Tasks},
+    job::{Chunk, Done, Job, Message, Shared},
     readiness::Readiness,
 };
 

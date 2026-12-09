@@ -1,17 +1,17 @@
 use std::{
+    fmt::Display,
     io::{self, ErrorKind, Read},
     path::Path,
-    process::{Command as Process, ExitStatus, Stdio},
+    process::{Command as Process, Stdio},
     thread::{self, ScopedJoinHandle},
     time::Duration,
 };
 
 use blake3::Hash;
 use command_group::CommandGroup;
-use crossbeam_channel::{Receiver, Sender};
 use parking_lot::Mutex;
 use raddle_deps::Session;
-use raddle_model::{Action, Build, Command, Path as TaskPath, TaskId, TaskSpec};
+use raddle_model::{Action, Build, Path as TaskPath, TaskSpec};
 use raddle_plan::NodeId;
 use wait_timeout::ChildExt;
 
@@ -20,55 +20,10 @@ use super::{
     config::BUFFER,
     fingerprint,
     history::{Entry, Files, Record},
+    javac,
+    job::{Chunk, Done, Execution, Job, Message, Shared, Stream},
     operations,
 };
-
-#[derive(Clone, Copy)]
-pub struct Job<'a> {
-    pub(super) node: NodeId,
-    pub(super) task: TaskId,
-    pub(super) action: &'a Action,
-    pub(super) previous: Option<&'a Record>,
-    pub(super) rerun: bool,
-}
-
-#[derive(Clone, Copy)]
-pub struct Shared<'p, 'a> {
-    pub(super) messages: &'p Sender<Message<'a>>,
-    pub(super) recycled: &'p Receiver<Vec<u8>>,
-    pub(super) files: &'p Mutex<Files>,
-    pub(super) session: &'p Session,
-    pub(super) cache: Option<&'p Path>,
-    pub(super) state: &'p Path,
-}
-
-pub enum Message<'a> {
-    Output(Chunk),
-    Timeout(NodeId),
-    Done(Done<'a>),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stream {
-    Out,
-    Err,
-}
-
-pub struct Chunk {
-    pub(super) node: NodeId,
-    pub(super) stream: Stream,
-    pub(super) bytes: Vec<u8>,
-}
-
-pub struct Done<'a> {
-    pub(super) node: NodeId,
-    pub(super) result: Result<Execution, TaskFailure<'a>>,
-}
-
-pub struct Execution {
-    pub(super) outcome: Outcome,
-    pub(super) entry: Entry,
-}
 
 enum Check {
     NoSource,
@@ -180,12 +135,32 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
         return record(run, inputs, Outcome::FromCache, shared.files);
     }
     let did_work = match run.action {
-        Action::Exec(command) => succeeded(command, spawn(dir, command, spec.timeout(), run.node, shared)?)?,
+        Action::Exec(command) => spawn(
+            (Process::from(command), command),
+            dir,
+            (spec.timeout(), run.node),
+            shared,
+            |code| ActionError::Exit {
+                program: command.to_string(),
+                code,
+            },
+        )?,
         Action::Delete(paths) => operations::delete(dir, paths)?,
         Action::Clean(target) => operations::delete(dir, build.tasks().spec(*target).outputs())?,
         Action::Copy { from, into } => operations::copy(dir, fingerprint::roots((build, session), dir, from)?, into)?,
-        Action::Zip { from, archive } => {
-            operations::zip(dir, fingerprint::roots((build, session), dir, from)?, archive)?
+        Action::Zip { from, archive } | Action::Jar { from, archive } => {
+            let manifest = matches!(run.action, Action::Jar { .. });
+            operations::zip(dir, fingerprint::roots((build, session), dir, from)?, archive, manifest)?
+        }
+        Action::JavaCompile(compile) => {
+            let (process, javac) = javac::command((build, session), dir, task.name().unwrap_or_default(), compile)?;
+            spawn(
+                (process, &javac.display()),
+                dir,
+                (spec.timeout(), run.node),
+                shared,
+                |code| ActionError::Compilation { code },
+            )?
         }
     };
     let outcome = if did_work { Outcome::Executed } else { Outcome::UpToDate };
@@ -197,14 +172,14 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
 }
 
 fn spawn(
+    (mut process, program): (Process, &dyn Display),
     dir: &Path,
-    command: &Command,
-    timeout: Option<Duration>,
-    node: NodeId,
+    (timeout, node): (Option<Duration>, NodeId),
     shared: Shared<'_, '_>,
-) -> Result<ExitStatus, ActionError> {
-    let program = || command.to_string();
-    let mut child = Process::from(command)
+    failed: impl FnOnce(i32) -> ActionError,
+) -> Result<bool, ActionError> {
+    let program = || program.to_string();
+    let mut child = process
         .current_dir(dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -240,7 +215,11 @@ fn spawn(
         program: program(),
         source,
     })?;
-    status.ok_or(ActionError::Timeout)
+    match status {
+        Some(status) if status.success() => Ok(true),
+        Some(status) => Err(failed(status.code().unwrap_or(-1))),
+        None => Err(ActionError::Timeout),
+    }
 }
 
 fn join(pump: Option<ScopedJoinHandle<'_, io::Result<()>>>) -> io::Result<()> {
@@ -275,16 +254,6 @@ fn read(reader: &mut impl Read, bytes: &mut [u8]) -> io::Result<usize> {
             read => return read,
         }
     }
-}
-
-fn succeeded(command: &Command, status: ExitStatus) -> Result<bool, ActionError> {
-    if status.success() {
-        return Ok(true);
-    }
-    Err(ActionError::Exit {
-        program: command.to_string(),
-        code: status.code().unwrap_or(-1),
-    })
 }
 
 fn record(run: &TaskRun, inputs: Hash, outcome: Outcome, files: &Mutex<Files>) -> Result<Execution, ActionError> {

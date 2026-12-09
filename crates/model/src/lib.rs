@@ -12,7 +12,7 @@ mod project;
 mod resolution;
 mod task;
 
-pub use action::{Action, Command, FilePattern, FileSource, MissingValue};
+pub use action::{Action, Command, Compile, FilePattern, FileSource};
 pub use config::SEPARATOR;
 pub use dependency::{
     Addition, ArtifactSelection, AttributeRule, AttributeSchema, AttributeValue, CapabilityRequest, CapabilityRules,
@@ -21,7 +21,7 @@ pub use dependency::{
     Module, ModuleDependency, ModulePattern, Pick, PlatformCategory, PlatformOwner, Repository, RichVersion,
     RuleDependency, Substitute, Transform, TransformAction, VariantRule, VersionConstraint,
 };
-pub use error::{CatalogError, LoadError, LoadErrorKind, NotationError, ReferenceError};
+pub use error::{CatalogError, LoadError, LoadErrorKind, MissingValue, NotationError, ReferenceError};
 pub use load::load;
 pub use option::{Argument, Builtin, OptionError, TaskOption, Token};
 pub use path::{Path, compare_ignoring_case, compare_names, compare_paths};

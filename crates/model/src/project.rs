@@ -30,38 +30,6 @@ pub struct Projects {
 impl Projects {
     pub const ROOT: ProjectId = ProjectId(0);
 
-    pub(crate) fn new(
-        root_name: String,
-        path: TiVec<ProjectId, Path>,
-        dir: TiVec<ProjectId, PathBuf>,
-        default_tasks: TiVec<ProjectId, Vec<String>>,
-        rules: TiVec<ProjectId, Vec<&'static str>>,
-        status: TiVec<ProjectId, &'static str>,
-    ) -> Self {
-        debug_assert!(path.len() == dir.len() && path.len() == default_tasks.len());
-        debug_assert_eq!(path.first(), Some(&Path::ROOT));
-        let parent: TiVec<ProjectId, Option<ProjectId>> = path
-            .iter()
-            .map(|child| child.parent().and_then(|parent| find(&path, &parent)))
-            .collect();
-        let children = Rows::grouped(
-            path.len(),
-            parent
-                .iter_enumerated()
-                .filter_map(|(child, &parent)| Some((parent?, child))),
-        );
-        Self {
-            root_name,
-            path,
-            dir,
-            parent,
-            children,
-            default_tasks: default_tasks.into_iter().collect(),
-            rules: rules.into_iter().collect(),
-            status,
-        }
-    }
-
     pub fn ids(&self) -> impl ExactSizeIterator<Item = ProjectId> {
         self.path.keys()
     }
@@ -123,18 +91,84 @@ impl Projects {
     }
 }
 
-pub fn ordered(paths: impl Iterator<Item = Path>) -> TiVec<ProjectId, Path> {
-    paths
-        .flat_map(|path| iter::successors(Some(path), Path::parent))
-        .chain([Path::ROOT])
-        .map(|path| (path.depth(), path))
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .map(|(_, path)| path)
-        .collect()
+#[derive(Debug)]
+pub struct Layout {
+    root_name: String,
+    path: TiVec<ProjectId, Path>,
+    dir: TiVec<ProjectId, PathBuf>,
 }
 
-pub fn dir(root: &FsPath, path: &Path) -> PathBuf {
+impl Layout {
+    pub(crate) fn new(root: &FsPath, root_name: String, include: impl Iterator<Item = Path>) -> Self {
+        let path: TiVec<ProjectId, Path> = include
+            .flat_map(|path| iter::successors(Some(path), Path::parent))
+            .chain([Path::ROOT])
+            .map(|path| (path.depth(), path))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|(_, path)| path)
+            .collect();
+        let dir = path.iter().map(|path| dir(root, path)).collect();
+        Self { root_name, path, dir }
+    }
+
+    pub(crate) fn checked(mut self) -> Result<Self, LoadError> {
+        if self
+            .path
+            .iter()
+            .any(|path| path.depth() == 1 && path.name() == Some(config::BUILD_SRC))
+        {
+            return Err(LoadErrorKind::ReservedName.into());
+        }
+        if let Some(missing) = self.dir.iter().skip(1).position(|dir| !dir.is_dir()) {
+            let missing = ProjectId::from(missing + 1);
+            let (path, dir) = (self.path.swap_remove(missing), self.dir.swap_remove(missing));
+            return Err(LoadErrorKind::MissingProjectDir { path, dir }.into());
+        }
+        Ok(self)
+    }
+
+    pub(crate) fn dirs(&self) -> &TiSlice<ProjectId, PathBuf> {
+        &self.dir
+    }
+
+    pub(crate) fn into_root_name(self) -> String {
+        self.root_name
+    }
+
+    pub(crate) fn into_projects(
+        self,
+        default_tasks: TiVec<ProjectId, Vec<String>>,
+        rules: TiVec<ProjectId, Vec<&'static str>>,
+        status: TiVec<ProjectId, &'static str>,
+    ) -> Projects {
+        let Self { root_name, path, dir } = self;
+        debug_assert!(path.len() == dir.len() && path.len() == default_tasks.len());
+        debug_assert_eq!(path.first(), Some(&Path::ROOT));
+        let parent: TiVec<ProjectId, Option<ProjectId>> = path
+            .iter()
+            .map(|child| child.parent().and_then(|parent| find(&path, &parent)))
+            .collect();
+        let children = Rows::grouped(
+            path.len(),
+            parent
+                .iter_enumerated()
+                .filter_map(|(child, &parent)| Some((parent?, child))),
+        );
+        Projects {
+            root_name,
+            path,
+            dir,
+            parent,
+            children,
+            default_tasks: default_tasks.into_iter().collect(),
+            rules: rules.into_iter().collect(),
+            status,
+        }
+    }
+}
+
+fn dir(root: &FsPath, path: &Path) -> PathBuf {
     path.segments()
         .fold(root.to_path_buf(), |dir, segment| dir.join(segment))
 }

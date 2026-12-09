@@ -2,7 +2,9 @@ mod split;
 
 pub use split::{Invalid, UnknownProperty, Unresolved, split};
 
-use std::{collections::BTreeMap, fmt, marker::PhantomData, time::Duration};
+use split::OptionsFile;
+
+use std::{collections::BTreeMap, fmt, marker::PhantomData, mem, time::Duration};
 
 use enum_map::EnumMap;
 use indexmap::IndexMap;
@@ -14,12 +16,14 @@ use toml::Spanned;
 
 use super::{
     ConfigurationId, ReferenceError, Relation, TaskId, TaskSpec,
-    action::{Action, Command, FilePattern, FileSource, MissingValue, TaskProperty, TaskType},
+    action::{Action, Command, Compile, FilePattern, FileSource},
+    config,
     dependencies::{
         AttributesSchemaFile, ComponentFile, ConfigurationFile, DependencyNotation, ExclusiveFile, LockingFile,
         ModuleFile, RepositoryFile, TransformFile,
     },
-    name::{Configuration as ConfigurationNoun, Include, Name, Project, Task},
+    error::MissingValue,
+    name::{Configuration as ConfigurationNoun, Include, Name, Project, Task, TaskProperty, TaskType},
     task::Implementation,
 };
 
@@ -77,6 +81,8 @@ pub trait Resolve {
     fn task(&self, reference: &Reference) -> Result<TaskId, Unresolved>;
 
     fn configuration(&self, reference: &Reference) -> Result<ConfigurationId, Unresolved>;
+
+    fn archives_name(&self) -> &str;
 }
 
 #[derive(Debug)]
@@ -144,6 +150,10 @@ pub struct TaskFile {
     from: Option<Vec<FileNotation<String>>>,
     into: Option<String>,
     archive: Option<String>,
+    source: Option<Vec<FileNotation<FilePattern>>>,
+    classpath: Option<Vec<FileNotation<String>>>,
+    destination_directory: Option<String>,
+    options: Option<Box<OptionsFile>>,
     #[serde(default)]
     inputs: Vec<FileNotation<FilePattern>>,
     #[serde(default)]
@@ -182,6 +192,10 @@ impl TaskFile {
             from,
             into,
             archive,
+            source,
+            classpath,
+            destination_directory,
+            options,
             inputs,
             sources,
             outputs,
@@ -201,6 +215,16 @@ impl TaskFile {
         self.from = extended(self.from, from);
         self.into = into.or(self.into);
         self.archive = archive.or(self.archive);
+        self.source = extended(self.source, source);
+        self.classpath = classpath.or(self.classpath);
+        self.destination_directory = destination_directory.or(self.destination_directory);
+        self.options = match (self.options, options) {
+            (Some(mut base), Some(more)) => {
+                *base = mem::take(&mut *base).configure(*more);
+                Some(base)
+            }
+            (base, more) => more.or(base),
+        };
         self.inputs.extend(inputs);
         self.sources.extend(sources);
         self.outputs.extend(outputs);

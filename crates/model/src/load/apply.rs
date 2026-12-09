@@ -5,46 +5,73 @@ use serde::Deserialize;
 use super::{
     Plugin,
     config::CLEAN_RULE_PREFIX,
+    dependencies::ConfigurationFile,
     file::TaskFile,
-    name::{Name, Task},
+    name::{Configuration, Name, Task},
 };
 
 pub type TaskFiles = BTreeMap<Name<Task>, TaskFile>;
 
+pub type ConfigurationFiles = BTreeMap<Name<Configuration>, ConfigurationFile>;
+
 #[derive(Deserialize)]
 struct Fragment {
+    #[serde(default)]
     tasks: TaskFiles,
+    #[serde(default)]
+    configurations: ConfigurationFiles,
 }
 
 const fn fragment(plugin: Plugin) -> &'static str {
     match plugin {
         Plugin::Base => include_str!("plugins/base.toml"),
         Plugin::JvmEcosystem => include_str!("plugins/jvm-ecosystem.toml"),
+        Plugin::Java => include_str!("plugins/java.toml"),
     }
 }
 
-fn tasks(plugin: Plugin) -> TaskFiles {
-    toml::from_str::<Fragment>(fragment(plugin))
-        .map(|fragment| fragment.tasks)
-        .expect("built-in plugins are valid build fragments")
+fn parsed(plugin: Plugin) -> Fragment {
+    toml::from_str(fragment(plugin)).expect("built-in plugins are valid build fragments")
 }
 
-pub fn apply(plugins: &[Plugin], mut declared: TaskFiles) -> Result<TaskFiles, Name<Task>> {
-    let mut applied =
-        plugins
-            .iter()
-            .flat_map(|&plugin| tasks(plugin))
-            .try_fold(TaskFiles::new(), |mut applied, (name, task)| {
-                let task = match declared.remove(&name) {
-                    Some(configuration) if configuration.declares_type() => return Err(name),
-                    Some(configuration) => task.configure(configuration),
-                    None => task,
-                };
-                applied.insert(name, task);
-                Ok(applied)
-            })?;
-    applied.append(&mut declared);
-    Ok(applied)
+pub fn apply(plugins: &[Plugin], declared: TaskFiles) -> Result<TaskFiles, Name<Task>> {
+    merged(
+        plugins.iter().flat_map(|&plugin| parsed(plugin).tasks),
+        declared,
+        TaskFile::declares_type,
+        TaskFile::configure,
+    )
+}
+
+pub fn configurations(plugins: &[Plugin], declared: ConfigurationFiles) -> ConfigurationFiles {
+    let applied = plugins.iter().flat_map(|&plugin| parsed(plugin).configurations);
+    merged(applied, declared, |_| false, ConfigurationFile::configure).unwrap_or_default()
+}
+
+fn merged<K: Ord, V>(
+    applied: impl Iterator<Item = (K, V)>,
+    declared: BTreeMap<K, V>,
+    replaces: impl Fn(&V) -> bool,
+    configure: impl Fn(V, V) -> V,
+) -> Result<BTreeMap<K, V>, K> {
+    let mut merged = BTreeMap::new();
+    applied.for_each(|(name, value)| {
+        let value = match merged.remove(&name) {
+            Some(base) => configure(base, value),
+            None => value,
+        };
+        merged.insert(name, value);
+    });
+    declared.into_iter().try_for_each(|(name, value)| {
+        let value = match merged.remove(&name) {
+            Some(_) if replaces(&value) => return Err(name),
+            Some(base) => configure(base, value),
+            None => value,
+        };
+        merged.insert(name, value);
+        Ok(())
+    })?;
+    Ok(merged)
 }
 
 pub fn clean_rule(target: &str) -> Option<String> {
@@ -64,11 +91,11 @@ pub fn clean_rule(target: &str) -> Option<String> {
 mod tests {
     use strum::IntoEnumIterator;
 
-    use super::{Plugin, clean_rule, tasks};
+    use super::{Plugin, clean_rule, parsed};
 
     #[test]
     fn built_in_plugins_parse() {
-        assert!(Plugin::iter().all(|plugin| plugin == Plugin::JvmEcosystem || !tasks(plugin).is_empty()));
+        assert!(Plugin::iter().all(|plugin| plugin == Plugin::JvmEcosystem || !parsed(plugin).tasks.is_empty()));
     }
 
     #[test]

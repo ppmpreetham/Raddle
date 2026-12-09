@@ -1,0 +1,124 @@
+use std::{borrow::Cow, error::Error, fmt::Write, fs, io::Read, iter, num::NonZeroUsize, path::Path};
+
+use raddle_exec::{Options, execute};
+use raddle_model::{StartParameter, load};
+use raddle_plan::plan;
+use raddle_testing::{assert_fixture_snapshot, indoc, unpack};
+use zip::ZipArchive;
+
+const OPTIONS: Options = Options {
+    workers: NonZeroUsize::MIN,
+    keep_going: false,
+    rerun: false,
+    quiet: true,
+    build_cache: None,
+};
+
+fn summary(dir: &Path, requested: &[&str], excluded: &[&str]) -> String {
+    let (build, current) = load(dir, StartParameter::default()).expect("build loads");
+    let plan = plan(&build, current, requested, excluded).expect("plan builds");
+    let summary = execute(&build, &plan, OPTIONS).expect("history is writable");
+    let statistics = summary.to_string();
+    summary.into_failures().iter().fold(statistics, |mut out, failure| {
+        let mut causes = iter::successors(failure.source(), |&cause| cause.source());
+        let written = write!(out, "\n{failure}").and_then(|()| causes.try_for_each(|cause| write!(out, "\n> {cause}")));
+        written.map_or_else(|_| String::new(), |()| out)
+    })
+}
+
+fn entries(archive: &Path) -> String {
+    ZipArchive::new(fs::File::open(archive).expect("archive opens"))
+        .and_then(|zip| {
+            zip.file_names()
+                .map(|name| name.map(Cow::into_owned))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .expect("archive reads")
+        .join(" ")
+}
+
+const LIBRARY: &str = indoc! {r#"
+    --- settings.toml
+    name = "app"
+    include = ["lib"]
+    --- lib/build.toml
+    plugins = ["java"]
+    --- lib/src/main/java/lib/Greeting.java
+    package lib;
+
+    public final class Greeting {
+        public static String text() {
+            return "hello";
+        }
+    }
+    --- build.toml
+    plugins = ["java"]
+    [dependencies]
+    implementation = [{ project = ":lib" }]
+    --- src/main/java/app/Main.java
+    package app;
+
+    public final class Main {
+        public static void main(String[] args) {
+            System.out.println(lib.Greeting.text());
+        }
+    }
+    --- src/main/resources/app.properties
+    name=app
+    --- src/main/resources/META-INF/MANIFEST.MF
+    Ignored: true
+"#};
+
+#[test]
+fn java_plugin_compiles_and_jars_like_gradle() {
+    let dir = unpack(LIBRARY).expect("fixture unpacks");
+    let built = summary(dir.path(), &["build"], &[]);
+    let arguments = fs::read_to_string(dir.path().join("build/tmp/compileJava/java-compiler-args.txt"))
+        .expect("arguments are written");
+    let root = dir.path().to_string_lossy().replace('\\', "\\\\");
+    let arguments = arguments.replace(&root, "<dir>").replace("\\\\", "/");
+    let version = arguments.lines().nth(1).unwrap_or_default().to_owned();
+    let arguments = arguments.replace(&format!("\n{version}\n"), "\n<version>\n");
+    let mut manifest = String::new();
+    ZipArchive::new(fs::File::open(dir.path().join("build/libs/app.jar")).expect("jar opens"))
+        .expect("jar reads")
+        .by_name("META-INF/MANIFEST.MF")
+        .expect("manifest exists")
+        .read_to_string(&mut manifest)
+        .expect("manifest reads");
+    let unchanged = summary(dir.path(), &["build"], &[]);
+    let out = [
+        built,
+        arguments,
+        format!("app.jar: {}", entries(&dir.path().join("build/libs/app.jar"))),
+        format!("lib.jar: {}", entries(&dir.path().join("lib/build/libs/lib.jar"))),
+        format!("manifest: {manifest:?}"),
+        unchanged,
+    ];
+    assert_fixture_snapshot!(LIBRARY, out.join("\n"));
+}
+
+const BROKEN: &str = indoc! {r#"
+    --- build.toml
+    plugins = ["java"]
+    [tasks.compileJava]
+    options = { compiler-args = ["-Xlint:all"] }
+    [tasks.compileTestJava]
+    options = { compiler-args = ["-J-Xmx1g"] }
+    --- src/main/java/Broken.java
+    class Broken { int x = ; }
+    --- src/test/java/Test.java
+    class Test {}
+"#};
+
+#[test]
+fn compiler_failures_and_rejected_arguments_fail_like_gradle() {
+    let dir = unpack(BROKEN).expect("fixture unpacks");
+    let compile = summary(dir.path(), &["compileJava"], &[]);
+    let rejected = summary(dir.path(), &["compileTestJava"], &["compileJava"]);
+    let empty = summary(dir.path(), &["processResources"], &[]);
+    assert_fixture_snapshot!(
+        BROKEN,
+        [compile, rejected, format!("processResources [{empty}]")].join("\n")
+    );
+}

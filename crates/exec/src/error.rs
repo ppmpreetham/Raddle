@@ -86,6 +86,20 @@ pub enum ActionError {
         #[source]
         source: io::Error,
     },
+    #[error("{0}")]
+    CompilerArguments(&'static str),
+    #[error("Could not find a Java installation: set JAVA_HOME or put javac on the PATH.")]
+    NoToolchain,
+    #[error("Could not determine the Java version of '{}'.", .home.display())]
+    ToolchainVersion { home: PathBuf },
+    #[error("Could not write options file '{}'.", .path.display())]
+    ArgumentsFile {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("Compilation failed with exit code {code}; see the compiler error output for details.")]
+    Compilation { code: i32 },
     #[error("Could not read '{}'.", .path.display())]
     Fingerprint {
         path: PathBuf,

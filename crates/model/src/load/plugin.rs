@@ -14,13 +14,22 @@ pub(crate) enum Convention {
 pub(crate) enum Plugin {
     Base,
     JvmEcosystem,
+    Java,
 }
 
 impl Plugin {
     pub(crate) const fn rules(self) -> &'static [&'static str] {
         match self {
             Self::Base => &[CLEAN_RULE_DESCRIPTION, BUILD_RULE_DESCRIPTION],
-            Self::JvmEcosystem => &[],
+            Self::JvmEcosystem | Self::Java => &[],
+        }
+    }
+
+    pub(crate) const fn applied(self) -> &'static [Self] {
+        match self {
+            Self::Base => &[Self::Base],
+            Self::JvmEcosystem => &[Self::JvmEcosystem],
+            Self::Java => &[Self::Base, Self::JvmEcosystem, Self::Java],
         }
     }
 
@@ -29,7 +38,8 @@ impl Plugin {
             (Self::Base, Convention::CleanRule | Convention::IntegrationStatus)
             | (Self::JvmEcosystem, Convention::JvmEcosystem) => true,
             (Self::Base, Convention::JvmEcosystem)
-            | (Self::JvmEcosystem, Convention::CleanRule | Convention::IntegrationStatus) => false,
+            | (Self::JvmEcosystem, Convention::CleanRule | Convention::IntegrationStatus)
+            | (Self::Java, _) => false,
         }
     }
 }

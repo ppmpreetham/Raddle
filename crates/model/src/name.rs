@@ -3,12 +3,69 @@ use std::marker::PhantomData;
 use derive_more::Into;
 use itertools::Itertools;
 use serde::Deserialize;
+use strum::{Display, IntoStaticStr};
 use thiserror::Error;
 
 use super::{
     config::{FORBIDDEN, FORBIDDEN_AT_EDGE, INCLUDE_HINT, SEPARATOR},
     path::Path,
 };
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, IntoStaticStr, Display)]
+#[strum(serialize_all = "kebab-case")]
+pub enum TaskProperty {
+    Command,
+    Delete,
+    From,
+    Into,
+    Archive,
+    Source,
+    Classpath,
+    #[strum(serialize = "destinationDirectory")]
+    DestinationDirectory,
+    Options,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, IntoStaticStr, Display)]
+pub enum TaskType {
+    DefaultTask,
+    Exec,
+    Delete,
+    Copy,
+    Zip,
+    Jar,
+    JavaCompile,
+}
+
+impl TaskType {
+    pub(crate) const fn qualified(self) -> &'static str {
+        match self {
+            Self::DefaultTask => "raddle.DefaultTask",
+            Self::Exec => "raddle.Exec",
+            Self::Delete => "raddle.Delete",
+            Self::Copy => "raddle.Copy",
+            Self::Zip => "raddle.Zip",
+            Self::Jar => "raddle.Jar",
+            Self::JavaCompile => "raddle.JavaCompile",
+        }
+    }
+
+    pub(crate) const fn properties(self) -> &'static [TaskProperty] {
+        match self {
+            Self::DefaultTask => &[],
+            Self::Exec => &[TaskProperty::Command],
+            Self::Delete => &[TaskProperty::Delete],
+            Self::Copy => &[TaskProperty::From, TaskProperty::Into],
+            Self::Zip | Self::Jar => &[TaskProperty::From, TaskProperty::Archive],
+            Self::JavaCompile => &[
+                TaskProperty::Source,
+                TaskProperty::Classpath,
+                TaskProperty::DestinationDirectory,
+                TaskProperty::Options,
+            ],
+        }
+    }
+}
 
 pub trait Noun {
     const DESCRIPTION: &'static str;

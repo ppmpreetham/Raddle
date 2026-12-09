@@ -1,0 +1,119 @@
+[tasks.compileJava]
+type = "JavaCompile"
+description = "Compiles main Java source."
+source = ["src/main/java/**/*.java"]
+classpath = [{ configuration = "compileClasspath" }]
+destination-directory = "build/classes/java/main"
+options = { annotation-processor-path = [{ configuration = "annotationProcessor" }], header-output-directory = "build/generated/sources/headers/java/main", generated-source-output-directory = "build/generated/sources/annotationProcessor/java/main" }
+
+[tasks.processResources]
+type = "Copy"
+description = "Processes main resources."
+from = ["src/main/resources"]
+into = "build/resources/main"
+
+[tasks.classes]
+description = "Assembles main classes."
+group = "build"
+depends-on = ["compileJava", "processResources"]
+
+[tasks.jar]
+type = "Jar"
+description = "Assembles a jar archive containing the classes of the 'main' feature."
+group = "build"
+from = [{ outputs = "compileJava" }, { outputs = "processResources" }]
+depends-on = ["classes"]
+
+[tasks.compileTestJava]
+type = "JavaCompile"
+description = "Compiles test Java source."
+source = ["src/test/java/**/*.java"]
+classpath = [{ outputs = "compileJava" }, { outputs = "processResources" }, { configuration = "testCompileClasspath" }]
+destination-directory = "build/classes/java/test"
+options = { annotation-processor-path = [{ configuration = "testAnnotationProcessor" }], header-output-directory = "build/generated/sources/headers/java/test", generated-source-output-directory = "build/generated/sources/annotationProcessor/java/test" }
+
+[tasks.processTestResources]
+type = "Copy"
+description = "Processes test resources."
+from = ["src/test/resources"]
+into = "build/resources/test"
+
+[tasks.testClasses]
+description = "Assembles test classes."
+group = "build"
+depends-on = ["compileTestJava", "processTestResources"]
+
+[tasks.assemble]
+depends-on = ["jar"]
+
+[configurations.implementation]
+description = "Implementation dependencies for the 'main' feature."
+can-be-resolved = false
+
+[configurations.compileOnly]
+description = "Compile-only dependencies for the 'main' feature."
+can-be-resolved = false
+
+[configurations.runtimeOnly]
+description = "Runtime-only dependencies for the 'main' feature."
+can-be-resolved = false
+
+[configurations.compileClasspath]
+description = "Compile classpath for source set 'main'."
+extends-from = ["compileOnly", "implementation"]
+attributes = { "org.gradle.category" = "library", "org.gradle.usage" = "java-api", "org.gradle.dependency.bundling" = "external", "org.gradle.jvm.environment" = "standard-jvm", "org.gradle.libraryelements" = "classes" }
+
+[configurations.annotationProcessor]
+description = "Annotation processors and their dependencies for source set 'main'."
+attributes = { "org.gradle.category" = "library", "org.gradle.usage" = "java-runtime", "org.gradle.libraryelements" = "jar", "org.gradle.dependency.bundling" = "external", "org.gradle.jvm.environment" = "standard-jvm" }
+
+[configurations.runtimeClasspath]
+description = "Runtime classpath of source set 'main'."
+extends-from = ["runtimeOnly", "implementation"]
+attributes = { "org.gradle.category" = "library", "org.gradle.usage" = "java-runtime", "org.gradle.libraryelements" = "jar", "org.gradle.dependency.bundling" = "external", "org.gradle.jvm.environment" = "standard-jvm" }
+
+[configurations.apiElements]
+description = "API elements for the 'main' feature."
+can-be-resolved = false
+artifacts = ["jar"]
+attributes = { "org.gradle.category" = "library", "org.gradle.usage" = "java-api", "org.gradle.libraryelements" = "jar", "org.gradle.dependency.bundling" = "external" }
+
+[configurations.runtimeElements]
+description = "Runtime elements for the 'main' feature."
+can-be-resolved = false
+extends-from = ["implementation", "runtimeOnly"]
+artifacts = ["jar"]
+attributes = { "org.gradle.category" = "library", "org.gradle.usage" = "java-runtime", "org.gradle.libraryelements" = "jar", "org.gradle.dependency.bundling" = "external" }
+
+[configurations.default]
+description = "Configuration for default artifacts."
+can-be-resolved = false
+extends-from = ["runtimeElements"]
+
+[configurations.testImplementation]
+description = "Implementation only dependencies for source set 'test'."
+can-be-resolved = false
+extends-from = ["implementation"]
+
+[configurations.testCompileOnly]
+description = "Compile only dependencies for source set 'test'."
+can-be-resolved = false
+
+[configurations.testRuntimeOnly]
+description = "Runtime only dependencies for source set 'test'."
+can-be-resolved = false
+extends-from = ["runtimeOnly"]
+
+[configurations.testCompileClasspath]
+description = "Compile classpath for source set 'test'."
+extends-from = ["testCompileOnly", "testImplementation"]
+attributes = { "org.gradle.category" = "library", "org.gradle.usage" = "java-api", "org.gradle.dependency.bundling" = "external", "org.gradle.jvm.environment" = "standard-jvm", "org.gradle.libraryelements" = "classes" }
+
+[configurations.testAnnotationProcessor]
+description = "Annotation processors and their dependencies for source set 'test'."
+attributes = { "org.gradle.category" = "library", "org.gradle.usage" = "java-runtime", "org.gradle.libraryelements" = "jar", "org.gradle.dependency.bundling" = "external", "org.gradle.jvm.environment" = "standard-jvm" }
+
+[configurations.testRuntimeClasspath]
+description = "Runtime classpath of source set 'test'."
+extends-from = ["testRuntimeOnly", "testImplementation"]
+attributes = { "org.gradle.category" = "library", "org.gradle.usage" = "java-runtime", "org.gradle.libraryelements" = "jar", "org.gradle.dependency.bundling" = "external", "org.gradle.jvm.environment" = "standard-jvm" }
