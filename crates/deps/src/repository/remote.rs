@@ -6,7 +6,10 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     process, thread,
+    time::{Duration, SystemTime},
 };
+
+use raddle_model::Network;
 
 use sha1::{Digest, Sha1};
 use ureq::{
@@ -17,9 +20,9 @@ use url::Url;
 
 use super::{
     config::{
-        CACHE_EXPIRY, COPY_BUFFER, DOWNLOADS_STORE, FILES_STORE, LISTINGS_STORE, MAX_REDIRECTS, MISSING_MARKER,
-        MISSING_STORE, NETWORK_TIMEOUT, NOT_FOUND, PART_SUFFIX, PATH_SEPARATOR, RESERVED_FILE_NAMES, TEMPORARY_STORE,
-        UNSAFE_PATH_CHARACTERS,
+        CACHE_EXPIRY, CHECKSUM_SUFFIX, COPY_BUFFER, DOWNLOADS_STORE, FILES_STORE, LISTINGS_STORE, MAX_REDIRECTS,
+        MISSING_MARKER, MISSING_STORE, NETWORK_TIMEOUT, NOT_FOUND, PART_SUFFIX, PATH_SEPARATOR, RESERVED_FILE_NAMES,
+        SNAPSHOT_SUFFIX, TEMPORARY_STORE, UNSAFE_PATH_CHARACTERS,
     },
     error::{Failure, Reason},
 };
@@ -29,8 +32,14 @@ pub struct Remote {
     listings: PathBuf,
     missing: PathBuf,
     downloads: PathBuf,
-    offline: bool,
+    network: Network,
+    expiry: (Duration, Duration),
+    started: SystemTime,
     agent: Agent,
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).and_then(|metadata| metadata.modified()).ok()
 }
 
 fn cached(dir: &Path, file: &str) -> Option<PathBuf> {
@@ -38,7 +47,8 @@ fn cached(dir: &Path, file: &str) -> Option<PathBuf> {
         .ok()?
         .filter_map(Result::ok)
         .map(|entry| entry.path().join(file))
-        .find(|path| path.is_file())
+        .filter(|path| path.is_file())
+        .max_by_key(|path| modified(path))
 }
 
 fn segment(part: &str) -> Cow<'_, str> {
@@ -93,14 +103,16 @@ fn file_name(url: &str) -> &str {
     url.rsplit(PATH_SEPARATOR).next().unwrap_or(url)
 }
 
-fn is_fresh(path: &Path) -> bool {
-    fs::metadata(path)
-        .and_then(|metadata| metadata.modified())
-        .is_ok_and(|modified| modified.elapsed().is_ok_and(|age| age < CACHE_EXPIRY))
+fn is_fresh(path: &Path, expiry: Duration) -> bool {
+    modified(path).is_some_and(|modified| modified.elapsed().is_ok_and(|age| age < expiry))
 }
 
 impl Remote {
-    pub fn new(home: Option<&Path>, offline: bool) -> Self {
+    pub fn new(
+        home: Option<&Path>,
+        network: Network,
+        (dynamic, changing): (Option<Duration>, Option<Duration>),
+    ) -> Self {
         let home = home.map_or_else(|| env::temp_dir().join(TEMPORARY_STORE), Path::to_path_buf);
         let config = Agent::config_builder()
             .timeout_connect(Some(NETWORK_TIMEOUT))
@@ -112,7 +124,9 @@ impl Remote {
             listings: home.join(LISTINGS_STORE),
             missing: home.join(MISSING_STORE),
             downloads: home.join(DOWNLOADS_STORE),
-            offline,
+            network,
+            expiry: (dynamic.unwrap_or(CACHE_EXPIRY), changing.unwrap_or(CACHE_EXPIRY)),
+            started: SystemTime::now(),
             agent: config.into(),
         }
     }
@@ -121,13 +135,19 @@ impl Remote {
         let file = file_name(url);
         let dir = within(&self.store, key);
         if let Some(path) = cached(&dir, &segment(file)) {
-            return Ok(Some(path));
+            let changing = key.last().is_some_and(|version| version.ends_with(SNAPSHOT_SUFFIX));
+            let checked = modified(&path).is_some_and(|modified| modified >= self.started);
+            let expired = (self.network.refresh && !checked) || (changing && !is_fresh(&path, self.expiry.1));
+            if self.network.offline || !expired {
+                return Ok(Some(path));
+            }
+            return self.revalidated(url, &dir, path, header);
         }
         let marker = self.missing.join(hex(&Sha1::digest(url.as_bytes())));
         if self.is_missing(&marker) {
             return Ok(None);
         }
-        if self.offline {
+        if self.network.offline {
             return Err(Failure::Offline);
         }
         self.download(url, &dir, true, header)?
@@ -142,14 +162,17 @@ impl Remote {
                 .map(|bytes| Some(String::from_utf8_lossy(&bytes).into_owned()))
                 .map_err(|error| resource(url, error.to_string()))
         };
-        if path.is_file() && (self.offline || is_fresh(&path)) {
+        let usable = |path: &Path| {
+            path.is_file() && (self.network.offline || (!self.network.refresh && is_fresh(path, self.expiry.0)))
+        };
+        if usable(&path) {
             return read(&path);
         }
         let marker = dir.join(MISSING_MARKER);
         if self.is_missing(&marker) {
             return Ok(None);
         }
-        if self.offline {
+        if self.network.offline {
             return Err(Failure::Offline);
         }
         match self.download(url, &dir, false, header)? {
@@ -159,7 +182,35 @@ impl Remote {
     }
 
     fn is_missing(&self, marker: &Path) -> bool {
-        marker.is_file() && (self.offline || is_fresh(marker))
+        marker.is_file() && (self.network.offline || (!self.network.refresh && is_fresh(marker, self.expiry.0)))
+    }
+
+    fn revalidated(
+        &self,
+        url: &str,
+        dir: &Path,
+        cached: PathBuf,
+        header: Option<(&str, &str)>,
+    ) -> Result<Option<PathBuf>, Failure> {
+        let published = self
+            .call(&format!("{url}{CHECKSUM_SUFFIX}"), header)
+            .ok()
+            .and_then(|mut response| response.body_mut().read_to_string().ok());
+        let current = cached.parent().and_then(Path::file_name).and_then(|name| name.to_str());
+        let unchanged = published
+            .as_deref()
+            .and_then(|text| text.split_whitespace().next())
+            .zip(current)
+            .is_some_and(|(published, current)| published.trim_start_matches('0').eq_ignore_ascii_case(current));
+        if unchanged {
+            File::options()
+                .append(true)
+                .open(&cached)
+                .and_then(|file| file.set_modified(SystemTime::now()))
+                .map_err(|error| resource(url, error.to_string()))?;
+            return Ok(Some(cached));
+        }
+        self.download(url, dir, true, header)
     }
 
     fn mark_missing<T>(&self, url: &str, marker: &Path) -> Result<Option<T>, Failure> {

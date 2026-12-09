@@ -60,7 +60,11 @@ fn serve(root: PathBuf) -> String {
 }
 
 fn resolve(dir: &Path, home: &Path, offline: bool) -> String {
-    let parameter = StartParameter::new(Some(home), [], Vec::new(), Vec::new()).offline(offline);
+    resolved(dir, home, (offline, false))
+}
+
+fn resolved(dir: &Path, home: &Path, (offline, refresh): (bool, bool)) -> String {
+    let parameter = StartParameter::new(Some(home), [], Vec::new(), Vec::new()).offline(offline, refresh);
     let (build, _) = load(dir, parameter).expect("build loads");
     let configurations = build.configurations();
     configurations
@@ -219,4 +223,95 @@ fn excluded_modules_match_literally_like_gradle() {
     "#})
     .expect("fixture unpacks");
     load(dir.path(), StartParameter::default()).expect("a literal exclude is not compiled as a regex");
+}
+
+const REFRESH: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- served/g/a/1/a-1.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>
+    --- served/g/a/1/a-1.jar
+    first
+    --- served/g/d/maven-metadata.xml
+    <metadata><versioning><versions><version>1</version></versions></versioning></metadata>
+    --- served/g/d/1/d-1.pom
+    <project><groupId>g</groupId><artifactId>d</artifactId><version>1</version></project>
+    --- served/g/d/1/d-1.jar
+    d1
+    --- served/g/d/2/d-2.pom
+    <project><groupId>g</groupId><artifactId>d</artifactId><version>2</version></project>
+    --- served/g/d/2/d-2.jar
+    d2
+    --- served/g/s/1-SNAPSHOT/s-1-SNAPSHOT.pom
+    <project><groupId>g</groupId><artifactId>s</artifactId><version>1-SNAPSHOT</version></project>
+    --- served/g/s/1-SNAPSHOT/s-1-SNAPSHOT.jar
+    s1
+"#};
+
+fn contents(dir: &Path, home: &Path, network: (bool, bool)) -> String {
+    resolved(dir, home, network);
+    let parameter = StartParameter::new(Some(home), [], Vec::new(), Vec::new()).offline(true, false);
+    let (build, _) = load(dir, parameter).expect("build loads");
+    let configurations = build.configurations();
+    configurations
+        .of(Projects::ROOT)
+        .map(|id| {
+            let files = raddle_deps::files(&build, id).expect("configuration resolves from the cache");
+            let read = files
+                .iter()
+                .filter_map(|file| match file {
+                    raddle_deps::File::Path(path) => fs::read_to_string(path).ok(),
+                    raddle_deps::File::Pattern(..) => None,
+                })
+                .map(|text| text.trim().to_owned())
+                .collect::<Vec<_>>()
+                .join(" ");
+            format!("{}: {read}", configurations.get(id).name())
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+#[test]
+fn refresh_and_cache_timeouts_revalidate_like_gradle() {
+    let dir = unpack(REFRESH).expect("fixture unpacks");
+    let served = dir.path().join("served");
+    let url = serve(served.clone());
+    fs::write(
+        dir.path().join("build.toml"),
+        format!(
+            "repositories = [{{ maven = \"{url}\" }}]\n[configurations.fixed]\n[configurations.dynamic.resolution-strategy]\ncache-dynamic-versions-for = \"0s\"\n[configurations.snapshot.resolution-strategy]\ncache-changing-modules-for = \"0s\"\n[dependencies]\nfixed = [\"g:a:1\"]\ndynamic = [\"g:d:+\"]\nsnapshot = [\"g:s:1-SNAPSHOT\"]\n"
+        ),
+    )
+    .expect("build file is writable");
+    let home = dir.path().join("home");
+    let first = contents(dir.path(), &home, (false, false));
+    fs::write(served.join("g/a/1/a-1.jar"), "second").expect("jar is writable");
+    fs::write(
+        served.join("g/d/maven-metadata.xml"),
+        "<metadata><versioning><versions><version>1</version><version>2</version></versions></versioning></metadata>",
+    )
+    .expect("listing is writable");
+    fs::write(served.join("g/s/1-SNAPSHOT/s-1-SNAPSHOT.jar"), "s2").expect("snapshot is writable");
+    let cached = contents(dir.path(), &home, (false, false));
+    let refreshed = contents(dir.path(), &home, (false, true));
+    let jar = home.join("caches/modules-2/files-2.1/g/a/1");
+    let count = || fs::read_dir(&jar).map_or(0, Iterator::count);
+    let before = count();
+    let hash = fs::read_dir(&jar)
+        .expect("cache holds the jar")
+        .flatten()
+        .filter(|entry| entry.path().join("a-1.jar").is_file())
+        .max_by_key(|entry| entry.metadata().and_then(|metadata| metadata.modified()).ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .expect("the jar is cached");
+    fs::write(served.join("g/a/1/a-1.jar.sha1"), &hash).expect("checksum is writable");
+    let unchanged = contents(dir.path(), &home, (false, true));
+    let after = count();
+    assert_fixture_snapshot!(
+        REFRESH,
+        format!(
+            "first: {first}\ncached: {cached}\nrefreshed: {refreshed}\nunchanged: {unchanged}\nhash directories: {before} -> {after}\n"
+        )
+    );
 }

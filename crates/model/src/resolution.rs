@@ -1,4 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use serde::Deserialize;
 
@@ -80,6 +83,8 @@ pub struct ResolutionStrategy {
     pub(crate) substitutions: Vec<Substitution>,
     pub(crate) rules: Vec<DependencyRule>,
     pub(crate) selection: Vec<SelectionRule>,
+    pub cache_dynamic_versions_for: Option<Duration>,
+    pub cache_changing_modules_for: Option<Duration>,
     pub(crate) capabilities: Vec<CapabilityRule>,
     pub(crate) locking: Option<bool>,
 }

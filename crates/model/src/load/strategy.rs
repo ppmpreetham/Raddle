@@ -33,6 +33,8 @@ pub fn resolve(file: StrategyFile, projects: &Projects, owner: ProjectId) -> Res
         substitute,
         each_dependency,
         component_selection,
+        cache_dynamic_versions_for,
+        cache_changing_modules_for,
         capabilities,
         dependency_locking,
     } = file;
@@ -59,6 +61,8 @@ pub fn resolve(file: StrategyFile, projects: &Projects, owner: ProjectId) -> Res
             .map(capability_rule)
             .collect::<Result<_, _>>()?,
         locking: dependency_locking,
+        cache_dynamic_versions_for,
+        cache_changing_modules_for,
     })
 }
 

@@ -40,6 +40,12 @@ pub struct Start {
     #[arg(long = "offline", help = "Execute the build without accessing network resources.")]
     offline: bool,
     #[arg(
+        short = 'U',
+        long = "refresh-dependencies",
+        help = "Refreshes the state of dependencies."
+    )]
+    refresh_dependencies: bool,
+    #[arg(
         long = "write-locks",
         help = "Persists dependency resolution for locked configurations. Ignores existing locking information if it exists."
     )]
@@ -85,7 +91,7 @@ impl Start {
             self.system_properties,
             self.project_properties,
         )
-        .offline(self.offline)
+        .offline(self.offline, self.refresh_dependencies)
         .locks(self.write_locks, self.update_locks)
         .verification(self.dependency_verification)
         .write_verification(self.write_verification_metadata)

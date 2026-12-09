@@ -1,0 +1,9 @@
+---
+source: crates/help/tests/remote.rs
+description: "--- settings.toml\nname = \"demo\"\n--- served/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n--- served/g/a/1/a-1.jar\nfirst\n--- served/g/d/maven-metadata.xml\n<metadata><versioning><versions><version>1</version></versions></versioning></metadata>\n--- served/g/d/1/d-1.pom\n<project><groupId>g</groupId><artifactId>d</artifactId><version>1</version></project>\n--- served/g/d/1/d-1.jar\nd1\n--- served/g/d/2/d-2.pom\n<project><groupId>g</groupId><artifactId>d</artifactId><version>2</version></project>\n--- served/g/d/2/d-2.jar\nd2\n--- served/g/s/1-SNAPSHOT/s-1-SNAPSHOT.pom\n<project><groupId>g</groupId><artifactId>s</artifactId><version>1-SNAPSHOT</version></project>\n--- served/g/s/1-SNAPSHOT/s-1-SNAPSHOT.jar\ns1\n"
+---
+first: dynamic: d1, fixed: first, snapshot: s1
+cached: dynamic: d2, fixed: first, snapshot: s2
+refreshed: dynamic: d2, fixed: second, snapshot: s2
+unchanged: dynamic: d2, fixed: second, snapshot: s2
+hash directories: 3 -> 3

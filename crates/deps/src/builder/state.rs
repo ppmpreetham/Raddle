@@ -59,12 +59,7 @@ impl<'a> ResolveState<'a> {
             build,
             root,
             arena,
-            repositories: Repositories::new(
-                build,
-                project,
-                configurations.repositories(project),
-                (configurations.get(root).name(), consumer),
-            ),
+            repositories: Repositories::new(build, project, configurations.repositories(project), (root, consumer)),
             exclusions: Exclusions::new(arena),
             consumer,
             root_dependencies: declared_with(arena, build, root, locks),

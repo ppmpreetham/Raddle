@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::{
     ArtifactSelection, AttributeValue, CapabilityRequest, Deserialize, Error, FailOn, IndexMap, NotationError,
     PlatformCategory, Spanned, capability,
@@ -16,6 +18,10 @@ pub struct StrategyFile {
     pub each_dependency: Vec<EachDependencyFile>,
     #[serde(default)]
     pub component_selection: Vec<ComponentSelectionFile>,
+    #[serde(default, with = "humantime_serde")]
+    pub cache_dynamic_versions_for: Option<Duration>,
+    #[serde(default, with = "humantime_serde")]
+    pub cache_changing_modules_for: Option<Duration>,
     #[serde(default)]
     pub capabilities: Vec<CapabilityRuleFile>,
     pub dependency_locking: Option<bool>,

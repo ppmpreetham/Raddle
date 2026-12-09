@@ -215,3 +215,4 @@ pub(crate) const KEY_STORE: &str = "raddle-keys";
 pub(crate) const MINIMUM_FINGERPRINT: usize = 40;
 pub(crate) const UNMATCHED_VERSIONS: &str = "Versions that do not match";
 pub(crate) const RULE_REJECTED_VERSIONS: &str = "Versions rejected by component selection rules";
+pub(crate) const CHECKSUM_SUFFIX: &str = ".sha1";

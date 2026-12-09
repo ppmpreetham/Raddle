@@ -29,9 +29,15 @@ struct Overrides {
 #[derive(Debug, Default)]
 pub struct StartParameter<'a> {
     user_home: Option<&'a FsPath>,
-    offline: bool,
+    network: Network,
     locks: Locks,
     overrides: Overrides,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Network {
+    pub offline: bool,
+    pub refresh: bool,
 }
 
 #[derive(Debug, Default)]
@@ -88,7 +94,7 @@ impl<'a> StartParameter<'a> {
         };
         Self {
             user_home,
-            offline: false,
+            network: Network::default(),
             locks: Locks::default(),
             overrides,
         }
@@ -111,8 +117,8 @@ impl<'a> StartParameter<'a> {
     }
 
     #[must_use]
-    pub const fn offline(mut self, offline: bool) -> Self {
-        self.offline = offline;
+    pub const fn offline(mut self, offline: bool, refresh: bool) -> Self {
+        self.network = Network { offline, refresh };
         self
     }
 
@@ -129,7 +135,7 @@ impl<'a> StartParameter<'a> {
 pub struct Properties {
     overrides: Overrides,
     gradle_user_home: Option<PathBuf>,
-    offline: bool,
+    network: Network,
     locks: Locks,
     user_home: Layer,
     projects: TiVec<ProjectId, Layer>,
@@ -145,7 +151,7 @@ impl Properties {
         Ok(Self {
             overrides: start.overrides,
             gradle_user_home: start.user_home.map(FsPath::to_path_buf),
-            offline: start.offline,
+            network: start.network,
             locks: start.locks,
             user_home,
             projects,
@@ -158,8 +164,8 @@ impl Properties {
     }
 
     #[must_use]
-    pub const fn is_offline(&self) -> bool {
-        self.offline
+    pub const fn network(&self) -> Network {
+        self.network
     }
 
     #[must_use]

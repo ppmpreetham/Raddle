@@ -11,7 +11,7 @@ use std::{
 };
 
 pub use raddle_model::MetadataSource;
-use raddle_model::{Build, IvyRepository, ProjectId, Repository};
+use raddle_model::{Build, ConfigurationId, IvyRepository, ProjectId, Repository};
 
 use super::{
     config::{
@@ -161,13 +161,15 @@ impl<'b> Repositories<'b> {
         build: &'b Build,
         project: ProjectId,
         declared: &'b [Repository],
-        configuration: (&str, &[Attribute<'_>]),
+        (configuration, consumer): (ConfigurationId, &[Attribute<'_>]),
     ) -> Self {
         let properties = build.properties();
         let strategies = build.strategies();
+        let strategy = strategies.strategy(configuration);
+        let name = build.configurations().get(configuration).name();
         Self {
             declared,
-            filters: Filters::new(strategies.repository_content(project), configuration),
+            filters: Filters::new(strategies.repository_content(project), (name, consumer)),
             local: declared
                 .contains(&Repository::MavenLocal)
                 .then(|| local::location(build)),
@@ -182,7 +184,11 @@ impl<'b> Repositories<'b> {
                     Repository::Maven(_) | Repository::MavenLocal | Repository::FlatDir(_) => None,
                 })
                 .collect(),
-            remote: Remote::new(properties.gradle_user_home(), properties.is_offline()),
+            remote: Remote::new(
+                properties.gradle_user_home(),
+                properties.network(),
+                (strategy.cache_dynamic_versions_for, strategy.cache_changing_modules_for),
+            ),
         }
     }
 
