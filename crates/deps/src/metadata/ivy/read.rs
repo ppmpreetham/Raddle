@@ -1,12 +1,16 @@
+use std::iter;
+
+use bumpalo::{Bump, collections::Vec as ArenaVec};
 use roxmltree::Node;
 
 use super::{
     conf::{self, Conf, Context, Mapping},
     config::{IVY_DEFAULT_CONF, IVY_LIST_SEPARATOR, JAR_EXTENSION, WILDCARD},
     descriptor::Exclude,
+    error::IvyError,
 };
 
-pub type Scoped<'d, T> = (T, Vec<&'d str>);
+pub type Scoped<'d, T> = (T, &'d [&'d str]);
 
 pub struct IvyDependency<'d> {
     pub group: &'d str,
@@ -15,9 +19,9 @@ pub struct IvyDependency<'d> {
     pub force: bool,
     pub changing: bool,
     pub transitive: bool,
-    pub mapping: Mapping<'d>,
-    pub excludes: Vec<Scoped<'d, Exclude<'d>>>,
-    pub artifacts: Vec<Scoped<'d, (Option<&'d str>, &'d str)>>,
+    pub mapping: &'d [(&'d str, &'d str)],
+    pub excludes: &'d [Scoped<'d, Exclude<'d>>],
+    pub artifacts: &'d [Scoped<'d, (Option<&'d str>, &'d str)>],
 }
 
 pub struct Published<'d> {
@@ -25,11 +29,12 @@ pub struct Published<'d> {
     pub kind: &'d str,
     pub ext: &'d str,
     pub classifier: Option<&'d str>,
-    pub confs: Vec<&'d str>,
+    pub confs: &'d [&'d str],
 }
 
+#[derive(Clone, Copy)]
 pub struct Configurations<'d> {
-    pub confs: Vec<Conf<'d>>,
+    pub confs: &'d [Conf<'d>],
     pub default_conf: Option<&'d str>,
     pub default_mapping: Option<&'d str>,
     pub mapping_override: bool,
@@ -63,7 +68,13 @@ fn classifier<'d>(node: Node<'d, '_>) -> Option<&'d str> {
         .map(|attribute| attribute.value())
 }
 
-pub fn configurations<'d>(root: Node<'d, '_>, mut confs: Vec<Conf<'d>>) -> Configurations<'d> {
+fn listed<'d>(arena: &'d Bump, value: Option<&'d str>) -> &'d [&'d str] {
+    value.map_or(&[][..], |value| {
+        ArenaVec::from_iter_in(list(value), arena).into_bump_slice()
+    })
+}
+
+pub fn configurations<'d>(arena: &'d Bump, root: Node<'d, '_>, inherited: &'d [Conf<'d>]) -> Configurations<'d> {
     let section = element(root, "configurations");
     let own = section.into_iter().flat_map(|section| {
         elements(section, "conf").filter_map(|conf| {
@@ -72,13 +83,12 @@ pub fn configurations<'d>(root: Node<'d, '_>, mut confs: Vec<Conf<'d>>) -> Confi
                 visible: conf
                     .attribute("visibility")
                     .is_none_or(|visibility| visibility == "public"),
-                extends: conf
-                    .attribute("extends")
-                    .map_or_else(Vec::new, |extends| list(extends).collect()),
+                extends: listed(arena, conf.attribute("extends")),
                 transitive: flag(conf, "transitive", true),
             })
         })
     });
+    let mut confs = ArenaVec::from_iter_in(inherited.iter().copied(), arena);
     own.for_each(|conf| match confs.iter_mut().find(|known| known.name == conf.name) {
         Some(known) => *known = conf,
         None => confs.push(conf),
@@ -87,11 +97,10 @@ pub fn configurations<'d>(root: Node<'d, '_>, mut confs: Vec<Conf<'d>>) -> Confi
         confs.push(Conf {
             name: IVY_DEFAULT_CONF,
             visible: true,
-            extends: Vec::new(),
+            extends: &[],
             transitive: true,
         });
     }
-    conf::replace_wildcards(&mut confs);
     let dependencies = element(root, "dependencies");
     let attribute = |name: &str| {
         dependencies
@@ -104,65 +113,64 @@ pub fn configurations<'d>(root: Node<'d, '_>, mut confs: Vec<Conf<'d>>) -> Confi
         default_conf: attribute("defaultconf"),
         default_mapping: attribute("defaultconfmapping"),
         mapping_override: mapping_override(dependencies) || mapping_override(section),
-        confs,
+        confs: conf::replace_wildcards(arena, confs.into_bump_slice()),
     }
 }
 
-pub fn published<'d>(root: Node<'d, '_>, module: &'d str, all: &[&'d str]) -> Vec<Published<'d>> {
+pub fn published<'d>(arena: &'d Bump, root: Node<'d, '_>, module: &'d str, all: &'d [&'d str]) -> &'d [Published<'d>] {
     let Some(publications) = element(root, "publications") else {
-        return vec![Published {
+        let default = Published {
             name: module,
             kind: JAR_EXTENSION,
             ext: JAR_EXTENSION,
             classifier: None,
-            confs: all.to_vec(),
-        }];
+            confs: all,
+        };
+        return ArenaVec::from_iter_in(iter::once(default), arena).into_bump_slice();
     };
     let defaults = publications.attribute("defaultconf");
-    elements(publications, "artifact")
-        .map(|artifact| {
-            let kind = artifact.attribute("type").unwrap_or(JAR_EXTENSION);
-            let mut confs = artifact.attribute("conf").map_or_else(Vec::new, |confs| {
-                if confs == WILDCARD {
-                    all.to_vec()
-                } else {
-                    list(confs).collect()
-                }
-            });
-            confs.extend(elements(artifact, "conf").filter_map(|conf| conf.attribute("name")));
-            if confs.is_empty() {
-                confs = defaults.map_or_else(|| all.to_vec(), |defaults| list(defaults).collect());
-            }
-            Published {
-                name: artifact.attribute("name").unwrap_or(module),
-                kind,
-                ext: artifact.attribute("ext").unwrap_or(kind),
-                classifier: classifier(artifact),
-                confs,
-            }
-        })
-        .collect()
+    let artifacts = elements(publications, "artifact").map(|artifact| {
+        let kind = artifact.attribute("type").unwrap_or(JAR_EXTENSION);
+        let mut confs = ArenaVec::new_in(arena);
+        match artifact.attribute("conf") {
+            Some(WILDCARD) => confs.extend_from_slice(all),
+            Some(listed) => confs.extend(list(listed)),
+            None => {}
+        }
+        confs.extend(elements(artifact, "conf").filter_map(|conf| conf.attribute("name")));
+        let confs = if confs.is_empty() {
+            defaults.map_or(all, |defaults| listed(arena, Some(defaults)))
+        } else {
+            confs.into_bump_slice()
+        };
+        Published {
+            name: artifact.attribute("name").unwrap_or(module),
+            kind,
+            ext: artifact.attribute("ext").unwrap_or(kind),
+            classifier: classifier(artifact),
+            confs,
+        }
+    });
+    ArenaVec::from_iter_in(artifacts, arena).into_bump_slice()
 }
 
-fn scope<'d>(node: Node<'d, '_>) -> Vec<&'d str> {
-    let mut confs = node
-        .attribute("conf")
-        .map_or_else(Vec::new, |confs| list(confs).collect());
-    confs.extend(elements(node, "conf").filter_map(|conf| conf.attribute("name")));
-    confs
+fn scope<'d>(arena: &'d Bump, node: Node<'d, '_>) -> &'d [&'d str] {
+    let named = elements(node, "conf").filter_map(|conf| conf.attribute("name"));
+    let listed = node.attribute("conf").into_iter().flat_map(list);
+    ArenaVec::from_iter_in(listed.chain(named), arena).into_bump_slice()
 }
 
-pub fn exclude<'d>(node: Node<'d, '_>) -> Scoped<'d, Exclude<'d>> {
+pub fn exclude<'d>(arena: &'d Bump, node: Node<'d, '_>) -> Scoped<'d, Exclude<'d>> {
     let named = |name: &str| node.attribute(name).filter(|value| *value != WILDCARD);
     let exclude = Exclude {
         group: named("org"),
         module: named("module"),
     };
-    (exclude, scope(node))
+    (exclude, scope(arena, node))
 }
 
-fn mapping<'d>(node: Node<'d, '_>, context: &Context<'d>) -> Result<Mapping<'d>, String> {
-    let mut mapping = Mapping::new();
+fn mapping<'d>(node: Node<'d, '_>, context: &Context<'d>) -> Result<&'d [(&'d str, &'d str)], IvyError<'d>> {
+    let mut mapping = Mapping::new_in(context.arena);
     if let Some(confs) = node.attribute("conf").filter(|confs| !confs.is_empty()) {
         conf::parse(confs, context, &mut mapping)?;
     }
@@ -179,13 +187,14 @@ fn mapping<'d>(node: Node<'d, '_>, context: &Context<'d>) -> Result<Mapping<'d>,
     if mapping.is_empty() {
         conf::parse(context.default_conf(), context, &mut mapping)?;
     }
-    Ok(mapping)
+    Ok(mapping.into_bump_slice())
 }
 
-pub fn dependency<'d>(node: Node<'d, '_>, context: &Context<'d>) -> Result<Option<IvyDependency<'d>>, String> {
+pub fn dependency<'d>(node: Node<'d, '_>, context: &Context<'d>) -> Result<Option<IvyDependency<'d>>, IvyError<'d>> {
     let Some(name) = node.attribute("name") else {
         return Ok(None);
     };
+    let arena = context.arena;
     let group = node.attribute("org").unwrap_or(context.organisation);
     let context = Context {
         organisation: group,
@@ -193,6 +202,11 @@ pub fn dependency<'d>(node: Node<'d, '_>, context: &Context<'d>) -> Result<Optio
         revision: node.attribute("rev"),
         ..*context
     };
+    let artifacts = elements(node, "artifact").map(|artifact| {
+        let kind = artifact.attribute("type").unwrap_or(JAR_EXTENSION);
+        let ext = artifact.attribute("ext").unwrap_or(kind);
+        ((classifier(artifact), ext), scope(arena, artifact))
+    });
     Ok(Some(IvyDependency {
         group,
         name,
@@ -201,13 +215,8 @@ pub fn dependency<'d>(node: Node<'d, '_>, context: &Context<'d>) -> Result<Optio
         changing: flag(node, "changing", false),
         transitive: flag(node, "transitive", true),
         mapping: mapping(node, &context)?,
-        excludes: elements(node, "exclude").map(exclude).collect(),
-        artifacts: elements(node, "artifact")
-            .map(|artifact| {
-                let kind = artifact.attribute("type").unwrap_or(JAR_EXTENSION);
-                let ext = artifact.attribute("ext").unwrap_or(kind);
-                ((classifier(artifact), ext), scope(artifact))
-            })
-            .collect(),
+        excludes: ArenaVec::from_iter_in(elements(node, "exclude").map(|node| exclude(arena, node)), arena)
+            .into_bump_slice(),
+        artifacts: ArenaVec::from_iter_in(artifacts, arena).into_bump_slice(),
     }))
 }

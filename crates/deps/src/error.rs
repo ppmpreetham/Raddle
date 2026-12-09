@@ -251,3 +251,19 @@ pub enum RuleError<'a> {
         defined: &'a str,
     },
 }
+
+#[derive(Debug, Error)]
+pub enum IvyError<'d> {
+    #[error("invalid conf {conf} for dependency: {}#{};{}", .revision.0, .revision.1, .revision.2)]
+    Dependency {
+        conf: &'d str,
+        revision: (&'d str, &'d str, &'d str),
+    },
+    #[error("invalid conf {conf} for {}#{};{}", .revision.0, .revision.1, .revision.2)]
+    Conf {
+        conf: &'d str,
+        revision: (&'d str, &'d str, &'d str),
+    },
+    #[error("missing info element")]
+    Info,
+}

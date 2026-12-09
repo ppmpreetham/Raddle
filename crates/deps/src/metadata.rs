@@ -19,7 +19,7 @@ use super::{
         SNAPSHOT_SUFFIX,
     },
     descriptor::{self, Coordinates, Dependency, Descriptor, Metadata, Options, Target},
-    error::{self, Failure, Location},
+    error::{self, Failure},
     repository::{self, Repositories, Root},
     version::{self, Requested},
 };

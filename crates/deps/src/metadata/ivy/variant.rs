@@ -1,7 +1,7 @@
 use bumpalo::{Bump, collections::Vec as ArenaVec};
 
 use super::{
-    conf::{self, Conf, Mapping},
+    conf::{self, Conf},
     config::{IVY_ALL_CONFS, WILDCARD},
     descriptor::{
         Artifact, Coordinates, Dependency, Exclude, IvyArtifact, IvyConfiguration, IvyTarget, Options, Pin, Target,
@@ -14,9 +14,9 @@ use super::{
 pub struct Module<'d> {
     pub confs: &'d [Conf<'d>],
     pub version: &'d str,
-    pub published: Vec<Published<'d>>,
-    pub dependencies: Vec<IvyDependency<'d>>,
-    pub excludes: Vec<Scoped<'d, Exclude<'d>>>,
+    pub published: &'d [Published<'d>],
+    pub dependencies: &'d [IvyDependency<'d>],
+    pub excludes: &'d [Scoped<'d, Exclude<'d>>],
 }
 
 fn applies(confs: &[&str], hierarchy: &[&str]) -> bool {
@@ -30,7 +30,7 @@ fn scoped<'r, T: Copy>(rules: &'r [Scoped<'r, T>], hierarchy: &'r [&'r str]) -> 
         .map(|&(rule, _)| rule)
 }
 
-fn targets<'a>(arena: &'a Bump, mapping: &Mapping<'_>, from: &str, hierarchy: &[&str]) -> &'a [IvyTarget<'a>] {
+fn targets<'a>(arena: &'a Bump, mapping: &[(&str, &str)], from: &str, hierarchy: &[&str]) -> &'a [IvyTarget<'a>] {
     let target = |pattern: &str, target: &str| IvyTarget {
         from: arena.alloc_str(from),
         pattern: arena.alloc_str(pattern),
@@ -56,7 +56,7 @@ fn targets<'a>(arena: &'a Bump, mapping: &Mapping<'_>, from: &str, hierarchy: &[
     out.into_bump_slice()
 }
 
-fn included(mapping: &Mapping<'_>, name: &str, hierarchy: &[&str]) -> bool {
+fn included(mapping: &[(&str, &str)], name: &str, hierarchy: &[&str]) -> bool {
     mapping.iter().any(|&(source, _)| {
         source == IVY_ALL_CONFS
             || hierarchy.contains(&source)
@@ -98,7 +98,7 @@ fn dependency<'a>(arena: &'a Bump, dependency: &IvyDependency<'_>, from: &str, h
             version: Requested::Required(arena.alloc_str(dependency.revision)),
         },
         configuration: None,
-        artifact: scoped(&dependency.artifacts, hierarchy)
+        artifact: scoped(dependency.artifacts, hierarchy)
             .next()
             .map(|(classifier, extension)| Artifact {
                 classifier: classifier.map(|classifier| &*arena.alloc_str(classifier)),
@@ -109,11 +109,11 @@ fn dependency<'a>(arena: &'a Bump, dependency: &IvyDependency<'_>, from: &str, h
         options: Options {
             changing: dependency.changing,
             pin: if dependency.force { Pin::Forced } else { Pin::Free },
-            ivy: targets(arena, &dependency.mapping, from, hierarchy),
+            ivy: targets(arena, dependency.mapping, from, hierarchy),
             ..Options::default()
         },
         excludes: ArenaVec::from_iter_in(
-            scoped(&dependency.excludes, hierarchy).map(|exclude| copy(arena, exclude)),
+            scoped(dependency.excludes, hierarchy).map(|exclude| copy(arena, exclude)),
             arena,
         )
         .into_bump_slice(),
@@ -123,8 +123,9 @@ fn dependency<'a>(arena: &'a Bump, dependency: &IvyDependency<'_>, from: &str, h
 
 impl Module<'_> {
     pub fn variant<'a>(&self, arena: &'a Bump, conf: &Conf<'_>) -> Variant<'a> {
-        let mut hierarchy = Vec::new();
-        conf::hierarchy(self.confs, conf.name, &mut hierarchy);
+        let mut hierarchy = ArenaVec::new_in(arena);
+        conf::hierarchy(arena, self.confs, conf.name, &mut hierarchy);
+        let hierarchy = hierarchy.into_bump_slice();
         let files = self
             .published
             .iter()
@@ -133,11 +134,10 @@ impl Module<'_> {
         let dependencies = self
             .dependencies
             .iter()
-            .filter(|ivy| included(&ivy.mapping, conf.name, &hierarchy))
-            .map(|ivy| dependency(arena, ivy, conf.name, &hierarchy));
-        let excludes = scoped(&self.excludes, &hierarchy).map(|exclude| copy(arena, exclude));
+            .filter(|ivy| included(ivy.mapping, conf.name, hierarchy))
+            .map(|ivy| dependency(arena, ivy, conf.name, hierarchy));
+        let excludes = scoped(self.excludes, hierarchy).map(|exclude| copy(arena, exclude));
         let excludes = ArenaVec::from_iter_in(excludes, arena).into_bump_slice();
-        let hierarchy = ArenaVec::from_iter_in(hierarchy.iter().map(|name| &*arena.alloc_str(name)), arena);
         Variant {
             name: arena.alloc_str(conf.name),
             attributes: &[],
@@ -145,7 +145,7 @@ impl Module<'_> {
             files: ArenaVec::from_iter_in(files, arena).into_bump_slice(),
             capabilities: &[],
             ivy: Some(arena.alloc(IvyConfiguration {
-                hierarchy: hierarchy.into_bump_slice(),
+                hierarchy,
                 visible: conf.visible,
                 transitive: conf.transitive,
                 excludes,

@@ -4,10 +4,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use bumpalo::Bump;
 use roxmltree::{Document, Node};
 
 use super::{
-    Failure, Location, Repositories,
+    Failure, Repositories,
     config::{IVY_EXTEND_ALL, IVY_LIST_SEPARATOR, IVY_PARENT_LOCATION},
     read::element,
     repository,
@@ -59,8 +60,7 @@ impl Extends<'_> {
         )
     }
 
-    fn is_parent(&self, text: &str) -> Result<bool, Failure> {
-        let document = Document::parse(text).map_err(|_| Failure::Local(self.describe()))?;
+    fn is_parent(&self, document: &Document<'_>) -> bool {
         let root = document.root_element();
         let info = element(root, "info");
         let attribute = |name: &str| info.and_then(|info| info.attribute(name));
@@ -68,52 +68,47 @@ impl Extends<'_> {
             .filter(|extends| extends.merge.info)
             .map(|extends| extends.organisation);
         let organisation = attribute("organisation").or(inherited);
-        Ok(organisation == Some(self.organisation) && attribute("module") == Some(self.module))
+        organisation == Some(self.organisation) && attribute("module") == Some(self.module)
     }
 
-    fn local(&self, base: &Path) -> Result<Option<String>, Failure> {
-        let Some(path) = base.parent().map(|parent| parent.join(self.location)) else {
-            return Ok(None);
+    fn parsed<'a>(&self, arena: &'a Bump, path: &Path) -> Result<Option<Document<'a>>, Failure> {
+        let text = match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(Failure::Local(self.describe())),
         };
-        match fs::read_to_string(path) {
-            Ok(text) => Ok(Some(text)),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-            Err(_) => Err(Failure::Local(self.describe())),
-        }
+        Document::parse(arena.alloc_str(&text))
+            .map(Some)
+            .map_err(|_| Failure::Local(self.describe()))
     }
 
-    fn fetched(
+    pub fn load<'a>(
         &self,
+        arena: &'a Bump,
         repositories: &Repositories<'_>,
-        index: usize,
-        location: &Location,
-    ) -> Result<Option<(String, PathBuf)>, Failure> {
-        let key = (self.organisation, self.module, self.revision);
-        let Some(path) = repositories.fetch(index, location, key)? else {
-            return Ok(None);
-        };
-        let text = fs::read_to_string(&path).map_err(|_| Failure::Local(self.describe()))?;
-        Ok(Some((text, path.into_owned())))
-    }
-
-    pub fn load(&self, repositories: &Repositories<'_>, base: &Path) -> Result<(String, PathBuf, bool), Failure> {
-        if let Some(text) = self.local(base)?
-            && self.is_parent(&text)?
+        base: &Path,
+    ) -> Result<(Document<'a>, PathBuf, bool), Failure> {
+        let local = base.parent().map(|parent| parent.join(self.location));
+        if let Some(path) = local
+            && let Some(document) = self.parsed(arena, &path)?
+            && self.is_parent(&document)
         {
-            let path = base
-                .parent()
-                .map_or_else(PathBuf::new, |parent| parent.join(self.location));
-            return Ok((text, path, false));
+            return Ok((document, path, false));
         }
+        let key = (self.organisation, self.module, self.revision);
         for (index, root) in repositories.roots() {
             let Some(candidates) = repository::ivy_descriptors(root?, self.organisation, self.module, self.revision)
             else {
                 continue;
             };
             for candidate in candidates {
-                if let Some((text, path)) = self.fetched(repositories, index, &candidate)? {
-                    return Ok((text, path, true));
-                }
+                let Some(path) = repositories.fetch(index, &candidate, key)? else {
+                    continue;
+                };
+                let document = self
+                    .parsed(arena, &path)?
+                    .ok_or_else(|| Failure::Local(self.describe()))?;
+                return Ok((document, path.into_owned(), true));
             }
         }
         Err(Failure::Local(self.describe()))

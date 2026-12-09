@@ -1,20 +1,29 @@
-use super::config::{
-    IVY_ABSENT_REVISION, IVY_ALL_CONFS, IVY_ARROW, IVY_CONF_SEPARATOR, IVY_DEFAULT_MAPPING, IVY_LIST_SEPARATOR,
-    IVY_PRIVATE_WILDCARD, IVY_PUBLIC_WILDCARD, WILDCARD,
+use std::iter;
+
+use bumpalo::{Bump, collections::Vec as ArenaVec};
+use itertools::Either;
+
+use super::{
+    config::{
+        IVY_ABSENT_REVISION, IVY_ALL_CONFS, IVY_ARROW, IVY_CONF_SEPARATOR, IVY_DEFAULT_MAPPING, IVY_LIST_SEPARATOR,
+        IVY_PRIVATE_WILDCARD, IVY_PUBLIC_WILDCARD, WILDCARD,
+    },
+    error::IvyError,
 };
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct Conf<'d> {
     pub name: &'d str,
     pub visible: bool,
-    pub extends: Vec<&'d str>,
+    pub extends: &'d [&'d str],
     pub transitive: bool,
 }
 
-pub type Mapping<'d> = Vec<(&'d str, &'d str)>;
+pub type Mapping<'d> = ArenaVec<'d, (&'d str, &'d str)>;
 
 #[derive(Clone, Copy)]
 pub struct Context<'d> {
+    pub arena: &'d Bump,
     pub confs: &'d [Conf<'d>],
     pub default_mapping: Option<&'d str>,
     pub default_conf_value: Option<&'d str>,
@@ -29,29 +38,21 @@ impl<'d> Context<'d> {
         self.default_conf_value
             .unwrap_or_else(|| self.default_mapping.unwrap_or(IVY_DEFAULT_MAPPING))
     }
-}
 
-pub fn add<'d>(mapping: &mut Mapping<'d>, from: &'d str, to: &'d str) {
-    if !mapping.contains(&(from, to)) {
-        mapping.push((from, to));
-    }
-}
-
-impl Context<'_> {
-    fn revision_id(&self) -> String {
-        format!(
-            "{}#{};{}",
+    fn invalid(&self, conf: &'d str, dependency: bool) -> IvyError<'d> {
+        let revision = (
             self.organisation,
             self.module,
-            self.revision.unwrap_or(IVY_ABSENT_REVISION)
-        )
+            self.revision.unwrap_or(IVY_ABSENT_REVISION),
+        );
+        if dependency {
+            IvyError::Dependency { conf, revision }
+        } else {
+            IvyError::Conf { conf, revision }
+        }
     }
 
-    fn invalid(&self, conf: &str) -> String {
-        format!("invalid conf {conf} for dependency: {}", self.revision_id())
-    }
-
-    fn attribute(&self, name: &str) -> Option<&str> {
+    fn attribute(&self, name: &str) -> Option<&'d str> {
         match name {
             "organisation" => Some(self.organisation),
             "module" => Some(self.module),
@@ -61,52 +62,56 @@ impl Context<'_> {
     }
 }
 
-fn condition<'d>(conf: &'d str, context: &Context<'_>) -> Result<Option<&'d str>, String> {
+pub fn add<'d>(mapping: &mut Mapping<'d>, from: &'d str, to: &'d str) {
+    if !mapping.contains(&(from, to)) {
+        mapping.push((from, to));
+    }
+}
+
+fn condition<'d>(conf: &'d str, context: &Context<'d>) -> Result<Option<&'d str>, IvyError<'d>> {
     let Some(rest) = conf.strip_prefix('[') else {
         return Ok(Some(conf));
     };
-    let (condition, mapped) = rest.split_once(']').ok_or_else(|| context.invalid(conf))?;
+    let (condition, mapped) = rest.split_once(']').ok_or_else(|| context.invalid(conf, true))?;
     let (left, right, negated) = if let Some((left, right)) = condition.split_once("!=") {
         (left, right, true)
     } else {
-        let (left, right) = condition
-            .split_once('=')
-            .ok_or_else(|| format!("invalid conf {conf} for {}", context.revision_id()))?;
+        let (left, right) = condition.split_once('=').ok_or_else(|| context.invalid(conf, false))?;
         (left, right, false)
     };
     let matched = context.attribute(left.trim()) == Some(right.trim());
     Ok((matched != negated).then_some(mapped))
 }
 
-fn dependency_configurations<'d>(mapping: &Mapping<'d>, conf: &str) -> Vec<&'d str> {
+fn dependency_configurations<'d>(mapping: &[(&'d str, &'d str)], conf: &str) -> impl Iterator<Item = &'d str> + Clone {
     let own = if mapping.iter().any(|(from, _)| *from == conf) {
         conf
     } else {
         IVY_ALL_CONFS
     };
-    let excluded = mapping
-        .iter()
-        .filter(|(from, _)| from.strip_prefix('!') == Some(conf))
-        .map(|&(_, to)| to)
-        .collect::<Vec<_>>();
-    let mut out = Vec::new();
-    [own, WILDCARD]
-        .iter()
-        .flat_map(|source| mapping.iter().filter(move |(from, _)| from == source))
-        .map(|&(_, target)| target)
-        .filter(|target| !excluded.contains(target))
-        .for_each(|target| {
-            if !out.contains(&target) {
-                out.push(target);
-            }
-        });
-    if out.contains(&WILDCARD) {
-        return vec![WILDCARD];
+    let candidates = move || {
+        [own, WILDCARD]
+            .into_iter()
+            .flat_map(move |source| mapping.iter().filter(move |(from, _)| *from == source))
+            .map(|&(_, target)| target)
+            .filter(move |target| {
+                !mapping
+                    .iter()
+                    .any(|(from, excluded)| from.strip_prefix('!') == Some(conf) && excluded == target)
+            })
+    };
+    if candidates().any(|target| target == WILDCARD) {
+        return Either::Left(iter::once(WILDCARD));
     }
-    out
+    Either::Right(
+        candidates()
+            .enumerate()
+            .filter(move |&(index, target)| !candidates().take(index).any(|known| known == target))
+            .map(|(_, target)| target),
+    )
 }
 
-pub fn parse<'d>(spec: &'d str, context: &Context<'d>, mapping: &mut Mapping<'d>) -> Result<(), String> {
+pub fn parse<'d>(spec: &'d str, context: &Context<'d>, mapping: &mut Mapping<'d>) -> Result<(), IvyError<'d>> {
     parse_with(spec, context, context.default_mapping.is_some(), true, mapping)
 }
 
@@ -116,18 +121,17 @@ fn parse_with<'d>(
     guess: bool,
     conditions: bool,
     mapping: &mut Mapping<'d>,
-) -> Result<(), String> {
-    let parts = spec.split(IVY_CONF_SEPARATOR).collect::<Vec<_>>();
-    parse_parts(&parts, context, guess, conditions, mapping)
+) -> Result<(), IvyError<'d>> {
+    parse_parts(spec.split(IVY_CONF_SEPARATOR), context, guess, conditions, mapping)
 }
 
 fn parse_parts<'d>(
-    parts: &[&'d str],
+    parts: impl Iterator<Item = &'d str> + Clone,
     context: &Context<'d>,
     guess: bool,
     conditions: bool,
     mapping: &mut Mapping<'d>,
-) -> Result<(), String> {
+) -> Result<(), IvyError<'d>> {
     let resolve = |conf: &'d str| {
         if conditions {
             condition(conf, context)
@@ -135,21 +139,22 @@ fn parse_parts<'d>(
             Ok(Some(conf))
         }
     };
-    let mut defaults = Mapping::new();
+    let mut defaults = Mapping::new_in(context.arena);
     if guess && let Some(default) = context.default_mapping {
         parse_with(default, context, false, false, &mut defaults)?;
     }
-    for part in parts {
+    for part in parts.clone() {
         let mut operands = part.trim_end_matches(IVY_ARROW).split(IVY_ARROW);
         let (Some(left), right, None) = (operands.next(), operands.next(), operands.next()) else {
-            return Err(context.invalid(part));
+            return Err(context.invalid(part, true));
         };
         for module in left.split(IVY_LIST_SEPARATOR).map(str::trim) {
-            let targets = match right {
-                Some(right) => right.split(IVY_LIST_SEPARATOR).map(str::trim).collect::<Vec<_>>(),
-                None => dependency_configurations(&defaults, module),
-            };
-            if right.is_none() && targets.is_empty() {
+            let mut targets = match right {
+                Some(right) => Either::Left(right.split(IVY_LIST_SEPARATOR).map(str::trim)),
+                None => Either::Right(dependency_configurations(&defaults, module)),
+            }
+            .peekable();
+            if right.is_none() && targets.peek().is_none() {
                 add(mapping, module, module);
             }
             for target in targets {
@@ -160,57 +165,64 @@ fn parse_parts<'d>(
         }
     }
     if context.mapping_override {
-        parts
-            .iter()
-            .try_for_each(|part| extending(part, context, guess, mapping))?;
+        for part in parts {
+            extending(part, context, guess, mapping)?;
+        }
     }
     Ok(())
 }
 
-fn extending<'d>(conf: &str, context: &Context<'d>, guess: bool, mapping: &mut Mapping<'d>) -> Result<(), String> {
+fn extending<'d>(
+    conf: &str,
+    context: &Context<'d>,
+    guess: bool,
+    mapping: &mut Mapping<'d>,
+) -> Result<(), IvyError<'d>> {
     let extended = context
         .confs
         .iter()
-        .filter(|candidate| candidate.extends.contains(&conf))
-        .map(|candidate| candidate.name)
-        .collect::<Vec<_>>();
-    extended
-        .iter()
-        .try_for_each(|name| extending(name, context, guess, mapping))?;
-    if extended.is_empty() {
+        .filter(move |candidate| candidate.extends.contains(&conf))
+        .map(|candidate| candidate.name);
+    if extended.clone().next().is_none() {
         return Ok(());
     }
-    parse_parts(&extended, context, guess, true, mapping)
+    for name in extended.clone() {
+        extending(name, context, guess, mapping)?;
+    }
+    parse_parts(extended, context, guess, true, mapping)
 }
 
-pub fn replace_wildcards(confs: &mut [Conf<'_>]) {
-    let names = confs.iter().map(|conf| (conf.name, conf.visible)).collect::<Vec<_>>();
-    confs.iter_mut().for_each(|conf| {
+pub fn replace_wildcards<'d>(arena: &'d Bump, confs: &'d [Conf<'d>]) -> &'d [Conf<'d>] {
+    let expanded = |conf: &Conf<'d>| {
         let own = conf.name;
-        let pick = |visible: Option<bool>| {
-            names
+        let pick = move |visible: Option<bool>| {
+            confs
                 .iter()
-                .filter(move |&&(name, public)| name != own && visible.is_none_or(|visible| visible == public))
-                .map(|&(name, _)| name)
+                .filter(move |other| other.name != own && visible.is_none_or(|visible| visible == other.visible))
+                .map(|other| other.name)
         };
-        conf.extends = std::mem::take(&mut conf.extends)
-            .into_iter()
-            .flat_map(|parent| match parent {
-                WILDCARD => pick(None).collect(),
-                IVY_PUBLIC_WILDCARD => pick(Some(true)).collect(),
-                IVY_PRIVATE_WILDCARD => pick(Some(false)).collect(),
-                _ => vec![parent],
-            })
-            .collect();
-    });
+        let extends = conf.extends.iter().flat_map(move |&parent| match parent {
+            WILDCARD => Either::Left(Either::Left(pick(None))),
+            IVY_PUBLIC_WILDCARD => Either::Left(Either::Right(pick(Some(true)))),
+            IVY_PRIVATE_WILDCARD => Either::Right(Either::Left(pick(Some(false)))),
+            _ => Either::Right(Either::Right(iter::once(parent))),
+        });
+        Conf {
+            extends: ArenaVec::from_iter_in(extends, arena).into_bump_slice(),
+            ..*conf
+        }
+    };
+    ArenaVec::from_iter_in(confs.iter().map(expanded), arena).into_bump_slice()
 }
 
-pub fn hierarchy<'d>(confs: &[Conf<'d>], name: &'d str, out: &mut Vec<&'d str>) {
+pub fn hierarchy<'a>(arena: &'a Bump, confs: &[Conf<'_>], name: &str, out: &mut ArenaVec<'a, &'a str>) {
     if out.contains(&name) {
         return;
     }
-    out.push(name);
+    out.push(arena.alloc_str(name));
     if let Some(conf) = confs.iter().find(|conf| conf.name == name) {
-        conf.extends.iter().for_each(|parent| hierarchy(confs, parent, out));
+        conf.extends
+            .iter()
+            .for_each(|parent| hierarchy(arena, confs, parent, out));
     }
 }
