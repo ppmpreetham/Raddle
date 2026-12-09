@@ -1,6 +1,9 @@
-use std::fmt::Write as _;
+use std::{
+    fmt::{self, Write as _},
+    iter,
+};
 
-use super::{Capability, CapabilitySelector, Coordinates, Metadata, ResolveState};
+use super::{Capability, CapabilitySelector, Coordinates, Metadata};
 
 fn named(capability: &Capability<'_>) -> impl Iterator<Item = u8> + Clone {
     capability.name.bytes().chain(capability.appendix.bytes())
@@ -56,52 +59,81 @@ pub fn provides(
         }))
 }
 
-impl ResolveState<'_> {
-    pub(super) fn no_variant_with_capabilities(
-        &self,
-        metadata: &Metadata<'_>,
-        selectors: &[CapabilitySelector<'_>],
-        module: Coordinates<'_>,
-        version: &str,
-    ) -> String {
-        let mut out = format!("Unable to find a variant of '{module}:{version}' with the requested ");
-        if let [only] = selectors {
-            write!(out, "capability: {only}").ok();
+fn quoted<'c>(capability: &Capability<'c>) -> impl Iterator<Item = u8> + 'c {
+    let version = capability.version.map_or(&[][..], str::as_bytes);
+    let separator = if version.is_empty() { &[][..] } else { b":" };
+    iter::once(b'\'')
+        .chain(capability.group.bytes())
+        .chain(*b":")
+        .chain(capability.name.bytes())
+        .chain(capability.appendix.bytes())
+        .chain(separator.iter().copied())
+        .chain(version.iter().copied())
+        .chain(iter::once(b'\''))
+}
+
+pub struct Described<'c> {
+    pub capabilities: &'c [Capability<'c>],
+    pub implicit: Capability<'c>,
+}
+
+impl fmt::Display for Described<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let implicit = [self.implicit];
+        let listed = if self.capabilities.is_empty() {
+            &implicit[..]
         } else {
-            out.push_str("capabilities: [");
-            selectors.iter().enumerate().for_each(|(index, selector)| {
-                let separator = if index == 0 { "" } else { ", " };
-                write!(out, "{separator}{selector}").ok();
-            });
-            out.push(']');
-        }
-        out.push(':');
-        metadata.variants.iter().for_each(|variant| {
-            let mut described = variant
-                .capabilities
-                .iter()
-                .map(|capability| {
-                    let version = capability
-                        .version
-                        .map_or_else(String::new, |version| format!(":{version}"));
-                    format!(
-                        "'{}:{}{}{version}'",
-                        capability.group, capability.name, capability.appendix
-                    )
-                })
-                .collect::<Vec<_>>();
-            if described.is_empty() {
-                described.push(format!("'{module}:{version}'"));
-            }
-            described.sort();
+            self.capabilities
+        };
+        let mut sorted = listed.iter().collect::<Vec<_>>();
+        sorted.sort_by(|left, right| quoted(left).cmp(quoted(right)));
+        sorted.iter().enumerate().try_for_each(|(index, capability)| {
+            let separator = if index == 0 { "" } else { " and " };
             write!(
-                out,
-                "\n   - Variant '{}' provides {}",
-                variant.name,
-                described.join(" and ")
-            )
-            .ok();
-        });
-        out
+                f,
+                "{separator}'{}:{}{}",
+                capability.group, capability.name, capability.appendix
+            )?;
+            if let Some(version) = capability.version {
+                write!(f, ":{version}")?;
+            }
+            f.write_str("'")
+        })
     }
+}
+
+pub fn no_variant_with_capabilities(
+    metadata: &Metadata<'_>,
+    selectors: &[CapabilitySelector<'_>],
+    module: Coordinates<'_>,
+    version: &str,
+) -> String {
+    let mut out = format!("Unable to find a variant of '{module}:{version}' with the requested ");
+    if let [only] = selectors {
+        write!(out, "capability: {only}").ok();
+    } else {
+        out.push_str("capabilities: [");
+        selectors.iter().enumerate().for_each(|(index, selector)| {
+            let separator = if index == 0 { "" } else { ", " };
+            write!(out, "{separator}{selector}").ok();
+        });
+        out.push(']');
+    }
+    out.push(':');
+    let implicit = Capability {
+        group: module.group,
+        name: module.name,
+        version: Some(version),
+        appendix: "",
+    };
+    let mut variants = metadata.variants.iter().collect::<Vec<_>>();
+    variants.sort_by_key(|variant| variant.name);
+    variants.iter().for_each(|variant| {
+        let described = Described {
+            capabilities: variant.capabilities,
+            implicit,
+        };
+        write!(out, "\n   - Variant '{}' provides {described}", variant.name).ok();
+    });
+    out
 }

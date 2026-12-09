@@ -6,8 +6,8 @@ feature: lib-1-test-fixtures.jar lib-1-extras.jar
 Could not resolve all files for configuration ':missing'.
 > Could not resolve g:lib:1.
 > Unable to find a variant of 'g:lib:1' with the requested capabilities: ['g:lib-docs', 'g:lib-sources']:
+   - Variant 'extrasRuntimeElements' provides 'g:lib-extras:1'
    - Variant 'runtimeElements' provides 'g:lib:1'
    - Variant 'testFixturesRuntimeElements' provides 'g:lib-test-fixtures:1'
-   - Variant 'extrasRuntimeElements' provides 'g:lib-extras:1'
 plain: lib-1.jar
 specific: lib-1-extras.jar

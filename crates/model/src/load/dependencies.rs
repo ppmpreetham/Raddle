@@ -207,7 +207,13 @@ impl TryFrom<DependencyTable> for DependencyNotation {
                             .into_iter()
                             .map(|feature| Ok(CapabilityRequest::Feature(feature))),
                     )
-                    .collect::<Result<Vec<_>, _>>()?;
+                    .try_fold(Vec::new(), |mut unique, request| {
+                        let request = request?;
+                        if !unique.contains(&request) {
+                            unique.push(request);
+                        }
+                        Ok::<_, NotationError>(unique)
+                    })?;
                 Self::Module(
                     module
                         .into_inner()

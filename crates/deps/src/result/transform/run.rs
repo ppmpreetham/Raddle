@@ -66,7 +66,8 @@ fn identity(action: &TransformAction, input: &Path) -> io::Result<[u8; 64]> {
 fn is_unsafe(name: &str) -> bool {
     let windows = cfg!(windows);
     name.is_empty()
-        || (windows && name.contains(':'))
+        || name.contains('\0')
+        || (windows && name.contains([':', '<', '>', '"', '|', '?', '*']))
         || name.starts_with(['/', '\\'])
         || name
             .split(['/', '\\'])
@@ -85,12 +86,12 @@ fn unzip(input: &Path, output: &Path) -> Result<(), Reason> {
     };
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|error| failed(&error))?;
-        if entry.is_dir() {
-            continue;
-        }
         let name = entry.name().map_err(|error| failed(&error))?;
         if is_unsafe(&name) {
             return Err(Reason(format!("'{name}' is not a safe archive entry or path name.")));
+        }
+        if entry.is_dir() {
+            continue;
         }
         let path = target.join(&*name);
         path.parent()
@@ -148,7 +149,7 @@ fn outputs(transformed: &Path) -> Result<Vec<PathBuf>, Reason> {
 
 fn workspace(action: &TransformAction, input: &Path, (root, dir): (&Path, &Path)) -> Result<Vec<PathBuf>, Reason> {
     let hex = identity(action, input).map_err(|error| failed(&error))?;
-    let identity = std::str::from_utf8(&hex).unwrap_or_default();
+    let identity = std::str::from_utf8(&hex).expect("hex digits are ascii");
     let workspace = root.join(identity);
     let transformed = workspace.join(TRANSFORMED_DIR);
     if !transformed.is_dir() {

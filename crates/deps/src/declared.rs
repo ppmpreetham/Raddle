@@ -1,20 +1,10 @@
 use bumpalo::{Bump, collections::Vec as ArenaVec};
-use raddle_model::{Build, CapabilityRequest, ConfigurationId, Declared, Exclude as DeclaredExclude, Module};
+use raddle_model::{Build, ConfigurationId, Declared, Exclude as DeclaredExclude, Module};
 
 use super::{
-    descriptor::{Artifact, CapabilitySelector, Dependency, Exclude, Options, Target, declared_attribute},
+    descriptor::{Artifact, Dependency, Exclude, Options, Target, declared_attribute, selectors},
     version::Requested,
 };
-
-pub fn selectors<'a>(arena: &'a Bump, requests: &'a [CapabilityRequest]) -> &'a [CapabilitySelector<'a>] {
-    arena.alloc_slice_fill_iter(requests.iter().map(|request| match request {
-        CapabilityRequest::Specific(module) => CapabilitySelector::Specific {
-            group: module.group(),
-            name: module.name(),
-        },
-        CapabilityRequest::Feature(feature) => CapabilitySelector::Feature(feature),
-    }))
-}
 
 pub fn declared_with<'a>(
     arena: &'a Bump,

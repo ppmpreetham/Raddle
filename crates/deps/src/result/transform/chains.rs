@@ -53,7 +53,7 @@ pub fn chains<'a>(
         transforms: ArenaVec::from_iter_in(0..registrations.len(), &scratch).into_bump_slice(),
     });
     let mut next_depth = ArenaVec::new_in(&scratch);
-    let mut results = ArenaVec::new_in(arena);
+    let mut results = ArenaVec::new_in(&scratch);
     while results.is_empty() && !to_process.is_empty() {
         for state in to_process.drain(..) {
             let producing = state
@@ -101,5 +101,5 @@ pub fn chains<'a>(
         }
         mem::swap(&mut to_process, &mut next_depth);
     }
-    results.into_bump_slice()
+    arena.alloc_slice_copy(&results)
 }

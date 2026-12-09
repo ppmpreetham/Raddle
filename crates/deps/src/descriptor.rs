@@ -1,6 +1,9 @@
 use std::fmt;
 
-use raddle_model::{AttributeValue as DeclaredValue, ConfigurationId, Exclude as DeclaredExclude, Module, ProjectId};
+use bumpalo::Bump;
+use raddle_model::{
+    AttributeValue as DeclaredValue, CapabilityRequest, ConfigurationId, Exclude as DeclaredExclude, Module, ProjectId,
+};
 
 use super::{
     config::{MODULE_SEPARATOR, WILDCARD},
@@ -109,6 +112,16 @@ impl fmt::Display for CapabilitySelector<'_> {
             Self::Feature(feature) => write!(f, "feature '{feature}'"),
         }
     }
+}
+
+pub fn selectors<'a>(arena: &'a Bump, requests: &'a [CapabilityRequest]) -> &'a [CapabilitySelector<'a>] {
+    arena.alloc_slice_fill_iter(requests.iter().map(|request| match request {
+        CapabilityRequest::Specific(module) => CapabilitySelector::Specific {
+            group: module.group(),
+            name: module.name(),
+        },
+        CapabilityRequest::Feature(feature) => CapabilitySelector::Feature(feature),
+    }))
 }
 
 pub fn declared_attribute((name, value): &(String, DeclaredValue)) -> Attribute<'_> {

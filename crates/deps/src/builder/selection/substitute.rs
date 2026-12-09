@@ -2,8 +2,7 @@ use raddle_model::{ArtifactSelection, ComponentRequest, Substitute};
 
 use super::{
     config::{DEFAULT_CONFIGURATION, JAR_EXTENSION},
-    declared::selectors,
-    descriptor::{Artifact, Dependency, Target, declared_attribute},
+    descriptor::{Artifact, Dependency, Target, declared_attribute, selectors},
     state::ResolveState,
     version::Requested,
 };

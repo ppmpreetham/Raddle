@@ -7,7 +7,7 @@ mod capable;
 mod matching;
 mod schema;
 
-use capable::provides;
+use capable::{Described, no_variant_with_capabilities, provides};
 use matching::{is_matching, matches};
 use schema::Schema;
 
@@ -40,23 +40,21 @@ fn describe(attributes: &mut Vec<Attribute<'_>>) -> String {
 }
 
 fn capabilities(variant: &Variant<'_>, module: Coordinates<'_>, version: &str) -> String {
-    let mut names = variant
-        .capabilities
-        .iter()
-        .map(|capability| match capability.version {
-            Some(version) => format!(
-                "'{}:{}{}:{version}'",
-                capability.group, capability.name, capability.appendix
-            ),
-            None => format!("'{}:{}{}'", capability.group, capability.name, capability.appendix),
-        })
-        .collect::<Vec<_>>();
-    if names.is_empty() {
-        names.push(format!("'{module}:{version}'"));
-    }
-    names.sort();
-    let title = if names.len() > 1 { "capabilities" } else { "capability" };
-    format!("{title} {}", names.join(" and "))
+    let title = if variant.capabilities.len() > 1 {
+        "capabilities"
+    } else {
+        "capability"
+    };
+    let described = Described {
+        capabilities: variant.capabilities,
+        implicit: Capability {
+            group: module.group,
+            name: module.name,
+            version: Some(version),
+            appendix: "",
+        },
+    };
+    format!("{title} {described}")
 }
 
 impl<'a> ResolveState<'a> {
@@ -103,7 +101,7 @@ impl<'a> ResolveState<'a> {
             .filter(|index| capable(index, true))
             .collect::<Vec<_>>();
         if providing.is_empty() {
-            return Err(self.no_variant_with_capabilities(metadata, selectors, module, version));
+            return Err(no_variant_with_capabilities(metadata, selectors, module, version));
         }
         let attributes = providing
             .iter()
