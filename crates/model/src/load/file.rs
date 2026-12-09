@@ -17,7 +17,7 @@ use super::{
     action::{Action, Command, FilePattern, FileSource, MissingValue, TaskProperty, TaskType},
     dependencies::{
         AttributesSchemaFile, ComponentFile, ConfigurationFile, DependencyNotation, LockingFile, ModuleFile,
-        RepositoryFile,
+        RepositoryFile, TransformFile,
     },
     name::{Configuration as ConfigurationNoun, Include, Name, Project, Task},
     task::Implementation,
@@ -67,6 +67,8 @@ pub struct BuildFile {
     pub dependency_locking: LockingFile,
     #[serde(default)]
     pub attributes_schema: AttributesSchemaFile,
+    #[serde(default)]
+    pub transforms: Vec<TransformFile>,
 }
 
 pub trait Resolve {

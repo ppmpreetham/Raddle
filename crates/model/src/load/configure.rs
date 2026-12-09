@@ -15,10 +15,10 @@ use super::{
     dependencies::StrategyFile,
     dependencies::{
         AttributesSchemaFile, CatalogEntry, ComponentFile, ConfigurationFile, DependencyFile, DependencyNotation,
-        ModuleFile,
+        ModuleFile, TransformFile,
     },
     dependency::position,
-    dependency::{AttributeSchema, ComponentRule},
+    dependency::{AttributeSchema, ComponentRule, Transform},
     error::Source,
     file::{Reference, Unresolved},
     resolution::{Locking, Replacement, Strategies},
@@ -101,8 +101,10 @@ pub fn configurations(
     let mut components = TiVec::<ProjectId, _>::new();
     let mut locking = TiVec::<ProjectId, _>::new();
     let mut schemas = TiVec::<ProjectId, _>::new();
+    let mut transforms = TiVec::<ProjectId, _>::new();
     modules.into_iter().for_each(|project| {
         schemas.push(project.schema);
+        transforms.push(project.transforms);
         replacements.push(project.replacements);
         components.push(project.components);
         locking.push(project.locking);
@@ -123,6 +125,7 @@ pub fn configurations(
         components,
         jvm_ecosystem: jvm.iter().copied().collect(),
         schemas,
+        transforms,
     };
     Ok((configurations, strategies))
 }
@@ -142,6 +145,7 @@ fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>) -> Split 
             components,
             locking,
             attributes_schema,
+            transforms,
         } = file;
         let dir = projects.dir(project);
         let mut names = Vec::new();
@@ -156,6 +160,7 @@ fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>) -> Split 
             components,
             locking: strategy::locking(dir, locking),
             schema: attributes_schema,
+            transforms,
         });
         configuration_files.into_iter().for_each(|(name, file)| {
             let (configuration, link) = configuration(project, name.into_string(), file);
@@ -174,6 +179,7 @@ struct ProjectFiles {
     components: IndexMap<Reference, ComponentFile>,
     locking: Locking,
     schema: AttributesSchemaFile,
+    transforms: Vec<TransformFile>,
 }
 
 type Located = ((Vec<Repository>, Vec<String>), ProjectModules);
@@ -183,6 +189,7 @@ struct ProjectModules {
     components: Vec<ComponentRule>,
     locking: Locking,
     schema: AttributeSchema,
+    transforms: Vec<Transform>,
 }
 
 fn project_dependencies(declared: Vec<ProjectFiles>, jvm: &[bool]) -> Result<Vec<Located>, Failure> {
@@ -209,6 +216,11 @@ fn project_dependencies(declared: Vec<ProjectFiles>, jvm: &[bool]) -> Result<Vec
                     components,
                     locking: files.locking,
                     schema,
+                    transforms: files
+                        .transforms
+                        .into_iter()
+                        .map(TransformFile::into_transform)
+                        .collect(),
                 },
             ))
         })

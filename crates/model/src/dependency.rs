@@ -19,7 +19,8 @@ pub use module::{Exclude, Module, ModuleDependency};
 pub use repository::{Credentials, IvyRepository, IvyRoot, Repository};
 pub use rules::{
     Addition, AttributeRule, AttributeSchema, CapabilityRules, ComponentDetails, ComponentRule, DependencyRules,
-    FileRules, Modification, ModulePattern, Pick, PlatformOwner, RuleDependency, VariantRule,
+    FileRules, Modification, ModulePattern, Pick, PlatformOwner, RuleDependency, Transform, TransformAction,
+    VariantRule,
 };
 pub use version::{RichVersion, VersionConstraint};
 

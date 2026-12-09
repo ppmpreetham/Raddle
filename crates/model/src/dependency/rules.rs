@@ -103,3 +103,16 @@ pub struct AttributeSchema {
     pub rules: Vec<AttributeRule>,
     pub precedence: Vec<String>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TransformAction {
+    Unzip,
+    Command(Vec<String>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transform {
+    pub from: Vec<(String, AttributeValue)>,
+    pub to: Vec<(String, AttributeValue)>,
+    pub action: TransformAction,
+}

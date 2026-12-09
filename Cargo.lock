@@ -1345,6 +1345,8 @@ dependencies = [
  "typed-index-collections",
  "ureq",
  "url",
+ "walkdir",
+ "zip",
 ]
 
 [[package]]
@@ -1396,6 +1398,7 @@ dependencies = [
  "raddle-testing",
  "raddle-text",
  "smallvec",
+ "zip",
 ]
 
 [[package]]

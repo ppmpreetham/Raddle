@@ -2,6 +2,7 @@ use std::fmt::Write;
 
 use bumpalo::collections::Vec as ArenaVec;
 
+mod artifact;
 mod matching;
 mod schema;
 
@@ -159,45 +160,12 @@ impl<'a> ResolveState<'a> {
         let mut variants = metadata.variants.iter().collect::<Vec<_>>();
         variants.sort_by(|left, right| left.name.cmp(right.name));
         variants.into_iter().for_each(|variant| {
-            let mut compatible = Vec::new();
-            let mut provided = Vec::new();
-            let mut needed = Vec::new();
-            let mut missing = Vec::new();
-            requested.iter().for_each(|&(name, value)| {
-                match variant.attributes.iter().find(|(candidate, _)| *candidate == name) {
-                    Some(&(_, candidate)) if self.schema().match_value(name, value, candidate) => {
-                        compatible.push((name, candidate));
-                    }
-                    Some(&(_, candidate)) => {
-                        provided.push((name, candidate));
-                        needed.push((name, value));
-                    }
-                    None => missing.push(format!("Doesn't say anything about {name} (required '{value}')")),
-                }
-            });
-            let declares = if compatible.is_empty() {
-                String::new()
-            } else {
-                format!(" declares {}", describe(&mut compatible))
-            };
-            missing.sort();
-            let colon = if provided.is_empty() && missing.is_empty() {
-                ""
-            } else {
-                ":"
-            };
-            tree.node(1, format_args!("Variant '{}'{declares}{colon}", variant.name));
-            if !provided.is_empty() {
-                tree.node(
-                    2,
-                    format_args!(
-                        "Incompatible because this component declares {} and the consumer needed {}",
-                        describe(&mut provided),
-                        describe(&mut needed)
-                    ),
-                );
-            }
-            section(&mut tree, "Other compatible attribute", missing);
+            self.assess(
+                &mut tree,
+                format_args!("Variant '{}'", variant.name),
+                variant.attributes,
+                requested,
+            );
         });
         tree.0
     }

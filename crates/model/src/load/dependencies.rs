@@ -2,6 +2,7 @@ mod attributes;
 mod component;
 mod repository;
 mod rules;
+mod transform;
 
 use std::{collections::BTreeMap, fmt, path::Path as FsPath};
 
@@ -21,7 +22,7 @@ use super::{
         IVY_ARTIFACT_PATTERN, IVY_REPOSITORY_NAME, JVM_PRECEDENCE, MAVEN_CENTRAL_NAME, MAVEN_CENTRAL_URL,
         MAVEN_LOCAL_NAME, REMOTE_SCHEMES,
     },
-    dependency::{AttributeRule, AttributeSchema, Pick},
+    dependency::{AttributeRule, AttributeSchema, Pick, Transform, TransformAction},
     name::{Configuration as ConfigurationNoun, Name},
     resolution::{FailOn, LockMode},
 };
@@ -33,6 +34,7 @@ pub use component::{
 };
 pub use repository::RepositoryFile;
 pub use rules::{CapabilityChoice, CapabilityRuleFile, SelectorFile, StrategyFile, SubstitutionFile};
+pub use transform::TransformFile;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
@@ -59,6 +61,7 @@ pub struct DependencyFile {
     pub components: IndexMap<Spanned<String>, ComponentFile>,
     pub locking: LockingFile,
     pub attributes_schema: AttributesSchemaFile,
+    pub transforms: Vec<TransformFile>,
 }
 
 #[derive(Debug, Default, Deserialize)]

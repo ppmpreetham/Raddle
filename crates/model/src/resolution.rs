@@ -6,7 +6,7 @@ use typed_index_collections::TiVec;
 
 use super::{
     AttributeSchema, ComponentDetails, ComponentRule, ConfigurationId, Module, ModulePattern, PlatformOwner, ProjectId,
-    VersionConstraint,
+    Transform, VersionConstraint,
 };
 
 fn matches(pattern: &ModulePattern, group: &str, name: &str) -> bool {
@@ -219,6 +219,7 @@ pub struct Strategies {
     pub(crate) components: TiVec<ProjectId, Vec<ComponentRule>>,
     pub(crate) jvm_ecosystem: TiVec<ProjectId, bool>,
     pub(crate) schemas: TiVec<ProjectId, AttributeSchema>,
+    pub(crate) transforms: TiVec<ProjectId, Vec<Transform>>,
 }
 
 impl Strategies {
@@ -230,6 +231,11 @@ impl Strategies {
     #[must_use]
     pub fn schema(&self, project: ProjectId) -> Option<&AttributeSchema> {
         self.schemas.get(project)
+    }
+
+    #[must_use]
+    pub fn transforms(&self, project: ProjectId) -> &[Transform] {
+        self.transforms.get(project).map_or(&[], Vec::as_slice)
     }
 
     #[must_use]

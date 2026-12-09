@@ -18,7 +18,7 @@ pub use dependency::{
     Addition, AttributeRule, AttributeSchema, AttributeValue, CapabilityRules, ComponentDetails, ComponentRule,
     Configuration, Configurations, Credentials, Declared, DependencyRules, Exclude, FileRules, IvyRepository, IvyRoot,
     Modification, Module, ModuleDependency, ModulePattern, Pick, PlatformOwner, Repository, RichVersion,
-    RuleDependency, VariantRule, VersionConstraint,
+    RuleDependency, Transform, TransformAction, VariantRule, VersionConstraint,
 };
 pub use error::{CatalogError, LoadError, LoadErrorKind, NotationError, ReferenceError};
 pub use load::load;

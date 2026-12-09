@@ -141,6 +141,22 @@ pub enum Failure {
         notation: String,
         locations: Vec<Location>,
     },
+    #[error("{0}")]
+    Selection(String),
+    #[error("{message}")]
+    Transform {
+        message: String,
+        #[source]
+        execution: Execution,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("{message}")]
+pub struct Execution {
+    pub message: String,
+    #[source]
+    pub reason: Reason,
 }
 
 impl Failure {

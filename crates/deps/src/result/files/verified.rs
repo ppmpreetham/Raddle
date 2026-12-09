@@ -5,6 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use super::super::transform::{Chain, Pending, Selected};
 use super::{
     Build, ConfigurationId, Coordinates, File, MODULE_SEPARATOR, Metadata, Projects, ResolveError, VERIFICATION_DOCS,
     VERIFICATION_LENIENT, VERIFICATION_OFF, VERIFICATION_PROPERTY,
@@ -18,6 +19,7 @@ struct Origin<'r> {
     module: Coordinates<'r>,
     version: &'r str,
     repository: usize,
+    chain: Option<Chain<'r>>,
 }
 
 #[derive(Default)]
@@ -91,8 +93,34 @@ impl<'b, 'r> Sink<'b, 'r> {
             module,
             version,
             repository,
+            chain: None,
         });
         self.files.push(File::Path(path));
+    }
+
+    pub const fn next_index(&self) -> usize {
+        self.files.len()
+    }
+
+    pub fn transformed(&mut self, start: usize, selected: Selected<'r>) {
+        let Selected::Transformed(chain) = selected else {
+            return;
+        };
+        self.origins
+            .iter_mut()
+            .rev()
+            .take_while(|origin| origin.index >= start)
+            .for_each(|origin| origin.chain = Some(chain));
+    }
+
+    pub fn pending(&self) -> Vec<Pending<'r>> {
+        self.origins
+            .iter()
+            .filter_map(|origin| {
+                let chain = origin.chain?;
+                Some((origin.index, chain, origin.name, (origin.module, origin.version)))
+            })
+            .collect()
     }
 
     fn entries(&self) -> impl Iterator<Item = (Entry<'_>, usize)> {

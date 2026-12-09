@@ -1,0 +1,10 @@
+---
+source: crates/help/tests/transforms.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[[transforms]]\nfrom = { artifactType = \"zip\" }\nto = { artifactType = \"unzipped\" }\nunzip = true\n[[transforms]]\nfrom = { artifactType = \"zip\" }\nto = { artifactType = \"broken\" }\ncommand = [\"raddle-no-such-program\", \"{input}\", \"{output}\"]\n[configurations.unzipped]\nattributes = { artifactType = \"unzipped\" }\n[configurations.plain]\n[configurations.broken]\nattributes = { artifactType = \"broken\" }\n[dependencies]\nunzipped = [\"g:a:1@zip\"]\nplain = [\"g:a:1@zip\"]\nbroken = [\"g:a:1@zip\"]\n"
+---
+Could not resolve all files for configuration ':broken'.
+> Failed to transform a-1.zip (g:a:1) to match attributes {artifactType=broken}.
+> Execution failed for raddle-no-such-program: <dir>/repo/g/a/1/a-1.zip.
+> A problem occurred starting process 'command 'raddle-no-such-program''
+plain: a-1.zip
+unzipped: a-1/ [lib/x.txt, y.txt]

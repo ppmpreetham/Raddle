@@ -191,3 +191,10 @@ pub(crate) const VERIFICATION_UNSUPPORTED: [&str; 6] = [
 ];
 pub(crate) const DIGEST_BUFFER: usize = 8192;
 pub(crate) const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
+
+pub(crate) const ARTIFACT_TYPE: &str = "artifactType";
+pub(crate) const TRANSFORMS_STORE: &str = "caches/raddle-transforms-1";
+pub(crate) const TRANSFORMED_DIR: &str = "transformed";
+pub(crate) const TRANSFORM_INPUT: &str = "{input}";
+pub(crate) const TRANSFORM_OUTPUT: &str = "{output}";
+pub(crate) const UNZIP_TRANSFORM: &str = "UnzipTransform";

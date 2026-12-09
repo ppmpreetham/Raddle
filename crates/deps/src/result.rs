@@ -1,6 +1,7 @@
 mod files;
 mod insight;
 mod locking;
+mod transform;
 mod verification;
 mod xml;
 

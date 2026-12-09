@@ -1,0 +1,39 @@
+---
+source: crates/help/tests/transforms.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[[transforms]]\nfrom = { artifactType = \"zip\" }\nto = { artifactType = \"extracted\" }\nunzip = true\n[[transforms]]\nfrom = { artifactType = \"extracted\" }\nto = { artifactType = \"listed\" }\ncommand = [\"first\", \"{input}\", \"{output}\"]\n[[transforms]]\nfrom = { artifactType = \"extracted\", usage = \"any\" }\nto = { artifactType = \"listed\" }\ncommand = [\"second\", \"{input}\", \"{output}\"]\n[configurations.ambiguous]\nattributes = { artifactType = \"listed\" }\n[configurations.unknown]\nattributes = { artifactType = \"classes\" }\n[dependencies]\nambiguous = [\"g:a:1@zip\"]\nunknown = [\"g:a:1@zip\"]\n"
+---
+Could not resolve all files for configuration ':ambiguous'.
+> Found multiple transformation chains that produce a variant of 'g:a:1' with requested attributes:
+  - artifactType 'listed'
+Found the following transformation chains:
+  - From g:a:1 configuration default:
+      - With source attributes:
+          - artifactType 'zip'
+      - Candidate transformation chains:
+          - Transformation chain: 'UnzipTransform' -> 'first':
+              - 'UnzipTransform':
+                  - Converts from attributes:
+                      - artifactType 'zip'
+                  - To attributes:
+                      - artifactType 'extracted'
+              - 'first':
+                  - Converts from attributes:
+                      - artifactType 'extracted'
+                  - To attributes:
+                      - artifactType 'listed'
+          - Transformation chain: 'UnzipTransform' -> 'second':
+              - 'UnzipTransform':
+                  - Converts from attributes:
+                      - artifactType 'zip'
+                  - To attributes:
+                      - artifactType 'extracted'
+              - 'second':
+                  - Converts from attributes:
+                      - artifactType 'extracted'
+                      - usage 'any'
+                  - To attributes:
+                      - artifactType 'listed'
+Could not resolve all files for configuration ':unknown'.
+> No variants of g:a:1 match the consumer attributes:
+  - g:a:1 configuration default:
+      - Incompatible because this component declares attribute 'artifactType' with value 'zip' and the consumer needed attribute 'artifactType' with value 'classes'
