@@ -51,6 +51,9 @@ pub struct SettingsFile {
 pub struct BuildFile {
     #[serde(default)]
     pub plugins: Vec<Spanned<String>>,
+    pub group: Option<String>,
+    pub version: Option<String>,
+    pub description: Option<String>,
     #[serde(default)]
     pub default_tasks: Vec<String>,
     #[serde(default)]
@@ -83,6 +86,8 @@ pub trait Resolve {
     fn configuration(&self, reference: &Reference) -> Result<ConfigurationId, Unresolved>;
 
     fn archives_name(&self) -> &str;
+
+    fn archive_version(&self) -> Option<&str>;
 }
 
 #[derive(Debug)]

@@ -75,7 +75,7 @@
 - `buildNeeded` and `buildDependents` depend only on `build`: they do not reach the projects in `testRuntimeClasspath` or the projects depending on this one, and print no deprecation warning
 - java plugin configurations do not lock their roles: `can-be-resolved` can be changed and every configuration is consumable by name, where gradle locks `implementation`, `compileOnly` and `runtimeOnly` as dependency scopes, the classpaths as resolvable and the elements as consumable
 - the jar skips the source tree's own `META-INF/` directory entry after writing its own; gradle may write the directory entry twice
-- `processResources` and `processTestResources` are `Copy` tasks where gradle has `ProcessResources`, and jar names have no version or classifier because projects have no `version`
+- `processResources` and `processTestResources` are `Copy` tasks where gradle has `ProcessResources`, and jar names have no classifier or `archivesName` override
 # P1
 
 - the output pump zero-fills its 8 KiB buffer before every read, and drops the pooled buffer at end of stream instead of recycling it

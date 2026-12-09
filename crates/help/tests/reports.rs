@@ -569,3 +569,39 @@ fn component_selection_rules_reject_like_gradle() {
     );
     assert_fixture_snapshot!(SELECTION_RULES, format!("{report}\n{out}\n"));
 }
+
+const COORDINATES: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["a"]
+    --- gradle.properties
+    version=2.0
+    --- build.toml
+    group = "org.demo"
+    version = "3.0"
+    description = "The demo."
+    --- a/build.toml
+"#};
+
+#[test]
+fn assigned_coordinates_override_properties_like_gradle() {
+    let dir = unpack(COORDINATES).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let out = build
+        .projects()
+        .ids()
+        .flat_map(|project| {
+            ["group", "version", "description"].map(|property| {
+                raddle_help::render(
+                    &build,
+                    project,
+                    &Invocation::Properties {
+                        property: Some(property),
+                    },
+                )
+            })
+        })
+        .collect::<Vec<_>>()
+        .concat();
+    assert_fixture_snapshot!(COORDINATES, out);
+}

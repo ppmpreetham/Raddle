@@ -147,9 +147,13 @@ impl TypedProperties {
             }),
             TaskType::Jar => Some(action(Action::Jar {
                 from,
-                archive: FilePattern::path(
-                    archive.unwrap_or_else(|| format!("{LIBS_DIRECTORY}/{}.{JAR_EXTENSION}", resolver.archives_name())),
-                ),
+                archive: FilePattern::path(archive.unwrap_or_else(|| {
+                    let name = resolver.archives_name();
+                    match resolver.archive_version() {
+                        Some(version) => format!("{LIBS_DIRECTORY}/{name}-{version}.{JAR_EXTENSION}"),
+                        None => format!("{LIBS_DIRECTORY}/{name}.{JAR_EXTENSION}"),
+                    }
+                })),
             })),
             TaskType::JavaCompile => Some(match (classpath, destination_directory) {
                 (None, _) => missing(TaskProperty::Classpath),

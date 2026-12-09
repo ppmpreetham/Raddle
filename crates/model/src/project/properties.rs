@@ -139,10 +139,15 @@ pub struct Properties {
     locks: Locks,
     user_home: Layer,
     projects: TiVec<ProjectId, Layer>,
+    assigned: TiVec<ProjectId, Layer>,
 }
 
 impl Properties {
-    pub(crate) fn load(projects: &Projects, start: StartParameter) -> Result<Self, LoadError> {
+    pub(crate) fn load(
+        projects: &Projects,
+        start: StartParameter,
+        assigned: TiVec<ProjectId, Vec<Property>>,
+    ) -> Result<Self, LoadError> {
         let user_home = start.user_home.map(read).transpose()?.unwrap_or_default();
         let projects = projects
             .ids()
@@ -155,6 +160,7 @@ impl Properties {
             locks: start.locks,
             user_home,
             projects,
+            assigned: assigned.into_iter().map(|pairs| pairs.into_iter().collect()).collect(),
         })
     }
 
@@ -205,6 +211,7 @@ impl Properties {
 
     fn project_layers(&self, project: ProjectId) -> impl Iterator<Item = &Layer> {
         [
+            &self.assigned[project],
             &self.overrides.project,
             &self.overrides.system_project,
             &self.overrides.environment,

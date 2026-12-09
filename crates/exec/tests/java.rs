@@ -43,6 +43,7 @@ const LIBRARY: &str = indoc! {r#"
     include = ["lib"]
     --- lib/build.toml
     plugins = ["java"]
+    version = "1.0"
     --- lib/src/main/java/lib/Greeting.java
     package lib;
 
@@ -91,7 +92,10 @@ fn java_plugin_compiles_and_jars_like_gradle() {
         built,
         arguments,
         format!("app.jar: {}", entries(&dir.path().join("build/libs/app.jar"))),
-        format!("lib.jar: {}", entries(&dir.path().join("lib/build/libs/lib.jar"))),
+        format!(
+            "lib-1.0.jar: {}",
+            entries(&dir.path().join("lib/build/libs/lib-1.0.jar"))
+        ),
         format!("manifest: {manifest:?}"),
         unchanged,
     ];

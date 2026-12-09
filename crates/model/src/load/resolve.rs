@@ -11,8 +11,9 @@ use typed_index_collections::{TiSlice, TiVec};
 
 use super::{
     Builtin, ConfigurationId, Configurations, Convention, FileSource, LoadError, LoadErrorKind, Path, Plugin,
-    ProjectId, Projects, ReferenceError, Relation, TaskId, TaskSpec, Tasks,
+    ProjectId, Projects, Properties, ReferenceError, Relation, TaskId, TaskSpec, Tasks,
     apply::{self, TaskFiles},
+    config::{DEFAULT_VERSION, VERSION},
     dependency,
     error::Source,
     file::{self, Invalid, Reference, Relations, Resolve, TaskFile, UnknownProperty, Unresolved},
@@ -77,7 +78,7 @@ impl Declared {
 
     pub fn finish(
         self,
-        projects: &Projects,
+        (projects, properties): (&Projects, &Properties),
         configurations: &Configurations,
         sources: &mut TiVec<ProjectId, Option<Source>>,
     ) -> Result<Tasks, LoadError> {
@@ -94,6 +95,7 @@ impl Declared {
                 let owner = project[task];
                 let context = Context {
                     projects,
+                    properties,
                     project: &project,
                     path: &path,
                     configurations,
@@ -144,6 +146,7 @@ fn wired(spec: &TaskSpec, configurations: &Configurations) -> impl Iterator<Item
 
 struct Context<'a> {
     projects: &'a Projects,
+    properties: &'a Properties,
     project: &'a TiSlice<TaskId, ProjectId>,
     path: &'a TiSlice<TaskId, Path>,
     configurations: &'a Configurations,
@@ -160,6 +163,12 @@ impl Resolve for Context<'_> {
 
     fn archives_name(&self) -> &str {
         self.projects.name(self.owner)
+    }
+
+    fn archive_version(&self) -> Option<&str> {
+        self.properties
+            .get(self.owner, VERSION)
+            .filter(|&version| version != DEFAULT_VERSION)
     }
 
     fn configuration(&self, reference: &Reference) -> Result<ConfigurationId, Unresolved> {

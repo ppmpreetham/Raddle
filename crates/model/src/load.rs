@@ -28,9 +28,11 @@ use plugin::{Convention, Plugin};
 use super::{
     AttributeValue, Build, Builtin, CapabilityRequest, CatalogError, Configuration, ConfigurationId, Configurations,
     Credentials, Exclude, FilePattern, FileSource, IvyRepository, IvyRoot, LoadError, LoadErrorKind, Module,
-    ModuleDependency, NotationError, Path, ProjectId, Projects, Properties, ReferenceError, Relation, Repository,
-    StartParameter, TaskId, TaskSpec, Tasks, action,
-    config::{self, BUILD_FILE, CATALOG_FILE, DEFAULT_STATUS, INTEGRATION_STATUS, SETTINGS_FILE},
+    ModuleDependency, NotationError, Path, ProjectId, Projects, Properties, Property, ReferenceError, Relation,
+    Repository, StartParameter, TaskId, TaskSpec, Tasks, action,
+    config::{
+        self, BUILD_FILE, CATALOG_FILE, DEFAULT_STATUS, DESCRIPTION, GROUP, INTEGRATION_STATUS, SETTINGS_FILE, VERSION,
+    },
     dependency::{self, Catalog, CatalogVersion, Dependency, Library, Options, RichVersion, VersionConstraint},
     error::{self, Source},
     name::{self, Name, Project},
@@ -52,6 +54,7 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
     };
     let Declarations {
         default_tasks,
+        assigned,
         plugins,
         mut sources,
         tasks,
@@ -83,8 +86,8 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         .collect::<Vec<_>>();
     let (configurations, strategies) =
         configure::configurations(&projects, dependencies, &declared, catalog, &mut sources, &jvm)?;
-    let tasks = declared.finish(&projects, &configurations, &mut sources)?;
-    let properties = Properties::load(&projects, parameter)?;
+    let properties = Properties::load(&projects, parameter, assigned)?;
+    let tasks = declared.finish((&projects, &properties), &configurations, &mut sources)?;
     Ok((
         Build {
             projects,
@@ -117,6 +120,7 @@ fn layout(start: &FsPath) -> Result<project::Layout, LoadError> {
 #[derive(Default)]
 struct Declarations {
     default_tasks: TiVec<ProjectId, Vec<String>>,
+    assigned: TiVec<ProjectId, Vec<Property>>,
     plugins: TiVec<ProjectId, Vec<Plugin>>,
     sources: TiVec<ProjectId, Option<Source>>,
     tasks: TiVec<ProjectId, TaskFiles>,
@@ -128,8 +132,9 @@ fn documents(dirs: &TiSlice<ProjectId, PathBuf>) -> Result<Declarations, LoadErr
         .map(|dir| read::<BuildFile>(&dir.join(BUILD_FILE)).and_then(|file| file.map(declaration).transpose()))
         .process_results(|declarations| {
             declarations.fold(Declarations::default(), |mut all, declaration| {
-                let (default_tasks, plugins, source, tasks, dependencies) = declaration.unwrap_or_default();
+                let ((default_tasks, assigned), plugins, source, tasks, dependencies) = declaration.unwrap_or_default();
                 all.default_tasks.push(default_tasks);
+                all.assigned.push(assigned);
                 all.plugins.push(plugins);
                 all.sources.push(source);
                 all.tasks.push(tasks);
@@ -139,11 +144,20 @@ fn documents(dirs: &TiSlice<ProjectId, PathBuf>) -> Result<Declarations, LoadErr
         })
 }
 
-type Declaration = (Vec<String>, Vec<Plugin>, Option<Source>, TaskFiles, DependencyFile);
+type Declaration = (
+    (Vec<String>, Vec<Property>),
+    Vec<Plugin>,
+    Option<Source>,
+    TaskFiles,
+    DependencyFile,
+);
 
 fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadError> {
     let BuildFile {
         plugins,
+        group,
+        version,
+        description,
         default_tasks,
         tasks,
         repositories,
@@ -184,7 +198,11 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
                 transforms,
                 exclusive_content,
             };
-            Ok((default_tasks, plugins, Some(source), tasks, dependencies))
+            let assigned = [(GROUP, group), (VERSION, version), (DESCRIPTION, description)]
+                .into_iter()
+                .filter_map(|(name, value)| Some((name.to_owned(), value?)))
+                .collect();
+            Ok(((default_tasks, assigned), plugins, Some(source), tasks, dependencies))
         }
         Err(id) => {
             let span = id.span().into();
