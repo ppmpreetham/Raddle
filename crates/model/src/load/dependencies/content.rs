@@ -41,14 +41,14 @@ struct SpecsTable {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(try_from = "SpecsTable")]
-struct Specs(Vec<ContentSpec>);
+struct Specs<const INCLUSIVE: bool>(Vec<ContentSpec>);
 
 fn anchored(pattern: &str) -> Result<Regex, regex::Error> {
     Regex::new(&format!("^(?:{pattern})$"))
 }
 
-fn compiled(mut spec: ContentSpec) -> Result<ContentSpec, regex::Error> {
-    if matches!(spec.kind, ContentMatch::Regex | ContentMatch::Module) {
+fn compiled(mut spec: ContentSpec, inclusive: bool) -> Result<ContentSpec, regex::Error> {
+    if spec.kind == ContentMatch::Regex || (inclusive && spec.kind == ContentMatch::Module) {
         spec.patterns = Some(Patterns {
             group: anchored(&spec.group)?,
             module: spec.module.as_deref().map(anchored).transpose()?,
@@ -58,11 +58,15 @@ fn compiled(mut spec: ContentSpec) -> Result<ContentSpec, regex::Error> {
     Ok(spec)
 }
 
-impl TryFrom<SpecsTable> for Specs {
+impl<const INCLUSIVE: bool> TryFrom<SpecsTable> for Specs<INCLUSIVE> {
     type Error = regex::Error;
 
     fn try_from(table: SpecsTable) -> Result<Self, regex::Error> {
-        table.into_specs().map(compiled).collect::<Result<_, _>>().map(Self)
+        table
+            .into_specs()
+            .map(|spec| compiled(spec, INCLUSIVE))
+            .collect::<Result<_, _>>()
+            .map(Self)
     }
 }
 
@@ -111,9 +115,9 @@ impl SpecsTable {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct ContentFile {
     #[serde(default)]
-    include: Specs,
+    include: Specs<true>,
     #[serde(default)]
-    exclude: Specs,
+    exclude: Specs<false>,
     only_for_configurations: Option<Vec<String>>,
     not_for_configurations: Option<Vec<String>>,
     #[serde(default)]
@@ -137,7 +141,7 @@ impl ContentFile {
 #[serde(deny_unknown_fields)]
 pub struct ExclusiveFile {
     pub repositories: Vec<Spanned<String>>,
-    filter: Specs,
+    filter: Specs<true>,
 }
 
 impl ExclusiveFile {

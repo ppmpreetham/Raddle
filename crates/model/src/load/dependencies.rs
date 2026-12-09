@@ -17,7 +17,7 @@ use toml::Spanned;
 
 use super::{
     AttributeValue, CapabilityRequest, Credentials, Exclude, IvyRepository, IvyRoot, Module, ModuleDependency,
-    NotationError, Repository, RichVersion, config,
+    NotationError, Repository, RichVersion,
     config::{
         DEFAULT_REPOSITORY_NAME, FLAT_DIR_NAME, GOOGLE_NAME, GOOGLE_URL, GRADLE_ARTIFACT_PATTERN, GRADLE_IVY_PATTERN,
         IVY_ARTIFACT_PATTERN, IVY_REPOSITORY_NAME, JVM_PRECEDENCE, MAVEN_CENTRAL_NAME, MAVEN_CENTRAL_URL,
@@ -25,7 +25,7 @@ use super::{
     },
     dependency::{
         ArtifactSelection, AttributeRule, AttributeSchema, Content, ContentMatch, ContentSpec, Exclusive, MavenContent,
-        Patterns, Pick, Transform, TransformAction,
+        Patterns, Pick, PlatformCategory, Transform, TransformAction,
     },
     name::{Configuration as ConfigurationNoun, Name},
     resolution::{FailOn, LockMode},

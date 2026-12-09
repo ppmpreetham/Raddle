@@ -2270,6 +2270,7 @@ dependencies = [
  "serde_json",
  "sha1 0.11.0",
  "sha2 0.11.3",
+ "smallvec",
  "thiserror",
  "typed-index-collections",
  "ureq",

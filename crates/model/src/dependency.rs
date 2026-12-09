@@ -22,8 +22,8 @@ pub use repository::{
 };
 pub use rules::{
     Addition, ArtifactSelection, AttributeRule, AttributeSchema, CapabilityRules, ComponentDetails, ComponentRule,
-    DependencyRules, FileRules, Modification, ModulePattern, Pick, PlatformOwner, RuleDependency, Transform,
-    TransformAction, VariantRule,
+    DependencyRules, FileRules, Modification, ModulePattern, Pick, PlatformCategory, PlatformOwner, RuleDependency,
+    Substitute, Transform, TransformAction, VariantRule,
 };
 pub use version::{RichVersion, VersionConstraint};
 

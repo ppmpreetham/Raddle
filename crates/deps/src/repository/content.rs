@@ -1,3 +1,4 @@
+use fixedbitset::FixedBitSet;
 use raddle_model::{AttributeValue as DeclaredValue, Content, ContentMatch, ContentSpec, Exclusive, MavenContent};
 
 use super::{
@@ -58,48 +59,51 @@ fn same(declared: &DeclaredValue, value: AttributeValue<'_>) -> bool {
     }
 }
 
+fn skips(content: &Content, (configuration, consumer): (&str, &[Attribute<'_>])) -> bool {
+    let named = |names: &Option<Vec<String>>| {
+        names
+            .as_ref()
+            .map(|names| names.iter().any(|name| name == configuration))
+    };
+    let required = content.required.iter().any(|(name, values)| {
+        let value = consumer
+            .iter()
+            .find(|(known, _)| known == name)
+            .map(|&(_, value)| value);
+        !value.is_some_and(|value| values.iter().any(|declared| same(declared, value)))
+    });
+    named(&content.only_for) == Some(false) || named(&content.not_for) == Some(true) || required
+}
+
 pub struct Filters<'b> {
+    skipped: FixedBitSet,
     contents: &'b [Content],
     exclusive: &'b [Exclusive],
-    configuration: &'b str,
-    consumer: &'b [Attribute<'b>],
 }
 
 impl<'b> Filters<'b> {
-    pub const fn new(
+    pub fn new(
         (contents, exclusive): (&'b [Content], &'b [Exclusive]),
         (configuration, consumer): (&'b str, &'b [Attribute<'b>]),
     ) -> Self {
+        let mut skipped = FixedBitSet::with_capacity(contents.len());
+        contents
+            .iter()
+            .enumerate()
+            .filter(|(_, content)| skips(content, (configuration, consumer)))
+            .for_each(|(index, _)| skipped.insert(index));
         Self {
+            skipped,
             contents,
             exclusive,
-            configuration,
-            consumer,
         }
-    }
-
-    fn skipped(&self, content: &Content) -> bool {
-        let named = |names: &Option<Vec<String>>| {
-            names
-                .as_ref()
-                .map(|names| names.iter().any(|name| name == self.configuration))
-        };
-        let required = content.required.iter().any(|(name, values)| {
-            let value = self
-                .consumer
-                .iter()
-                .find(|(known, _)| known == name)
-                .map(|&(_, value)| value);
-            !value.is_some_and(|value| values.iter().any(|declared| same(declared, value)))
-        });
-        named(&content.only_for) == Some(false) || named(&content.not_for) == Some(true) || required
     }
 
     pub fn allows(&self, index: usize, module: (&str, &str), version: Option<&str>) -> bool {
-        let content = self.contents.get(index);
-        if content.is_some_and(|content| self.skipped(content)) {
+        if self.skipped.contains(index) {
             return false;
         }
+        let content = self.contents.get(index);
         let (own_includes, own_excludes) = content.map_or((&[][..], &[][..]), |content| {
             (content.includes.as_slice(), content.excludes.as_slice())
         });

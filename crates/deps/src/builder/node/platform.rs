@@ -15,10 +15,21 @@ const PLATFORM_CATEGORY: &[(&str, AttributeValue<'static>)] =
     &[(CATEGORY_ATTRIBUTE, AttributeValue::Text(REGULAR_PLATFORM))];
 
 impl<'a> ResolveState<'a> {
-    pub fn dependencies(&self, node: NodeId) -> &'a [Dependency<'a>] {
+    pub fn dependencies(&mut self, node: NodeId) -> &'a [Dependency<'a>] {
         match self.nodes[node].variant {
             Variant::Configuration(_) if node == ROOT => self.root_dependencies,
-            Variant::Configuration(configuration) => declared(self.arena, self.build, configuration),
+            Variant::Configuration(configuration) => {
+                let index = usize::from(configuration);
+                if let Some(Some(cached)) = self.declared.get(index) {
+                    return cached;
+                }
+                let converted = declared(self.arena, self.build, configuration);
+                if self.declared.len() <= index {
+                    self.declared.resize(index + 1, None);
+                }
+                self.declared[index] = Some(converted);
+                converted
+            }
             Variant::Module(index) => match self.components[self.nodes[node].component].resolved {
                 Resolved::Module(metadata) => {
                     self.with_real_owners(self.nodes[node].component, metadata.variants[index].dependencies)
@@ -69,11 +80,13 @@ impl<'a> ResolveState<'a> {
             let strong = self.node_strong_opinion(node);
             let dependency = self.arena.alloc(aligned(owner, owner, strong, false));
             let (_, substituted) = self.substitute(dependency);
+            let attributes = self.merged_attributes(dependency);
             let edge = self.edges.push_and_get_key(EdgeState {
                 from: node,
                 requested: dependency.target,
                 forced: strong || substituted,
                 dependency,
+                attributes,
                 transitive: self.nodes[node].transitive,
                 selector: None,
                 targets: Vec::new(),

@@ -7,7 +7,7 @@ use typed_index_collections::TiVec;
 
 use super::{
     declared::declared_with,
-    descriptor::{Attribute, Dependency, Target, declared_attribute},
+    descriptor::{Attribute, CapabilitySelector, Dependency, Target, declared_attribute},
     entities::{
         CapabilityConflicts, ComponentId, ComponentKey, ComponentState, Conflicts, EdgeId, EdgeState, ModuleId,
         ModuleKey, ModuleState, NodeId, NodeState, PlatformState, ROOT, Replacement, Resolved, Reuse, SelectorId,
@@ -19,6 +19,8 @@ use super::{
     version::{Constraint, Requested},
 };
 
+pub type Converted<'a> = (&'a [Attribute<'a>], &'a [CapabilitySelector<'a>]);
+
 pub struct ResolveState<'a> {
     pub(super) build: &'a Build,
     pub(super) root: ConfigurationId,
@@ -27,6 +29,8 @@ pub struct ResolveState<'a> {
     pub(super) exclusions: Exclusions<'a>,
     pub(super) consumer: &'a [Attribute<'a>],
     pub(super) root_dependencies: &'a [Dependency<'a>],
+    pub(super) declared: Vec<Option<&'a [Dependency<'a>]>>,
+    pub(super) substitutions: Vec<Option<Converted<'a>>>,
     pub(super) modules: TiVec<ModuleId, ModuleState<'a>>,
     pub(super) components: TiVec<ComponentId, ComponentState<'a>>,
     pub(super) nodes: TiVec<NodeId, NodeState<'a>>,
@@ -64,6 +68,8 @@ impl<'a> ResolveState<'a> {
             exclusions: Exclusions::new(arena),
             consumer,
             root_dependencies: declared_with(arena, build, root, locks),
+            declared: Vec::new(),
+            substitutions: Vec::new(),
             modules: TiVec::new(),
             components: TiVec::new(),
             nodes: TiVec::new(),

@@ -207,3 +207,16 @@ fn invalid_content_regexes_fail_when_the_build_loads() {
     let error = load(dir.path(), StartParameter::default()).expect_err("the regex is rejected");
     assert!(format!("{error:?}").contains("unclosed group"), "{error:?}");
 }
+
+#[test]
+fn excluded_modules_match_literally_like_gradle() {
+    let dir = unpack(indoc! {r#"
+        --- settings.toml
+        name = "demo"
+        --- build.toml
+        [[repositories]]
+        maven = { url = "repo", content = { exclude = { module = [{ group = "org.c++", module = "lib" }] } } }
+    "#})
+    .expect("fixture unpacks");
+    load(dir.path(), StartParameter::default()).expect("a literal exclude is not compiled as a regex");
+}

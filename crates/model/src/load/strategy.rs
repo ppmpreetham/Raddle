@@ -16,12 +16,11 @@ use super::{
     },
     dependency::{
         Addition, CapabilityRules, ComponentDetails, ComponentRule, DependencyRules, FileRules, Modification, Module,
-        ModulePattern, PlatformOwner, RuleDependency, VariantRule, VersionConstraint,
+        ModulePattern, PlatformOwner, RuleDependency, Substitute, VariantRule, VersionConstraint,
     },
     file::{Reference, Unresolved},
     resolution::{
-        CapabilityRule, CapabilitySelect, ComponentSelector, Locking, Replacement, ResolutionStrategy, Substitute,
-        Substitution,
+        CapabilityRule, CapabilitySelect, ComponentSelector, Locking, Replacement, ResolutionStrategy, Substitution,
     },
 };
 
@@ -110,6 +109,7 @@ fn substitution(file: SubstitutionFile, projects: &Projects, owner: ProjectId) -
             module,
             version,
             attributes: file.attributes,
+            category: file.category,
             capabilities: file.capabilities,
         },
         ComponentSelector::Project(project) => Substitute::Project(project),

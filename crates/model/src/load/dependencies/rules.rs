@@ -1,7 +1,6 @@
 use super::{
-    ArtifactSelection, AttributeValue, CapabilityRequest, Deserialize, Error, FailOn, IndexMap, NotationError, Spanned,
-    capability,
-    config::{CATEGORY_ATTRIBUTE, ENFORCED_PLATFORM, REGULAR_PLATFORM},
+    ArtifactSelection, AttributeValue, CapabilityRequest, Deserialize, Error, FailOn, IndexMap, NotationError,
+    PlatformCategory, Spanned, capability,
 };
 
 #[derive(Debug, Default, Deserialize)]
@@ -114,6 +113,7 @@ pub struct SubstitutionFile {
     pub substituted: SelectorFile,
     pub target: SelectorFile,
     pub attributes: Vec<(String, AttributeValue)>,
+    pub category: Option<PlatformCategory>,
     pub capabilities: Vec<CapabilityRequest>,
     pub artifacts: ArtifactSelection,
 }
@@ -147,8 +147,8 @@ impl TryFrom<SubstitutionTable> for SubstitutionFile {
         };
         let category = match (table.platform, table.enforced_platform, table.attributes.is_empty()) {
             (false, false, _) => None,
-            (true, false, true) => Some(REGULAR_PLATFORM),
-            (false, true, true) => Some(ENFORCED_PLATFORM),
+            (true, false, true) => Some(PlatformCategory::Regular),
+            (false, true, true) => Some(PlatformCategory::Enforced),
             _ => return Err(SubstitutionProblem::Category),
         };
         let artifacts = match (table.classifier, table.artifacts) {
@@ -175,11 +175,11 @@ impl TryFrom<SubstitutionTable> for SubstitutionFile {
                 }
                 Ok::<_, NotationError>(unique)
             })?;
-        let attributes = category.map_or_else(
-            || table.attributes.into_iter().collect(),
-            |category| vec![(CATEGORY_ATTRIBUTE.to_owned(), AttributeValue::Text(category.to_owned()))],
-        );
-        let detailed = !attributes.is_empty() || !capabilities.is_empty() || artifacts != ArtifactSelection::Kept;
+        let attributes = table.attributes.into_iter().collect::<Vec<_>>();
+        let detailed = !attributes.is_empty()
+            || category.is_some()
+            || !capabilities.is_empty()
+            || artifacts != ArtifactSelection::Kept;
         if detailed && table.using_project.is_some() {
             return Err(SubstitutionProblem::Project);
         }
@@ -187,6 +187,7 @@ impl TryFrom<SubstitutionTable> for SubstitutionFile {
             substituted: selector(table.module, table.project, SubstitutionProblem::Substituted)?,
             target: selector(table.using, table.using_project, SubstitutionProblem::Target)?,
             attributes,
+            category,
             capabilities,
             artifacts,
         })

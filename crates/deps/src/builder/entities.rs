@@ -5,7 +5,7 @@ use raddle_model::{ConfigurationId, ProjectId};
 
 use super::{
     config::PROJECT_VERSION,
-    descriptor::{Capability, Coordinates, Dependency, Metadata, Target},
+    descriptor::{Attribute, Capability, Coordinates, Dependency, Metadata, Target},
     exclude::ExcludeSpec,
     version::Constraint,
 };
@@ -204,6 +204,7 @@ pub struct EdgeState<'a> {
     pub(super) requested: Target<'a>,
     pub(super) forced: bool,
     pub(super) dependency: &'a Dependency<'a>,
+    pub(super) attributes: &'a [Attribute<'a>],
     pub(super) transitive: bool,
     pub(super) selector: Option<SelectorId>,
     pub(super) targets: Vec<NodeId>,

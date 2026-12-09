@@ -1,14 +1,14 @@
-use raddle_model::{ArtifactSelection, ComponentRequest, Substitute};
+use raddle_model::{ArtifactSelection, ComponentRequest, PlatformCategory, Substitute};
 
 use super::{
-    config::{DEFAULT_CONFIGURATION, JAR_EXTENSION},
-    descriptor::{Artifact, Dependency, Target, declared_attribute, selectors},
-    state::ResolveState,
+    config::{CATEGORY_ATTRIBUTE, DEFAULT_CONFIGURATION, ENFORCED_PLATFORM, JAR_EXTENSION, REGULAR_PLATFORM},
+    descriptor::{Artifact, Attribute, AttributeValue, Dependency, Target, declared_attribute, selectors},
+    state::{Converted, ResolveState},
     version::Requested,
 };
 
 impl<'a> ResolveState<'a> {
-    pub fn substitute(&self, dependency: &'a Dependency<'a>) -> (&'a Dependency<'a>, bool) {
+    pub fn substitute(&mut self, dependency: &'a Dependency<'a>) -> (&'a Dependency<'a>, bool) {
         let strategy = self.build.strategies().strategy(self.root);
         let requested = dependency.target;
         let (forced, request, version) = match requested {
@@ -30,7 +30,9 @@ impl<'a> ResolveState<'a> {
             plain && version.is_some_and(|version| version.matches(constraint))
         });
         let (target, force) = match substituted {
-            Some((substitution, same_module)) => (Some(target(&substitution.target)), forced.is_some() || same_module),
+            Some((_, substitution, same_module)) => {
+                (Some(target(&substitution.target)), forced.is_some() || same_module)
+            }
             None => (forced, forced.is_some()),
         };
         let Some(target) = target else {
@@ -45,22 +47,10 @@ impl<'a> ResolveState<'a> {
             }
             Target::Module { .. } => None,
         };
-        let (attributes, capabilities, artifact) = match substituted.map(|(substitution, _)| substitution) {
+        let (attributes, capabilities, artifact) = match substituted {
             None => (dependency.attributes, dependency.capabilities, dependency.artifact),
-            Some(substitution) => {
-                let (attributes, capabilities) = match &substitution.target {
-                    Substitute::Module {
-                        attributes,
-                        capabilities,
-                        ..
-                    } => (
-                        &*self
-                            .arena
-                            .alloc_slice_fill_iter(attributes.iter().map(declared_attribute)),
-                        selectors(self.arena, capabilities),
-                    ),
-                    Substitute::Project(_) => (&[][..], &[][..]),
-                };
+            Some((index, substitution, _)) => {
+                let (attributes, capabilities) = self.converted(index, &substitution.target);
                 let artifact = match &substitution.artifacts {
                     ArtifactSelection::Kept => dependency.artifact,
                     ArtifactSelection::Jar(classifier) => Some(Artifact {
@@ -81,6 +71,46 @@ impl<'a> ResolveState<'a> {
             ..*dependency
         });
         (substituted, force)
+    }
+}
+
+const REGULAR: &[Attribute<'static>] = &[(CATEGORY_ATTRIBUTE, AttributeValue::Text(REGULAR_PLATFORM))];
+const ENFORCED: &[Attribute<'static>] = &[(CATEGORY_ATTRIBUTE, AttributeValue::Text(ENFORCED_PLATFORM))];
+
+impl<'a> ResolveState<'a> {
+    fn converted(&mut self, index: usize, target: &'a Substitute) -> Converted<'a> {
+        if let Some(Some(converted)) = self.substitutions.get(index) {
+            return *converted;
+        }
+        let converted = match target {
+            Substitute::Module {
+                category: Some(PlatformCategory::Regular),
+                capabilities,
+                ..
+            } => (REGULAR, selectors(self.arena, capabilities)),
+            Substitute::Module {
+                category: Some(PlatformCategory::Enforced),
+                capabilities,
+                ..
+            } => (ENFORCED, selectors(self.arena, capabilities)),
+            Substitute::Module {
+                attributes,
+                capabilities,
+                category: None,
+                ..
+            } => (
+                &*self
+                    .arena
+                    .alloc_slice_fill_iter(attributes.iter().map(declared_attribute)),
+                selectors(self.arena, capabilities),
+            ),
+            Substitute::Project(_) => (&[][..], &[][..]),
+        };
+        if self.substitutions.len() <= index {
+            self.substitutions.resize(index + 1, None);
+        }
+        self.substitutions[index] = Some(converted);
+        converted
     }
 }
 

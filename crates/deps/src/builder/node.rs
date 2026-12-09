@@ -211,11 +211,13 @@ impl<'a> ResolveState<'a> {
                 (_, forced) if dynamic => (requested, forced),
                 substituted => substituted,
             };
+            let attributes = self.merged_attributes(dependency);
             self.edges.push(EdgeState {
                 from: node,
                 requested: requested.target,
                 forced: forced || dependency.options.pin.is_forced(),
                 dependency,
+                attributes,
                 transitive: transitive && dependency.transitive,
                 selector: None,
                 targets: Vec::new(),

@@ -1,4 +1,4 @@
-use super::{AttributeValue, Deserialize, Module, RichVersion, VersionConstraint};
+use super::{AttributeValue, CapabilityRequest, Deserialize, Module, ProjectId, RichVersion, VersionConstraint};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlatformOwner {
@@ -123,4 +123,22 @@ pub enum ArtifactSelection {
     Kept,
     Jar(Option<String>),
     Without,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlatformCategory {
+    Regular,
+    Enforced,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Substitute {
+    Module {
+        module: Module,
+        version: VersionConstraint,
+        attributes: Vec<(String, AttributeValue)>,
+        category: Option<PlatformCategory>,
+        capabilities: Vec<CapabilityRequest>,
+    },
+    Project(ProjectId),
 }

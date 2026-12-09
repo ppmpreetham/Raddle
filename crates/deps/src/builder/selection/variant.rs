@@ -1,6 +1,7 @@
 use std::fmt::Write;
 
 use bumpalo::collections::Vec as ArenaVec;
+use smallvec::SmallVec;
 
 mod artifact;
 mod capable;
@@ -13,7 +14,7 @@ use schema::Schema;
 
 use super::{
     config,
-    descriptor::{self, Attribute, Capability, CapabilitySelector, Coordinates, Metadata, Variant},
+    descriptor::{self, Attribute, Capability, CapabilitySelector, Coordinates, Dependency, Metadata, Variant},
     entities::{ComponentId, ComponentKey, EdgeId},
     state::ResolveState,
 };
@@ -59,7 +60,11 @@ fn capabilities(variant: &Variant<'_>, module: Coordinates<'_>, version: &str) -
 
 impl<'a> ResolveState<'a> {
     pub fn requested_attributes(&self, edge: EdgeId) -> &'a [Attribute<'a>] {
-        let own = self.edges[edge].dependency.attributes;
+        self.edges[edge].attributes
+    }
+
+    pub fn merged_attributes(&self, dependency: &Dependency<'a>) -> &'a [Attribute<'a>] {
+        let own = dependency.attributes;
         if own.is_empty() {
             return self.consumer;
         }
@@ -99,30 +104,27 @@ impl<'a> ResolveState<'a> {
         };
         let providing = (0..metadata.variants.len())
             .filter(|index| capable(index, true))
-            .collect::<Vec<_>>();
+            .collect::<SmallVec<[usize; 8]>>();
         if providing.is_empty() {
             return Err(no_variant_with_capabilities(metadata, selectors, module, version));
         }
         let attributes = providing
             .iter()
             .map(|&index| metadata.variants[index].attributes)
-            .collect::<Vec<_>>();
+            .collect::<SmallVec<[&[Attribute<'_>]; 8]>>();
         let schema = self.schema();
-        let mut found = matches(schema, &attributes, requested)
-            .into_iter()
-            .map(|index| providing[index])
-            .collect::<Vec<_>>();
+        let mut found = matches(schema, &attributes, requested);
+        found.iter_mut().for_each(|index| *index = providing[*index]);
         if found.len() > 1 {
             found.retain(|index| capable(index, false));
             if found.len() > 1 {
                 let attributes = found
                     .iter()
                     .map(|&index| metadata.variants[index].attributes)
-                    .collect::<Vec<_>>();
-                found = matches(schema, &attributes, requested)
-                    .into_iter()
-                    .map(|index| found[index])
-                    .collect();
+                    .collect::<SmallVec<[&[Attribute<'_>]; 8]>>();
+                let mut narrowed = matches(schema, &attributes, requested);
+                narrowed.iter_mut().for_each(|index| *index = found[*index]);
+                found = narrowed;
             }
         }
         match found.as_slice() {

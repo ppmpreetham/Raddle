@@ -18,8 +18,8 @@ pub use dependency::{
     Addition, ArtifactSelection, AttributeRule, AttributeSchema, AttributeValue, CapabilityRequest, CapabilityRules,
     ComponentDetails, ComponentRule, Configuration, Configurations, Content, ContentMatch, ContentSpec, Credentials,
     Declared, DependencyRules, Exclude, Exclusive, FileRules, IvyRepository, IvyRoot, MavenContent, Modification,
-    Module, ModuleDependency, ModulePattern, Pick, PlatformOwner, Repository, RichVersion, RuleDependency, Transform,
-    TransformAction, VariantRule, VersionConstraint,
+    Module, ModuleDependency, ModulePattern, Pick, PlatformCategory, PlatformOwner, Repository, RichVersion,
+    RuleDependency, Substitute, Transform, TransformAction, VariantRule, VersionConstraint,
 };
 pub use error::{CatalogError, LoadError, LoadErrorKind, NotationError, ReferenceError};
 pub use load::load;
@@ -28,7 +28,6 @@ pub use path::{Path, compare_ignoring_case, compare_names, compare_paths};
 pub use project::{Projects, Properties, Property, StartParameter, Writes, project_properties, project_property};
 pub use resolution::{
     CapabilityRule, CapabilitySelect, ComponentRequest, FailOn, LockMode, Locking, ResolutionStrategy, Strategies,
-    Substitute,
 };
 pub use task::{Relation, Role, TaskSpec, Tasks, Work};
 

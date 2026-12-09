@@ -5,9 +5,9 @@ use serde::Deserialize;
 use typed_index_collections::TiVec;
 
 use super::{
-    AttributeSchema, AttributeValue, CapabilityRequest, ComponentDetails, ComponentRule, ConfigurationId, Module,
-    ModulePattern, PlatformOwner, ProjectId, Transform, VersionConstraint,
-    dependency::{ArtifactSelection, Content, Exclusive},
+    AttributeSchema, ComponentDetails, ComponentRule, ConfigurationId, Module, ModulePattern, PlatformOwner, ProjectId,
+    Transform, VersionConstraint,
+    dependency::{ArtifactSelection, Content, Exclusive, Substitute},
 };
 
 fn matches(pattern: &ModulePattern, group: &str, name: &str) -> bool {
@@ -62,17 +62,6 @@ impl Locking {
 pub enum ComponentSelector {
     Module(Module),
     Version { module: Module, version: VersionConstraint },
-    Project(ProjectId),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Substitute {
-    Module {
-        module: Module,
-        version: VersionConstraint,
-        attributes: Vec<(String, AttributeValue)>,
-        capabilities: Vec<CapabilityRequest>,
-    },
     Project(ProjectId),
 }
 
@@ -183,32 +172,39 @@ impl ResolutionStrategy {
         &self,
         requested: ComponentRequest<'_>,
         version: impl Fn(&VersionConstraint) -> bool,
-    ) -> Option<(&Substitution, bool)> {
+    ) -> Option<(usize, &Substitution, bool)> {
         let same = |module: &Module, group: &str, name: &str| module.group() == group && module.name() == name;
-        self.substitutions.iter().fold(None, |chosen, substitution| {
-            let matched = match (requested, &substitution.substituted) {
-                (ComponentRequest::Module { group, name }, ComponentSelector::Module(module)) => {
-                    same(module, group, name)
+        self.substitutions
+            .iter()
+            .enumerate()
+            .fold(None, |chosen, (index, substitution)| {
+                let matched = match (requested, &substitution.substituted) {
+                    (ComponentRequest::Module { group, name }, ComponentSelector::Module(module)) => {
+                        same(module, group, name)
+                    }
+                    (
+                        ComponentRequest::Module { group, name },
+                        ComponentSelector::Version {
+                            module,
+                            version: expected,
+                        },
+                    ) => same(module, group, name) && version(expected),
+                    (ComponentRequest::Project(project), ComponentSelector::Project(expected)) => project == *expected,
+                    _ => false,
+                };
+                if !matched {
+                    return chosen;
                 }
-                (
-                    ComponentRequest::Module { group, name },
-                    ComponentSelector::Version {
-                        module,
-                        version: expected,
-                    },
-                ) => same(module, group, name) && version(expected),
-                (ComponentRequest::Project(project), ComponentSelector::Project(expected)) => project == *expected,
-                _ => false,
-            };
-            if !matched {
-                return chosen;
-            }
-            let force = match (&substitution.substituted, &substitution.target) {
-                (ComponentSelector::Module(module), Substitute::Module { module: target, .. }) => module == target,
-                _ => false,
-            };
-            Some((substitution, chosen.is_some_and(|(_, forced)| forced) || force))
-        })
+                let force = match (&substitution.substituted, &substitution.target) {
+                    (ComponentSelector::Module(module), Substitute::Module { module: target, .. }) => module == target,
+                    _ => false,
+                };
+                Some((
+                    index,
+                    substitution,
+                    chosen.is_some_and(|(_, _, forced)| forced) || force,
+                ))
+            })
     }
 }
 
