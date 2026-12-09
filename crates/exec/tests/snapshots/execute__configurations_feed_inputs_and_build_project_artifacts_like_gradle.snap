@@ -10,3 +10,5 @@ Execution failed for task ':fails'.
 > Could not find org.example:missing:1.0.
 Searched in the following locations:
   - <dir>/repo/org/example/missing/1.0/missing-1.0.pom
+Required by:
+    root project 'demo'

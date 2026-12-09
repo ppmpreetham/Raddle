@@ -54,23 +54,33 @@ special
 (c) - A dependency constraint, not a dependency. The dependency affected by the constraint occurs elsewhere in the tree.
 Could not resolve all files for configuration ':badfile'.
 > Could not resolve g:badfile:1.
+Required by:
+    root project 'demo'
 > Cannot add file bad.jar (url: a\bad.jar) because its url must use '/' as separator
 Could not resolve all files for configuration ':cap'.
 > Could not resolve g:cap:1.
+Required by:
+    root project 'demo'
 > Cannot add capability g:cap with version 2 because it's already defined with version 1
 deps: lib-1.jar lib-extra-1.jar keep-1.jar extra-1.jar
 fat: legacyadd-1.jar keep-1.jar
 ivy: ivylib-1.0.jar ivylib-extra-1.0.jar extra-1.jar
 Could not resolve all files for configuration ':ivybase'.
 > Could not resolve org:ivybase:1.0.
+Required by:
+    root project 'demo'
 > Configuration 'nope' not defined in module org:ivybase:1.0
 legacy: plain-1.jar extra-1.jar
 lenient: lenient-1.jar
 Could not resolve all files for configuration ':nobase'.
 > Could not resolve g:nobase:1.
+Required by:
+    root project 'demo'
 > Variant 'nope' not defined in module g:nobase:1
 Could not resolve all files for configuration ':pomcaps'.
 > Could not resolve g:log4j:1.
+Required by:
+    root project 'demo'
 > Module 'g:log4j' has been rejected:
    Cannot select module because of conflict with g:bridge:1 (runtime). Both provide capability 'g:log4j:1'.
 pomfiles: plainfiles-1.jar plainfiles-extra-1.jar

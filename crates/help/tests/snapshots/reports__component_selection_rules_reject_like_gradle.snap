@@ -28,6 +28,8 @@ Could not resolve all files for configuration ':fixed'.
 > Could not find g:a:3.
 Searched in the following locations:
   - <dir>/repo/g/a/3/a-3.pom
+Required by:
+    root project 'demo'
 
 Could not resolve all files for configuration ':latest'.
 > Could not find any version that matches g:a:latest.release.
@@ -35,6 +37,8 @@ Versions rejected by component selection rules:
   - 3
 Searched in the following locations:
   - <dir>/repo/g/a/maven-metadata.xml
+Required by:
+    root project 'demo'
 
 other: ok
 
@@ -47,3 +51,5 @@ Versions rejected by component selection rules:
   - 3
 Searched in the following locations:
   - <dir>/repo/g/a/maven-metadata.xml
+Required by:
+    root project 'demo'

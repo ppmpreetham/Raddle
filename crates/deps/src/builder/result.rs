@@ -113,6 +113,10 @@ impl<'a> ResolveState<'a> {
         }
     }
 
+    pub const fn is_aborted(&self) -> bool {
+        self.aborted.is_some()
+    }
+
     pub fn has_failures(&self) -> bool {
         self.aborted.is_some()
             || self

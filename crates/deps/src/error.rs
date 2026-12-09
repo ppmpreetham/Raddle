@@ -2,7 +2,10 @@ use std::{fmt, path::PathBuf};
 
 use thiserror::Error;
 
-use super::config::{PATH_SEPARATOR, RULE_REJECTED_VERSIONS, SIZE_LIMIT, UNMATCHED_VERSIONS};
+use super::{
+    config::{PATH_SEPARATOR, RULE_REJECTED_VERSIONS, SIZE_LIMIT, UNMATCHED_VERSIONS},
+    result::Required,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Location {
@@ -193,7 +196,7 @@ pub enum ResolveError {
     Failed {
         configuration: String,
         #[source]
-        failure: Failure,
+        failure: Required,
     },
     #[error("Resolving dependency {configuration} is not allowed as it is defined as 'canBeResolved=false'.")]
     Unresolvable { configuration: String },

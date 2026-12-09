@@ -26,6 +26,8 @@ api: 1 files
 
 Could not resolve all files for configuration ':plain'.
 > Could not resolve g:lib:1.
+Required by:
+    root project 'demo'
 > Cannot choose between the available variants of g:lib:1:
   - apiElements
   - runtimeElements
@@ -44,6 +46,8 @@ runtime: 2 files
 
 Could not resolve all files for configuration ':wrong'.
 > Could not resolve g:lib:1.
+Required by:
+    root project 'demo'
 > No matching variant of g:lib:1 was found. The consumer was configured to find attribute 'org.gradle.usage' with value 'native-link' but:
   - Variant 'apiElements':
       - Incompatible because this component declares attribute 'org.gradle.usage' with value 'java-api' and the consumer needed attribute 'org.gradle.usage' with value 'native-link'

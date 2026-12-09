@@ -41,6 +41,8 @@ Could not resolve all files for configuration ':half'.
 Searched in the following locations:
   - <dir>/repo/org/half/maven-metadata.xml
   - <dir>/ivy-repo/org/half
+Required by:
+    root project 'demo'
 integration: dyn-1.1-SNAPSHOT.jar
 milestone: staged-2.jar
 release: dyn-1.0.jar
@@ -53,9 +55,15 @@ Versions that do not match:
 Searched in the following locations:
   - <dir>/repo/org/staged/maven-metadata.xml
   - <dir>/ivy-repo/org/staged
+Required by:
+    root project 'demo'
 Could not resolve all files for configuration ':weird'.
 > Could not resolve org:weird:1.
+Required by:
+    root project 'demo'
 > Unexpected status 'weird' specified for org:weird:1. Expected one of: [integration, milestone, release]
 Could not resolve all files for configuration ':weird-latest'.
 > Could not resolve org:weird:1.
+Required by:
+    root project 'demo'
 > Unexpected status 'weird' specified for org:weird:1. Expected one of: [integration, milestone, release]

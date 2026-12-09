@@ -48,17 +48,23 @@ runtime
 
 Could not resolve all files for configuration ':broken'.
 > Could not resolve org:helper:1.0.
+Required by:
+    root project 'demo' > org:broken:1.0
 > A dependency was declared on configuration 'missing' of 'org:helper:1.0' but no variant with that configuration name exists.
 configs: configs-1.0.jar extras-1.0.jar
 guess: guess-1.0.jar helper-1.0.jar helper-extra-1.0.jar extras-1.0.jar unwanted-1.0.jar util-2.0.jar
 inherit: child-1.0.jar util-2.0.jar extras-1.0.jar
 Could not resolve all files for configuration ':invalid'.
 > Could not parse Ivy file <dir>/ivy-repo/org/invalid/1.0/ivy-1.0.xml: invalid conf a->b->c for dependency: org#helper;1.0
+Required by:
+    root project 'demo'
 Could not resolve all files for configuration ':lazy'.
 > Could not find lazy-1.0.jar (org:lazy:1.0).
 Searched in the following locations:
   - <dir>/ivy-repo/org/lazy/1.0/lazy-1.0.jar
 Could not resolve all files for configuration ':orphan'.
 > Could not parse Ivy file <dir>/ivy-repo/org/orphan/1.0/ivy-1.0.xml: Unable to parse included ivy file for org#nothere;1.0
+Required by:
+    root project 'demo'
 pattern: thing-3.jar
 runtime: lib-1.0.jar util-2.1.jar helper-1.0.jar extras-1.0.jar

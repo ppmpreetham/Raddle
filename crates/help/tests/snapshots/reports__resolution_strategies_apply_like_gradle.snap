@@ -1,6 +1,6 @@
 ---
 source: crates/help/tests/reports.rs
-description: "--- settings.toml\nname = \"demo\"\ninclude = [\"lib\"]\n--- repo/g/a/maven-metadata.xml\n<metadata><versioning><versions><version>1</version><version>2</version></versions></versioning></metadata>\n--- repo/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n--- repo/g/a/2/a-2.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>2</version></project>\n--- repo/g/b/1/b-1.pom\n<project><groupId>g</groupId><artifactId>b</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId><version>2</version></dependency></dependencies>\n</project>\n--- repo/g/c/1/c-1.pom\n<project><groupId>g</groupId><artifactId>c</artifactId><version>1</version></project>\n--- repo/g/a/1/a-1.jar\na1\n--- repo/g/c/1/c-1.jar\nc1\n--- repo/g/b/1/b-1.jar\nb1\n--- lib/build.toml\n[configurations.default]\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.forced.resolution-strategy]\nforce = [\"g:a:1\"]\n[configurations.substituted.resolution-strategy]\nsubstitute = [\n    { module = \"g:a\", using = \"g:c:1\" },\n    { module = \"g:b:1\", using-project = \":lib\", because = \"local\" },\n]\n[configurations.strict.resolution-strategy]\nfail-on-version-conflict = true\n[configurations.dynamic.resolution-strategy]\nfail-on-dynamic-versions = true\n[configurations.changing.resolution-strategy]\nfail-on-changing-versions = true\n[dependencies]\nforced = [\"g:a:2\", \"g:b:1\"]\nsubstituted = [\"g:a:1\", \"g:b:1\"]\nstrict = [\"g:a:1\", \"g:b:1\"]\ndynamic = [\"g:a:+\"]\nchanging = [{ module = \"g:a:1\", changing = true }]\n"
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"lib\"]\n--- repo/g/a/maven-metadata.xml\n<metadata><versioning><versions><version>1</version><version>2</version></versions></versioning></metadata>\n--- repo/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n--- repo/g/a/2/a-2.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>2</version></project>\n--- repo/g/b/1/b-1.pom\n<project><groupId>g</groupId><artifactId>b</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId><version>2</version></dependency></dependencies>\n</project>\n--- repo/g/c/1/c-1.pom\n<project><groupId>g</groupId><artifactId>c</artifactId><version>1</version></project>\n--- repo/g/a/1/a-1.jar\na1\n--- repo/g/c/1/c-1.jar\nc1\n--- repo/g/b/1/b-1.jar\nb1\n--- lib/build.toml\n[configurations.default]\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.forced.resolution-strategy]\nforce = [\"g:a:1\"]\n[configurations.substituted.resolution-strategy]\nsubstitute = [\n    { module = \"g:a\", using = \"g:c:1\" },\n    { module = \"g:b:1\", using-project = \":lib\", because = \"local\" },\n]\n[configurations.strict.resolution-strategy]\nfail-on = [\"version-conflict\"]\n[configurations.dynamic.resolution-strategy]\nfail-on = [\"dynamic-versions\"]\n[configurations.changing.resolution-strategy]\nfail-on = [\"changing-versions\"]\n[dependencies]\nforced = [\"g:a:2\", \"g:b:1\"]\nsubstituted = [\"g:a:1\", \"g:b:1\"]\nstrict = [\"g:a:1\", \"g:b:1\"]\ndynamic = [\"g:a:+\"]\nchanging = [{ module = \"g:a:1\", changing = true }]\n"
 ---
 
 ------------------------------------------------------------
@@ -31,16 +31,22 @@ substituted
 
 Could not resolve all files for configuration ':changing'.
 > Could not resolve g:a:1.
+Required by:
+    root project 'demo'
 > Could not resolve g:a:1: Resolution strategy disallows usage of changing versions
 
 Could not resolve all files for configuration ':dynamic'.
 > Could not resolve g:a:+.
+Required by:
+    root project 'demo'
 > Could not resolve g:a:+: Resolution strategy disallows usage of dynamic versions
 
 forced: ok
 
 Could not resolve all files for configuration ':strict'.
 > Could not resolve g:a:1.
+Required by:
+    root project 'demo'
 > Conflict found for module 'g:a': between versions 2 and 1
 
 substituted: ok

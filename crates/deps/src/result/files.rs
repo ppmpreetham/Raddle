@@ -16,7 +16,9 @@ use super::{
     },
     descriptor::{Artifact, Coordinates, Metadata, Variant, VariantFile},
     error::{Failure, ResolveError, VerificationError},
-    repository, transform, verification, xml,
+    repository,
+    required::{self, Required},
+    transform, verification, xml,
 };
 
 mod located;
@@ -36,15 +38,16 @@ pub fn into_files<'b: 'r, 'r>(
     build: &'b Build,
     (configuration, session): (ConfigurationId, &verification::Session),
 ) -> Result<Vec<File<'b>>, ResolveError> {
-    let failed = |failure| ResolveError::Failed {
+    let paths = required::paths(&resolution, build, configuration);
+    let failed = |failure, paths| ResolveError::Failed {
         configuration: build
             .configurations()
             .get(configuration)
             .display(build.projects())
             .to_string(),
-        failure,
+        failure: Required { failure, paths },
     };
-    let resolution = resolution.into_failure().map_err(failed)?;
+    let resolution = resolution.into_failure().map_err(|failure| failed(failure, paths))?;
     let project = build.configurations().get(configuration).project();
     let registrations = transform::registrations(resolution.arena(), build.strategies().transforms(project));
     let text = verified::text(build)?;
@@ -122,7 +125,7 @@ pub fn into_files<'b: 'r, 'r>(
             }
             Visit::Unresolved => Ok(()),
         })
-        .map_err(failed)?;
+        .map_err(|failure| failed(failure, Vec::new()))?;
     let pending = sink.pending();
     let files = sink.verified(
         (build, configuration, session),
@@ -132,7 +135,7 @@ pub fn into_files<'b: 'r, 'r>(
         },
         |url, id| resolution.key(url, id),
     )?;
-    applied(files, &pending, registrations, (build, project)).map_err(failed)
+    applied(files, &pending, registrations, (build, project)).map_err(|failure| failed(failure, Vec::new()))
 }
 
 fn applied<'b>(
