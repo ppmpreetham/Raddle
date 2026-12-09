@@ -60,10 +60,11 @@ impl<'a> ResolveState<'a> {
         let mut candidates = initial.to_vec();
         for rule in rules.iter().filter(|rule| rule.applies_to(id.0, id.1, id.2)) {
             let because = |capability: Capability<'a>, otherwise: Cause<'a>| {
-                rule.because()
+                rule.because
+                    .as_deref()
                     .map_or(otherwise, |reason| Cause::CapabilityBecause(capability, reason))
             };
-            if rule.selects_highest_version() {
+            if rule.highest {
                 let highest = highest_versions(&candidates);
                 if let [(winner, capability)] = *highest {
                     return Ok(Some((winner, because(capability, Cause::LatestCapability(capability)))));
@@ -87,7 +88,7 @@ impl<'a> ResolveState<'a> {
         (group, name, appendix): CapabilityId<'_>,
         candidates: &[Candidate<'a>],
     ) -> Result<Option<NodeId>, Failure> {
-        let Some(select) = rule.selected() else {
+        let Some(select) = &rule.selected else {
             return Ok(None);
         };
         let module = Coordinates {

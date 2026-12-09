@@ -106,9 +106,9 @@ pub struct SelectionRule {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CapabilityRule {
     pub(crate) capability: Option<Module>,
-    pub(crate) highest: bool,
-    pub(crate) selected: Option<CapabilitySelect>,
-    pub(crate) because: Option<String>,
+    pub highest: bool,
+    pub selected: Option<CapabilitySelect>,
+    pub because: Option<String>,
 }
 
 impl CapabilityRule {
@@ -121,21 +121,6 @@ impl CapabilityRule {
                     .strip_suffix(appendix)
                     .is_some_and(|base| base == name)
         })
-    }
-
-    #[must_use]
-    pub const fn selects_highest_version(&self) -> bool {
-        self.highest
-    }
-
-    #[must_use]
-    pub const fn selected(&self) -> Option<&CapabilitySelect> {
-        self.selected.as_ref()
-    }
-
-    #[must_use]
-    pub fn because(&self) -> Option<&str> {
-        self.because.as_deref()
     }
 }
 

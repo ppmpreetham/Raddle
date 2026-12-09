@@ -4,14 +4,14 @@ mod listing;
 mod local;
 mod pattern;
 mod remote;
+mod store;
 
 use std::{
     borrow::Cow,
     path::{Path, PathBuf},
 };
 
-pub use raddle_model::MetadataSource;
-use raddle_model::{Build, ConfigurationId, IvyRepository, ProjectId, Repository};
+use raddle_model::{Build, ConfigurationId, IvyRepository, MetadataSource, ProjectId, Repository};
 
 use super::{
     config::{
@@ -163,9 +163,7 @@ impl<'b> Repositories<'b> {
         declared: &'b [Repository],
         (configuration, consumer): (ConfigurationId, &[Attribute<'_>]),
     ) -> Self {
-        let properties = build.properties();
         let strategies = build.strategies();
-        let strategy = strategies.strategy(configuration);
         let name = build.configurations().get(configuration).name();
         Self {
             declared,
@@ -184,11 +182,7 @@ impl<'b> Repositories<'b> {
                     Repository::Maven(_) | Repository::MavenLocal | Repository::FlatDir(_) => None,
                 })
                 .collect(),
-            remote: Remote::new(
-                properties.gradle_user_home(),
-                properties.network(),
-                (strategy.cache_dynamic_versions_for, strategy.cache_changing_modules_for),
-            ),
+            remote: Remote::new(build.properties(), strategies.strategy(configuration)),
         }
     }
 

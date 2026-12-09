@@ -1,7 +1,5 @@
 use std::{
-    borrow::Cow,
     env,
-    fmt::Write as _,
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -9,7 +7,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use raddle_model::Network;
+use raddle_model::{Network, Properties, ResolutionStrategy};
 
 use sha1::{Digest, Sha1};
 use ureq::{
@@ -21,10 +19,10 @@ use url::Url;
 use super::{
     config::{
         CACHE_EXPIRY, CHECKSUM_SUFFIX, COPY_BUFFER, DOWNLOADS_STORE, FILES_STORE, LISTINGS_STORE, MAX_REDIRECTS,
-        MISSING_MARKER, MISSING_STORE, NETWORK_TIMEOUT, NOT_FOUND, PART_SUFFIX, PATH_SEPARATOR, RESERVED_FILE_NAMES,
-        SNAPSHOT_SUFFIX, TEMPORARY_STORE, UNSAFE_PATH_CHARACTERS,
+        MISSING_MARKER, MISSING_STORE, NETWORK_TIMEOUT, NOT_FOUND, PART_SUFFIX, SNAPSHOT_SUFFIX, TEMPORARY_STORE,
     },
     error::{Failure, Reason},
+    store::{cached, file_name, hex, is_fresh, modified, segment, within},
 };
 
 pub struct Remote {
@@ -38,82 +36,11 @@ pub struct Remote {
     agent: Agent,
 }
 
-fn modified(path: &Path) -> Option<SystemTime> {
-    fs::metadata(path).and_then(|metadata| metadata.modified()).ok()
-}
-
-fn cached(dir: &Path, file: &str) -> Option<PathBuf> {
-    fs::read_dir(dir)
-        .ok()?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path().join(file))
-        .filter(|path| path.is_file())
-        .max_by_key(|path| modified(path))
-}
-
-fn segment(part: &str) -> Cow<'_, str> {
-    let stem = part.split('.').next().unwrap_or(part);
-    let reserved = part.chars().all(|character| character == '.')
-        || RESERVED_FILE_NAMES.iter().any(|name| name.eq_ignore_ascii_case(stem));
-    if !reserved
-        && !part.ends_with(['.', ' '])
-        && !part.contains(|character: char| UNSAFE_PATH_CHARACTERS.contains(&character) || character.is_control())
-    {
-        return Cow::Borrowed(part);
-    }
-    let last = part.chars().count().saturating_sub(1);
-    Cow::Owned(
-        part.chars()
-            .enumerate()
-            .fold(String::with_capacity(part.len() + 2), |mut safe, (index, character)| {
-                let trailing = index == last && matches!(character, '.' | ' ');
-                if (reserved && index == 0)
-                    || trailing
-                    || UNSAFE_PATH_CHARACTERS.contains(&character)
-                    || character.is_control()
-                {
-                    write!(safe, "%{:02X}", u32::from(character)).ok();
-                } else {
-                    safe.push(character);
-                }
-                safe
-            }),
-    )
-}
-
-fn within(root: &Path, key: &[&str]) -> PathBuf {
-    key.iter().fold(root.to_path_buf(), |mut dir, part| {
-        dir.push(&*segment(part));
-        dir
-    })
-}
-
-fn hex(digest: &[u8]) -> String {
-    let hex = digest.iter().fold(String::with_capacity(40), |mut hex, byte| {
-        write!(hex, "{byte:02x}").ok();
-        hex
-    });
-    match hex.trim_start_matches('0') {
-        "" => "0".to_owned(),
-        trimmed => trimmed.to_owned(),
-    }
-}
-
-fn file_name(url: &str) -> &str {
-    url.rsplit(PATH_SEPARATOR).next().unwrap_or(url)
-}
-
-fn is_fresh(path: &Path, expiry: Duration) -> bool {
-    modified(path).is_some_and(|modified| modified.elapsed().is_ok_and(|age| age < expiry))
-}
-
 impl Remote {
-    pub fn new(
-        home: Option<&Path>,
-        network: Network,
-        (dynamic, changing): (Option<Duration>, Option<Duration>),
-    ) -> Self {
-        let home = home.map_or_else(|| env::temp_dir().join(TEMPORARY_STORE), Path::to_path_buf);
+    pub fn new(properties: &Properties, strategy: &ResolutionStrategy) -> Self {
+        let home = properties
+            .gradle_user_home()
+            .map_or_else(|| env::temp_dir().join(TEMPORARY_STORE), Path::to_path_buf);
         let config = Agent::config_builder()
             .timeout_connect(Some(NETWORK_TIMEOUT))
             .timeout_recv_response(Some(NETWORK_TIMEOUT))
@@ -124,8 +51,11 @@ impl Remote {
             listings: home.join(LISTINGS_STORE),
             missing: home.join(MISSING_STORE),
             downloads: home.join(DOWNLOADS_STORE),
-            network,
-            expiry: (dynamic.unwrap_or(CACHE_EXPIRY), changing.unwrap_or(CACHE_EXPIRY)),
+            network: properties.network(),
+            expiry: (
+                strategy.cache_dynamic_versions_for.unwrap_or(CACHE_EXPIRY),
+                strategy.cache_changing_modules_for.unwrap_or(CACHE_EXPIRY),
+            ),
             started: SystemTime::now(),
             agent: config.into(),
         }

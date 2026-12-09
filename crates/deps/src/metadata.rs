@@ -6,6 +6,7 @@ use std::{
 };
 
 use bumpalo::{Bump, collections::Vec as ArenaVec};
+use raddle_model::MetadataSource;
 
 mod derive;
 mod ivy;
@@ -25,7 +26,7 @@ use super::{
     },
     descriptor::{self, Coordinates, Dependency, Descriptor, Metadata, Options, Target},
     error::{self, Failure},
-    repository::{self, MetadataSource, Repositories, Root},
+    repository::{self, Repositories, Root},
     version::{self, Requested},
 };
 
