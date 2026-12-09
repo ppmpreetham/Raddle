@@ -64,17 +64,17 @@ pub fn variant_file<'r>(
     let found = match (resolution.find(repository, key, locate(file))?, fallback.as_ref()) {
         (Err(mut locations), Some(fallback)) => resolution
             .find(repository, key, locate(fallback))?
-            .map(|path| (path, fallback))
+            .map(|found| (found, fallback))
             .map_err(|more| {
                 locations.extend(more);
                 locations
             }),
-        (found, _) => found.map(|path| (path, file)),
+        (found, _) => found.map(|found| (found, file)),
     };
     match found {
-        Ok((path, chosen)) => {
+        Ok(((path, location), chosen)) => {
             let signature = signing
-                .then(|| resolution.signature(repository, key, locate(chosen)))
+                .then(|| resolution.signature(repository, key, location))
                 .flatten();
             sink.push((path, chosen.name, signature), (module, version, repository));
             Ok(())
@@ -111,12 +111,12 @@ fn module_file<'r>(
     };
     let found = resolution.find(metadata.repository, key, locate)?;
     match found {
-        Ok(path) => {
+        Ok((path, location)) => {
             let (separator, classifier) = classifier.map_or(("", ""), |classifier| ("-", classifier));
             let extension = extension.unwrap_or(JAR_EXTENSION);
             let name = bumpalo::format!(in resolution.arena(), "{}-{}{}{}.{}", module.name, version, separator, classifier, extension);
             let signature = signing
-                .then(|| resolution.signature(metadata.repository, key, locate))
+                .then(|| resolution.signature(metadata.repository, key, location))
                 .flatten();
             sink.push(
                 (path, name.into_bump_str(), signature),

@@ -18,6 +18,7 @@ use super::{
     },
     descriptor::{Attribute, AttributeValue, Coordinates, declared_attribute},
     error::{Execution, Failure, Reason},
+    verification::encoded,
 };
 
 #[derive(Clone, Copy)]

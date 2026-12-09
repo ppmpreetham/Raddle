@@ -2,7 +2,6 @@ use std::{
     fs::{self, File},
     io::BufReader,
     path::{Path, PathBuf},
-    str,
 };
 
 use pgp::{
@@ -11,15 +10,10 @@ use pgp::{
     types::{Fingerprint, KeyDetails},
 };
 
-use super::{HEX_UPPER, Problem};
+use super::{HEX_UPPER, Problem, encoded};
 
 fn upper<'b>(bytes: &[u8], buffer: &'b mut [u8; 64]) -> &'b str {
-    let length = bytes.len().min(32);
-    bytes.iter().zip(buffer.chunks_mut(2)).for_each(|(byte, pair)| {
-        pair[0] = HEX_UPPER[usize::from(byte >> 4)];
-        pair[1] = HEX_UPPER[usize::from(byte & 0x0f)];
-    });
-    str::from_utf8(&buffer[..length * 2]).expect("hex digits are ascii")
+    encoded(bytes, HEX_UPPER, buffer)
 }
 
 fn issuer(signature: &Signature) -> Option<[u8; 8]> {

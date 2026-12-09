@@ -1,16 +1,17 @@
 use std::fs;
 
+use bumpalo::collections::Vec as ArenaVec;
 use roxmltree::Document;
 
 use super::{Failure, Location, METADATA_FILE, Repositories, Root, module_location, pattern};
 
 impl Repositories<'_> {
-    pub fn versions(
+    pub fn versions<'a>(
         &self,
         repository: usize,
         root: Root<'_>,
         (group, name): (&str, &str),
-        versions: &mut Vec<String>,
+        versions: &mut ArenaVec<'a, &'a str>,
     ) -> Result<Option<Location>, Failure> {
         if let Root::Ivy(ivy) = root {
             return pattern::versions(ivy, (group, name), versions, |url| {
@@ -28,16 +29,15 @@ impl Repositories<'_> {
             let Ok(document) = Document::parse(&text) else {
                 return Err(Failure::MavenMetadata { location });
             };
-            versions.extend(
-                document
-                    .descendants()
-                    .filter(|node| {
-                        node.has_tag_name("version")
-                            && node.parent().is_some_and(|parent| parent.has_tag_name("versions"))
-                    })
-                    .filter_map(|node| node.text())
-                    .map(|text| text.trim().to_owned()),
-            );
+            let arena = versions.bump();
+            let listed = document
+                .descendants()
+                .filter(|node| {
+                    node.has_tag_name("version") && node.parent().is_some_and(|parent| parent.has_tag_name("versions"))
+                })
+                .filter_map(|node| node.text())
+                .map(|text| &*arena.alloc_str(text.trim()));
+            versions.extend(listed);
         }
         Ok(Some(location))
     }

@@ -124,3 +124,12 @@ impl Kind {
         }
     }
 }
+
+pub fn encoded<'b>(bytes: &[u8], digits: &[u8; 16], buffer: &'b mut [u8; 64]) -> &'b str {
+    let length = bytes.len().min(32);
+    bytes.iter().zip(buffer.chunks_mut(2)).for_each(|(byte, pair)| {
+        pair[0] = digits[usize::from(byte >> 4)];
+        pair[1] = digits[usize::from(byte & 0x0f)];
+    });
+    std::str::from_utf8(&buffer[..length * 2]).expect("hex digits are ascii")
+}

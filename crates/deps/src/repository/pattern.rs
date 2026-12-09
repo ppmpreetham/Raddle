@@ -1,5 +1,6 @@
 use std::{ffi::OsStr, fs};
 
+use bumpalo::collections::Vec as ArenaVec;
 use raddle_model::{IvyRepository, IvyRoot};
 
 use super::{
@@ -205,34 +206,33 @@ pub fn entries(text: &str) -> impl Iterator<Item = &str> {
         .filter(|href| !href.is_empty() && *href != PARENT_ENTRY && !href.contains(PATH_SEPARATOR))
 }
 
-pub fn versions(
+pub fn versions<'a>(
     ivy: &IvyRepository,
     (group, name): (&str, &str),
-    versions: &mut Vec<String>,
+    versions: &mut ArenaVec<'a, &'a str>,
     mut text: impl FnMut(&str) -> Result<Option<String>, Failure>,
 ) -> Result<Option<Location>, Failure> {
     let mut first = None;
     for (location, listing) in listings(ivy, group, name) {
-        let found = match &location {
+        let mut push = |revision: &str| {
+            if !versions.contains(&revision) {
+                let revision = versions.bump().alloc_str(revision);
+                versions.push(revision);
+            }
+        };
+        match &location {
             Location::Path(path) => fs::read_dir(path)
                 .into_iter()
                 .flatten()
                 .flatten()
                 .filter_map(|entry| entry.file_name().into_string().ok())
-                .filter_map(|entry| listing.revision(&entry).map(str::to_owned))
-                .collect::<Vec<_>>(),
-            Location::Url(url) => text(&format!("{}{PATH_SEPARATOR}", url.trim_end_matches(PATH_SEPARATOR)))?
-                .map_or_else(Vec::new, |text| {
-                    entries(&text)
-                        .filter_map(|entry| listing.revision(entry).map(str::to_owned))
-                        .collect()
-                }),
-        };
-        found.into_iter().for_each(|version| {
-            if !versions.contains(&version) {
-                versions.push(version);
+                .for_each(|entry| listing.revision(&entry).into_iter().for_each(&mut push)),
+            Location::Url(url) => {
+                if let Some(text) = text(&format!("{}{PATH_SEPARATOR}", url.trim_end_matches(PATH_SEPARATOR)))? {
+                    entries(&text).for_each(|entry| listing.revision(entry).into_iter().for_each(&mut push));
+                }
             }
-        });
+        }
         first = first.or(Some(location));
     }
     Ok(first)

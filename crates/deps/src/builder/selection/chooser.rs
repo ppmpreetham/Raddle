@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use bumpalo::collections::Vec as ArenaVec;
+
 use super::{
     config::MODULE_SEPARATOR,
     descriptor::{Coordinates, Metadata, Target},
@@ -17,17 +19,12 @@ impl ResolveState<'_> {
         repository: usize,
         key: (&str, &str, &str),
         locate: impl FnOnce(Root<'_>) -> Vec<Location>,
-    ) -> Result<Result<PathBuf, Vec<Location>>, Failure> {
+    ) -> Result<Result<(PathBuf, Location), Vec<Location>>, Failure> {
         self.repositories.find(repository, key, locate)
     }
 
-    pub fn signature(
-        &self,
-        repository: usize,
-        key: (&str, &str, &str),
-        locate: impl FnOnce(Root<'_>) -> Vec<Location>,
-    ) -> Option<PathBuf> {
-        self.repositories.signature(repository, key, locate)
+    pub fn signature(&self, repository: usize, key: (&str, &str, &str), location: Location) -> Option<PathBuf> {
+        self.repositories.signature(repository, key, location)
     }
 
     pub fn key(&self, url: &str, id: &str) -> Result<Option<PathBuf>, Failure> {
@@ -174,7 +171,7 @@ impl<'a> ResolveState<'a> {
         selector: Selector<'_>,
     ) -> Result<(&'a str, bool), Failure> {
         let notation = || format!("{coordinates}{MODULE_SEPARATOR}{requested}");
-        let mut versions: Vec<String> = Vec::new();
+        let mut versions = ArenaVec::new_in(self.arena);
         let mut locations = Vec::new();
         for (index, root) in self.repositories.roots_for((coordinates.group, coordinates.name), None) {
             let Ok(root) = root else {
@@ -197,7 +194,7 @@ impl<'a> ResolveState<'a> {
         versions.dedup();
         let mut rejected = None;
         let mut missing = false;
-        for candidate in &versions {
+        for &candidate in &versions {
             if !selector.accepts(candidate) {
                 continue;
             }
@@ -210,15 +207,15 @@ impl<'a> ResolveState<'a> {
                 Some(true) if self.all_rejects(module, candidate) => {
                     rejected = rejected.or(Some(candidate));
                 }
-                Some(true) => return Ok((self.arena.alloc_str(candidate), false)),
+                Some(true) => return Ok((candidate, false)),
             }
         }
         if !missing && let Some(candidate) = rejected {
-            return Ok((self.arena.alloc_str(candidate), true));
+            return Ok((candidate, true));
         }
         Err(Failure::NoMatch {
             notation: notation(),
-            unmatched: versions,
+            unmatched: versions.iter().map(|version| (*version).to_owned()).collect(),
             locations,
         })
     }

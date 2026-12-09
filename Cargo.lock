@@ -2347,6 +2347,7 @@ dependencies = [
  "miette",
  "raddle-rows",
  "raddle-testing",
+ "regex",
  "serde",
  "strum",
  "thiserror",

@@ -1,5 +1,4 @@
 use raddle_model::{AttributeValue as DeclaredValue, Content, ContentMatch, ContentSpec, Exclusive, MavenContent};
-use regex::Regex;
 
 use super::{
     config::SNAPSHOT_SUFFIX,
@@ -7,74 +6,32 @@ use super::{
     version::Selector,
 };
 
-enum Matcher<'b> {
-    Simple {
-        spec: &'b ContentSpec,
-        subgroups: bool,
-        selector: Option<Selector<'b>>,
-    },
-    Pattern {
-        group: Regex,
-        module: Option<Regex>,
-        version: Option<Regex>,
-    },
-}
-
-fn anchored(pattern: &str) -> Result<Regex, regex::Error> {
-    Regex::new(&format!("^(?:{pattern})$"))
-}
-
-fn matcher(spec: &ContentSpec, inclusive: bool) -> Result<Matcher<'_>, regex::Error> {
-    let simple = |subgroups| Matcher::Simple {
-        spec,
-        subgroups,
-        selector: spec.version.as_deref().map(Selector::parse),
+fn matches(spec: &ContentSpec, inclusive: bool, (group, name): (&str, &str), version: Option<&str>) -> bool {
+    let pattern = match (spec.kind, inclusive) {
+        (ContentMatch::Regex, _) | (ContentMatch::Module, true) => spec.patterns.as_ref(),
+        (ContentMatch::Simple | ContentMatch::SubGroup, _) | (ContentMatch::Module, false) => None,
     };
-    match (spec.kind, inclusive) {
-        (ContentMatch::Simple, _) | (ContentMatch::Module, false) => Ok(simple(false)),
-        (ContentMatch::SubGroup, _) => Ok(simple(true)),
-        (ContentMatch::Regex, _) | (ContentMatch::Module, true) => Ok(Matcher::Pattern {
-            group: anchored(&spec.group)?,
-            module: spec.module.as_deref().map(anchored).transpose()?,
-            version: spec.version.as_deref().map(anchored).transpose()?,
-        }),
+    if let Some(patterns) = pattern {
+        return patterns.group.is_match(group)
+            && patterns.module.as_ref().is_none_or(|module| module.is_match(name))
+            && match version {
+                None => inclusive || patterns.version.is_none(),
+                Some(version) => patterns.version.as_ref().is_none_or(|wanted| wanted.is_match(version)),
+            };
     }
-}
-
-impl Matcher<'_> {
-    fn matches(&self, inclusive: bool, (group, name): (&str, &str), version: Option<&str>) -> bool {
-        match self {
-            Self::Simple {
-                spec,
-                subgroups,
-                selector,
-            } => {
-                let grouped = group
-                    .strip_prefix(spec.group.as_str())
-                    .is_some_and(|rest| rest.is_empty() || (*subgroups && rest.starts_with('.')));
-                grouped
-                    && spec.module.as_deref().is_none_or(|module| module == name)
-                    && match version {
-                        None => inclusive || spec.version.is_none(),
-                        Some(version) => spec.version.as_deref().is_none_or(|wanted| {
-                            wanted == version || selector.is_some_and(|selector| selector.accepts(version))
-                        }),
-                    }
-            }
-            Self::Pattern {
-                group: pattern,
-                module,
-                version: versions,
-            } => {
-                pattern.is_match(group)
-                    && module.as_ref().is_none_or(|module| module.is_match(name))
-                    && match version {
-                        None => inclusive || versions.is_none(),
-                        Some(version) => versions.as_ref().is_none_or(|versions| versions.is_match(version)),
-                    }
-            }
+    let subgroups = spec.kind == ContentMatch::SubGroup;
+    let grouped = group
+        .strip_prefix(spec.group.as_str())
+        .is_some_and(|rest| rest.is_empty() || (subgroups && rest.starts_with('.')));
+    grouped
+        && spec.module.as_deref().is_none_or(|module| module == name)
+        && match version {
+            None => inclusive || spec.version.is_none(),
+            Some(version) => spec
+                .version
+                .as_deref()
+                .is_none_or(|wanted| wanted == version || Selector::parse(wanted).accepts(version)),
         }
-    }
 }
 
 fn is_snapshot(version: &str) -> bool {
@@ -101,101 +58,73 @@ fn same(declared: &DeclaredValue, value: AttributeValue<'_>) -> bool {
     }
 }
 
-pub struct Filter<'b> {
-    skipped: bool,
-    includes: Vec<Matcher<'b>>,
-    excludes: Vec<Matcher<'b>>,
-    maven: MavenContent,
-}
-
-type Compiled<'b> = (&'b [usize], Vec<Matcher<'b>>, Vec<Matcher<'b>>);
-
 pub struct Filters<'b> {
-    filters: Vec<Result<Filter<'b>, String>>,
-    exclusive: Vec<Result<Compiled<'b>, String>>,
-}
-
-fn compiled(specs: &[ContentSpec], inclusive: bool) -> Result<Vec<Matcher<'_>>, String> {
-    specs
-        .iter()
-        .map(|spec| matcher(spec, inclusive).map_err(|error| error.to_string()))
-        .collect()
+    contents: &'b [Content],
+    exclusive: &'b [Exclusive],
+    configuration: &'b str,
+    consumer: &'b [Attribute<'b>],
 }
 
 impl<'b> Filters<'b> {
-    pub fn new(
+    pub const fn new(
         (contents, exclusive): (&'b [Content], &'b [Exclusive]),
-        (configuration, consumer): (&str, &[Attribute<'_>]),
+        (configuration, consumer): (&'b str, &'b [Attribute<'b>]),
     ) -> Self {
-        let filter = |content: &'b Content| {
-            let named = |names: &Option<Vec<String>>| {
-                names
-                    .as_ref()
-                    .map(|names| names.iter().any(|name| name == configuration))
-            };
-            let required = content.required.iter().any(|(name, values)| {
-                let value = consumer
-                    .iter()
-                    .find(|(known, _)| known == name)
-                    .map(|&(_, value)| value);
-                !value.is_some_and(|value| values.iter().any(|declared| same(declared, value)))
-            });
-            Ok(Filter {
-                skipped: named(&content.only_for) == Some(false) || named(&content.not_for) == Some(true) || required,
-                includes: compiled(&content.includes, true)?,
-                excludes: compiled(&content.excludes, false)?,
-                maven: content.maven,
-            })
-        };
         Self {
-            filters: contents.iter().map(filter).collect(),
-            exclusive: exclusive
-                .iter()
-                .map(|exclusive| {
-                    Ok((
-                        exclusive.repositories.as_slice(),
-                        compiled(&exclusive.includes, true)?,
-                        compiled(&exclusive.includes, false)?,
-                    ))
-                })
-                .collect(),
+            contents,
+            exclusive,
+            configuration,
+            consumer,
         }
     }
 
-    pub fn allows(&self, index: usize, module: (&str, &str), version: Option<&str>) -> Result<bool, String> {
-        let filter = self
-            .filters
-            .get(index)
-            .map(Result::as_ref)
-            .transpose()
-            .map_err(ToOwned::to_owned)?;
-        if filter.is_some_and(|filter| filter.skipped) {
-            return Ok(false);
+    fn skipped(&self, content: &Content) -> bool {
+        let named = |names: &Option<Vec<String>>| {
+            names
+                .as_ref()
+                .map(|names| names.iter().any(|name| name == self.configuration))
+        };
+        let required = content.required.iter().any(|(name, values)| {
+            let value = self
+                .consumer
+                .iter()
+                .find(|(known, _)| known == name)
+                .map(|&(_, value)| value);
+            !value.is_some_and(|value| values.iter().any(|declared| same(declared, value)))
+        });
+        named(&content.only_for) == Some(false) || named(&content.not_for) == Some(true) || required
+    }
+
+    pub fn allows(&self, index: usize, module: (&str, &str), version: Option<&str>) -> bool {
+        let content = self.contents.get(index);
+        if content.is_some_and(|content| self.skipped(content)) {
+            return false;
         }
-        let (own_includes, own_excludes) = filter.map_or((&[][..], &[][..]), |filter| {
-            (filter.includes.as_slice(), filter.excludes.as_slice())
+        let (own_includes, own_excludes) = content.map_or((&[][..], &[][..]), |content| {
+            (content.includes.as_slice(), content.excludes.as_slice())
         });
         let mut includes = !own_includes.is_empty();
-        let mut included = own_includes
-            .iter()
-            .any(|matcher| matcher.matches(true, module, version));
-        let mut excluded = own_excludes
-            .iter()
-            .any(|matcher| matcher.matches(false, module, version));
-        for compiled in &self.exclusive {
-            let (repositories, inclusive, exclusive) = compiled.as_ref().map_err(ToOwned::to_owned)?;
-            if repositories.contains(&index) {
+        let mut included = own_includes.iter().any(|spec| matches(spec, true, module, version));
+        let mut excluded = own_excludes.iter().any(|spec| matches(spec, false, module, version));
+        for exclusive in self.exclusive {
+            if exclusive.repositories.contains(&index) {
                 includes = true;
-                included |= inclusive.iter().any(|matcher| matcher.matches(true, module, version));
+                included |= exclusive
+                    .includes
+                    .iter()
+                    .any(|spec| matches(spec, true, module, version));
             } else {
-                excluded |= exclusive.iter().any(|matcher| matcher.matches(false, module, version));
+                excluded |= exclusive
+                    .includes
+                    .iter()
+                    .any(|spec| matches(spec, false, module, version));
             }
         }
-        let released = match (filter.map_or(MavenContent::All, |filter| filter.maven), version) {
+        let released = match (content.map_or(MavenContent::All, |content| content.maven), version) {
             (MavenContent::ReleasesOnly, Some(version)) => !is_snapshot(version),
             (MavenContent::SnapshotsOnly, Some(version)) => is_snapshot(version),
             (MavenContent::All, _) | (_, None) => true,
         };
-        Ok((!includes || included) && !excluded && released)
+        (!includes || included) && !excluded && released
     }
 }

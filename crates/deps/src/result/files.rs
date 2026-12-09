@@ -128,7 +128,9 @@ pub fn into_files<'b: 'r, 'r>(
         (build, configuration),
         document.as_ref(),
         |coordinates, file, repository| {
-            resolution.signature(repository, coordinates, |root| descriptors(root, coordinates, file))
+            let found = resolution.find(repository, coordinates, |root| descriptors(root, coordinates, file));
+            let (_, location) = found.ok()?.ok()?;
+            resolution.signature(repository, coordinates, location)
         },
         |url, id| resolution.key(url, id),
     )?;

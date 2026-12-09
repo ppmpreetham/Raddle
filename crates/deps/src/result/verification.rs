@@ -2,7 +2,7 @@ mod digest;
 mod keys;
 mod signature;
 
-pub use digest::{Digest, Kind};
+pub use digest::{Digest, Kind, encoded};
 
 use keys::Keys;
 

@@ -13,6 +13,7 @@ use zip::{ZipArchive, result::ZipError};
 
 use super::{
     Chain, HEX_DIGITS, Reason, Registration, TRANSFORM_INPUT, TRANSFORM_OUTPUT, TRANSFORMED_DIR, TransformAction,
+    encoded,
 };
 
 struct Hashing(Sha256);
@@ -32,7 +33,7 @@ fn failed(error: &impl ToString) -> Reason {
     Reason(error.to_string())
 }
 
-fn identity(action: &TransformAction, input: &Path) -> io::Result<[u8; 64]> {
+fn identity(action: &TransformAction, input: &Path) -> io::Result<[u8; 32]> {
     let mut hashing = Hashing(Sha256::new());
     match action {
         TransformAction::Unzip => hashing.0.update(b"unzip"),
@@ -50,17 +51,7 @@ fn identity(action: &TransformAction, input: &Path) -> io::Result<[u8; 64]> {
             io::copy(&mut File::open(entry.path())?, &mut hashing)?;
         }
     }
-    let mut hex = [0; 64];
-    hashing
-        .0
-        .finalize()
-        .iter()
-        .zip(hex.chunks_mut(2))
-        .for_each(|(byte, pair)| {
-            pair[0] = HEX_DIGITS[usize::from(byte >> 4)];
-            pair[1] = HEX_DIGITS[usize::from(byte & 0x0f)];
-        });
-    Ok(hex)
+    Ok(hashing.0.finalize().into())
 }
 
 fn is_unsafe(name: &str) -> bool {
@@ -148,8 +139,9 @@ fn outputs(transformed: &Path) -> Result<Vec<PathBuf>, Reason> {
 }
 
 fn workspace(action: &TransformAction, input: &Path, (root, dir): (&Path, &Path)) -> Result<Vec<PathBuf>, Reason> {
-    let hex = identity(action, input).map_err(|error| failed(&error))?;
-    let identity = std::str::from_utf8(&hex).expect("hex digits are ascii");
+    let digest = identity(action, input).map_err(|error| failed(&error))?;
+    let mut hex = [0; 64];
+    let identity = encoded(&digest, HEX_DIGITS, &mut hex);
     let workspace = root.join(identity);
     let transformed = workspace.join(TRANSFORMED_DIR);
     if !transformed.is_dir() {

@@ -160,7 +160,7 @@ impl<'b> Repositories<'b> {
         build: &'b Build,
         project: ProjectId,
         declared: &'b [Repository],
-        configuration: (&str, &[Attribute<'_>]),
+        configuration: (&'b str, &'b [Attribute<'b>]),
     ) -> Self {
         let properties = build.properties();
         let strategies = build.strategies();
@@ -217,34 +217,24 @@ impl<'b> Repositories<'b> {
         module: (&str, &str),
         version: Option<&str>,
     ) -> impl Iterator<Item = (usize, Result<Root<'_>, Failure>)> {
-        (0..self.declared.len()).filter_map(move |index| match self.filters.allows(index, module, version) {
-            Ok(true) => Some((index, self.root(index))),
-            Ok(false) => None,
-            Err(message) => Some((index, Err(Failure::Local(message)))),
-        })
+        (0..self.declared.len())
+            .filter(move |&index| self.filters.allows(index, module, version))
+            .map(|index| (index, self.root(index)))
     }
 
-    pub fn signature(
-        &self,
-        repository: usize,
-        key: (&str, &str, &str),
-        locate: impl FnOnce(Root<'_>) -> Vec<Location>,
-    ) -> Option<PathBuf> {
-        let root = self.root(repository).ok()?;
-        locate(root).into_iter().find_map(|location| {
-            let signed = match location {
-                Location::Path(path) => {
-                    let mut path = path.into_os_string();
-                    path.push(SIGNATURE_EXTENSION);
-                    Location::Path(path.into())
-                }
-                Location::Url(mut url) => {
-                    url.push_str(SIGNATURE_EXTENSION);
-                    Location::Url(url)
-                }
-            };
-            self.fetch(repository, &signed, key).ok().flatten().map(Cow::into_owned)
-        })
+    pub fn signature(&self, repository: usize, key: (&str, &str, &str), location: Location) -> Option<PathBuf> {
+        let signed = match location {
+            Location::Path(path) => {
+                let mut path = path.into_os_string();
+                path.push(SIGNATURE_EXTENSION);
+                Location::Path(path.into())
+            }
+            Location::Url(mut url) => {
+                url.push_str(SIGNATURE_EXTENSION);
+                Location::Url(url)
+            }
+        };
+        self.fetch(repository, &signed, key).ok().flatten().map(Cow::into_owned)
     }
 
     pub fn key(&self, url: &str, id: &str) -> Result<Option<PathBuf>, Failure> {
@@ -271,19 +261,23 @@ impl<'b> Repositories<'b> {
         repository: usize,
         key: (&str, &str, &str),
         locate: impl FnOnce(Root<'_>) -> Vec<Location>,
-    ) -> Result<Result<PathBuf, Vec<Location>>, Failure> {
-        let candidates = locate(self.root(repository)?);
-        let found = candidates.iter().try_fold(None, |found, candidate| match found {
-            Some(path) => Ok::<_, Failure>(Some(path)),
-            None => match self.fetch(repository, candidate, key) {
-                Ok(path) => Ok(path.map(Cow::into_owned)),
-                Err(Failure::Offline) => Err(Failure::OfflineArtifact {
-                    file: candidate.file_name().to_owned(),
-                    notation: format!("{}{MODULE_SEPARATOR}{}{MODULE_SEPARATOR}{}", key.0, key.1, key.2),
-                }),
-                Err(failure) => Err(failure),
-            },
-        })?;
-        Ok(found.ok_or(candidates))
+    ) -> Result<Result<(PathBuf, Location), Vec<Location>>, Failure> {
+        let mut candidates = locate(self.root(repository)?);
+        for index in 0..candidates.len() {
+            let fetched = match self.fetch(repository, &candidates[index], key) {
+                Ok(fetched) => fetched.map(Cow::into_owned),
+                Err(Failure::Offline) => {
+                    return Err(Failure::OfflineArtifact {
+                        file: candidates[index].file_name().to_owned(),
+                        notation: format!("{}{MODULE_SEPARATOR}{}{MODULE_SEPARATOR}{}", key.0, key.1, key.2),
+                    });
+                }
+                Err(failure) => return Err(failure),
+            };
+            if let Some(path) = fetched {
+                return Ok(Ok((path, candidates.swap_remove(index))));
+            }
+        }
+        Ok(Err(candidates))
     }
 }

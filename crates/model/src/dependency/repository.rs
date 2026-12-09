@@ -1,3 +1,4 @@
+use regex::Regex;
 use serde::Deserialize;
 
 use super::{AttributeValue, PathBuf};
@@ -42,12 +43,31 @@ pub enum ContentMatch {
     Module,
 }
 
+#[derive(Debug, Clone)]
+pub struct Patterns {
+    pub group: Regex,
+    pub module: Option<Regex>,
+    pub version: Option<Regex>,
+}
+
+impl PartialEq for Patterns {
+    fn eq(&self, other: &Self) -> bool {
+        let same = |left: Option<&Regex>, right: Option<&Regex>| left.map(Regex::as_str) == right.map(Regex::as_str);
+        self.group.as_str() == other.group.as_str()
+            && same(self.module.as_ref(), other.module.as_ref())
+            && same(self.version.as_ref(), other.version.as_ref())
+    }
+}
+
+impl Eq for Patterns {}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContentSpec {
     pub kind: ContentMatch,
     pub group: String,
     pub module: Option<String>,
     pub version: Option<String>,
+    pub patterns: Option<Patterns>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]

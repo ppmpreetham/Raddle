@@ -193,3 +193,17 @@ fn repository_content_filters_like_gradle() {
         .replace('\\', "/");
     assert_fixture_snapshot!(CONTENT, format!("{files}\n"));
 }
+
+#[test]
+fn invalid_content_regexes_fail_when_the_build_loads() {
+    let dir = unpack(indoc! {r#"
+        --- settings.toml
+        name = "demo"
+        --- build.toml
+        [[repositories]]
+        maven = { url = "repo", content = { include = { group-by-regex = ["(unclosed"] } } }
+    "#})
+    .expect("fixture unpacks");
+    let error = load(dir.path(), StartParameter::default()).expect_err("the regex is rejected");
+    assert!(format!("{error:?}").contains("unclosed group"), "{error:?}");
+}

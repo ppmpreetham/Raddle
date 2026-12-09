@@ -1,5 +1,8 @@
+use regex::Regex;
+
 use super::{
-    AttributeValue, Content, ContentMatch, ContentSpec, Deserialize, Exclusive, IndexMap, MavenContent, Spanned,
+    AttributeValue, Content, ContentMatch, ContentSpec, Deserialize, Exclusive, IndexMap, MavenContent, Patterns,
+    Spanned,
 };
 
 #[derive(Debug, Deserialize)]
@@ -19,7 +22,7 @@ struct VersionTable {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
-struct Specs {
+struct SpecsTable {
     #[serde(default)]
     group: Vec<String>,
     #[serde(default)]
@@ -36,14 +39,42 @@ struct Specs {
     version_by_regex: Vec<VersionTable>,
 }
 
-impl Specs {
-    fn into_specs(self) -> Vec<ContentSpec> {
+#[derive(Debug, Default, Deserialize)]
+#[serde(try_from = "SpecsTable")]
+struct Specs(Vec<ContentSpec>);
+
+fn anchored(pattern: &str) -> Result<Regex, regex::Error> {
+    Regex::new(&format!("^(?:{pattern})$"))
+}
+
+fn compiled(mut spec: ContentSpec) -> Result<ContentSpec, regex::Error> {
+    if matches!(spec.kind, ContentMatch::Regex | ContentMatch::Module) {
+        spec.patterns = Some(Patterns {
+            group: anchored(&spec.group)?,
+            module: spec.module.as_deref().map(anchored).transpose()?,
+            version: spec.version.as_deref().map(anchored).transpose()?,
+        });
+    }
+    Ok(spec)
+}
+
+impl TryFrom<SpecsTable> for Specs {
+    type Error = regex::Error;
+
+    fn try_from(table: SpecsTable) -> Result<Self, regex::Error> {
+        table.into_specs().map(compiled).collect::<Result<_, _>>().map(Self)
+    }
+}
+
+impl SpecsTable {
+    fn into_specs(self) -> impl Iterator<Item = ContentSpec> {
         let group = |kind| {
             move |group| ContentSpec {
                 kind,
                 group,
                 module: None,
                 version: None,
+                patterns: None,
             }
         };
         let module = |kind| {
@@ -52,6 +83,7 @@ impl Specs {
                 group: table.group,
                 module: Some(table.module),
                 version: None,
+                patterns: None,
             }
         };
         let version = |kind| {
@@ -60,6 +92,7 @@ impl Specs {
                 group: table.group,
                 module: Some(table.module),
                 version: Some(table.version),
+                patterns: None,
             }
         };
         self.group
@@ -71,7 +104,6 @@ impl Specs {
             .chain(self.module_by_regex.into_iter().map(module(ContentMatch::Regex)))
             .chain(self.version.into_iter().map(version(ContentMatch::Simple)))
             .chain(self.version_by_regex.into_iter().map(version(ContentMatch::Regex)))
-            .collect()
     }
 }
 
@@ -91,8 +123,8 @@ pub struct ContentFile {
 impl ContentFile {
     pub fn into_content(self, maven: MavenContent) -> Content {
         Content {
-            includes: self.include.into_specs(),
-            excludes: self.exclude.into_specs(),
+            includes: self.include.0,
+            excludes: self.exclude.0,
             only_for: self.only_for_configurations,
             not_for: self.not_for_configurations,
             required: self.only_for_attribute.into_iter().collect(),
@@ -117,7 +149,7 @@ impl ExclusiveFile {
             .collect::<Result<_, _>>()?;
         Ok(Exclusive {
             repositories,
-            includes: self.filter.into_specs(),
+            includes: self.filter.0,
         })
     }
 }
