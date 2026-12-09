@@ -37,33 +37,33 @@ weird-latest
 custom: custom-1.jar
 forced: forced-2.jar
 Could not resolve all files for configuration ':half'.
-> Could not find any matches for org:half:latest.release as no versions of org:half are available.
-Searched in the following locations:
-  - <dir>/repo/org/half/maven-metadata.xml
-  - <dir>/ivy-repo/org/half
-Required by:
-    root project 'demo'
+ > Could not find any matches for org:half:latest.release as no versions of org:half are available.
+   Searched in the following locations:
+     - <dir>/repo/org/half/maven-metadata.xml
+     - <dir>/ivy-repo/org/half
+   Required by:
+       root project 'demo'
 integration: dyn-1.1-SNAPSHOT.jar
 milestone: staged-2.jar
 release: dyn-1.0.jar
 Could not resolve all files for configuration ':unknown'.
-> Could not find any version that matches org:staged:latest.nonsense.
-Versions that do not match:
-  - 3
-  - 2
-  - 1
-Searched in the following locations:
-  - <dir>/repo/org/staged/maven-metadata.xml
-  - <dir>/ivy-repo/org/staged
-Required by:
-    root project 'demo'
+ > Could not find any version that matches org:staged:latest.nonsense.
+   Versions that do not match:
+     - 3
+     - 2
+     - 1
+   Searched in the following locations:
+     - <dir>/repo/org/staged/maven-metadata.xml
+     - <dir>/ivy-repo/org/staged
+   Required by:
+       root project 'demo'
 Could not resolve all files for configuration ':weird'.
-> Could not resolve org:weird:1.
-Required by:
-    root project 'demo'
-> Unexpected status 'weird' specified for org:weird:1. Expected one of: [integration, milestone, release]
+ > Could not resolve org:weird:1.
+   Required by:
+       root project 'demo'
+    > Unexpected status 'weird' specified for org:weird:1. Expected one of: [integration, milestone, release]
 Could not resolve all files for configuration ':weird-latest'.
-> Could not resolve org:weird:1.
-Required by:
-    root project 'demo'
-> Unexpected status 'weird' specified for org:weird:1. Expected one of: [integration, milestone, release]
+ > Could not resolve org:weird:1.
+   Required by:
+       root project 'demo'
+    > Unexpected status 'weird' specified for org:weird:1. Expected one of: [integration, milestone, release]

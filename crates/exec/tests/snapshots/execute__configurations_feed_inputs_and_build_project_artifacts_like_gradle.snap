@@ -7,8 +7,8 @@ a-1.0.jar b-2.0.jar c-1.0.jar core.txt
 1 actionable task: 1 executed
 Execution failed for task ':fails'.
 > Could not resolve all files for configuration ':broken'.
-> Could not find org.example:missing:1.0.
-Searched in the following locations:
-  - <dir>/repo/org/example/missing/1.0/missing-1.0.pom
-Required by:
-    root project 'demo'
+ > Could not find org.example:missing:1.0.
+   Searched in the following locations:
+     - <dir>/repo/org/example/missing/1.0/missing-1.0.pom
+   Required by:
+       root project 'demo'

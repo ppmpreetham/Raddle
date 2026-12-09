@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 raddle-model.workspace = true
+raddle-text.workspace = true
 bumpalo.workspace = true
 derive_more.workspace = true
 typed-index-collections.workspace = true

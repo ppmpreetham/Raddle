@@ -217,3 +217,6 @@ pub(crate) const UNMATCHED_VERSIONS: &str = "Versions that do not match";
 pub(crate) const RULE_REJECTED_VERSIONS: &str = "Versions rejected by component selection rules";
 pub(crate) const CHECKSUM_SUFFIX: &str = ".sha1";
 pub(crate) const METADATA_EXTENSIONS: [&str; 3] = ["pom", "module", "xml"];
+pub(crate) const CAUSE_STEP: usize = 3;
+pub(crate) const CAUSE_OFFSET: usize = 2;
+pub(crate) const CAUSE_INDENT: &str = "                              ";

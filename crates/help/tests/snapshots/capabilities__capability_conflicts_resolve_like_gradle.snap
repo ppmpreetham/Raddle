@@ -42,22 +42,32 @@ chosen: a-1.jar
 highest: b-2.jar
 
 Could not resolve all files for configuration ':implicit'.
-> Could not resolve g:c:1.
-Required by:
-    root project 'demo'
-> Module 'g:c' has been rejected:
-   Cannot select module because of conflict with g:d:1 (runtime). Both provide capability 'g:d:1'.
+ > Could not resolve g:c:1.
+   Required by:
+       root project 'demo'
+    > Module 'g:c' has been rejected:
+         Cannot select module because of conflict with g:d:1 (runtime). Both provide capability 'g:d:1'.
+ > Could not resolve g:d:1.
+   Required by:
+       root project 'demo'
+    > Module 'g:d' has been rejected:
+         Cannot select module because of conflict with g:c:1 (runtime). Both provide capability 'g:d:1'.
 
 implicit-chosen: d-1.jar
 
 Could not resolve all files for configuration ':invalid'.
-> g:z:1 is not a valid candidate for conflict resolution on capability 'g:logging': candidates are [g:a:1 (runtime), g:b:2 (runtime)]
+ > g:z:1 is not a valid candidate for conflict resolution on capability 'g:logging': candidates are [g:a:1 (runtime), g:b:2 (runtime)]
 
 Could not resolve all files for configuration ':plain'.
-> Could not resolve g:a:1.
-Required by:
-    root project 'demo'
-> Module 'g:a' has been rejected:
-   Cannot select module because of conflict with g:b:2 (runtime). Both provide capability 'g:logging:1'.
+ > Could not resolve g:a:1.
+   Required by:
+       root project 'demo'
+    > Module 'g:a' has been rejected:
+         Cannot select module because of conflict with g:b:2 (runtime). Both provide capability 'g:logging:1'.
+ > Could not resolve g:b:2.
+   Required by:
+       root project 'demo'
+    > Module 'g:b' has been rejected:
+         Cannot select module because of conflict with g:a:1 (runtime). Both provide capability 'g:logging:2'.
 
 variant: b-2.jar

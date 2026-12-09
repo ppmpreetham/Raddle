@@ -42,7 +42,6 @@
 - a version conflict failure leaves out gradle's suggestion to run `dependencyInsight`
 - a module whose selection keeps changing stops after 50 changes without gradle's warning
 - version catalog `[plugins]` are ignored
-- a failed resolution reports its first failure only; gradle lists every unresolved dependency, each with its "Required by" paths
 - the `base` plugin adds no `default` or `archives` configurations
 - a task whose name starts with `-` can't be selected after `--`: the plan still reads it as an unknown option
 - file hashes are reused when length and modified time match; gradle's virtual file system also invalidates through file watching, so an edit that keeps both is missed here

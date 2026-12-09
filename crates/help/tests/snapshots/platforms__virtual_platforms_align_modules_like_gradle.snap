@@ -43,11 +43,15 @@ real
 
 aligned: core-2.jar databind-2.jar
 Could not resolve all files for configuration ':conflict'.
-> Could not resolve g:core:1 (Requested: g:core:2).
-Required by:
-    root project 'demo'
-    root project 'demo' > g:databind:2
-> Multiple forces on different versions for virtual platform g:platform
+ > Could not resolve g:core:1 (Requested: g:core:2).
+   Required by:
+       root project 'demo'
+       root project 'demo' > g:databind:2
+    > Multiple forces on different versions for virtual platform g:platform
+ > Could not resolve g:databind:2 (Requested: g:databind:1).
+   Required by:
+       root project 'demo'
+    > Multiple forces on different versions for virtual platform g:platform
 forced: databind-1.jar core-1.jar
 late: core-2.jar wrapper-1.jar databind-2.jar
 missing: core-2.jar annotations-1.jar

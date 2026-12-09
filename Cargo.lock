@@ -2265,6 +2265,7 @@ dependencies = [
  "pgp",
  "raddle-model",
  "raddle-testing",
+ "raddle-text",
  "regex",
  "roxmltree",
  "serde",

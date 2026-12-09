@@ -1,6 +1,7 @@
 use std::fmt;
 
 use bumpalo::Bump;
+use smallvec::SmallVec;
 
 use raddle_model::ConfigurationId;
 
@@ -60,17 +61,36 @@ impl<'a> ResolveState<'a> {
         self.arena
     }
 
-    pub fn into_failure(mut self) -> Result<Self, Failure> {
-        let failure = self.aborted.or_else(|| {
-            self.order
-                .iter()
-                .flat_map(|&node| &self.nodes[node].outgoing)
-                .find_map(|&edge| self.failure(edge))
-        });
-        match failure {
-            Some(failure) => Err(self.failures.swap_remove(failure)),
-            None => Ok(self),
+    pub fn into_failures<T: From<(Failure, Box<[String]>)>>(
+        mut self,
+        paths: impl Fn(&Self, usize) -> Box<[String]>,
+    ) -> Result<Self, Box<[T]>> {
+        let mut order = SmallVec::<[usize; 4]>::new();
+        let failing = self.order.iter().flat_map(|&node| self.edges(node));
+        self.aborted
+            .into_iter()
+            .chain(failing.filter_map(|edge| self.failure(edge)))
+            .take(if self.aborted.is_some() { 1 } else { usize::MAX })
+            .for_each(|index| {
+                if !order.contains(&index) {
+                    order.push(index);
+                }
+            });
+        if order.is_empty() {
+            return Ok(self);
         }
+        let paths = order
+            .iter()
+            .map(|&index| self.aborted.map_or_else(|| paths(&self, index), |_| Box::default()))
+            .collect::<SmallVec<[_; 4]>>();
+        Err(order
+            .iter()
+            .zip(paths)
+            .filter_map(|(&index, paths)| {
+                let failure = std::mem::replace(self.failures.get_mut(index)?, Failure::Local(String::new()));
+                Some(T::from((failure, paths)))
+            })
+            .collect())
     }
 
     pub fn nodes(&self) -> impl Iterator<Item = (NodeId, Visit<'a>)> {
@@ -111,10 +131,6 @@ impl<'a> ResolveState<'a> {
         if self.aborted.is_none() {
             self.aborted = Some(self.fail(failure));
         }
-    }
-
-    pub const fn is_aborted(&self) -> bool {
-        self.aborted.is_some()
     }
 
     pub fn has_failures(&self) -> bool {

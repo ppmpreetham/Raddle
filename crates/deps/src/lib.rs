@@ -16,8 +16,8 @@ use raddle_model::{Build, ConfigurationId, Declared, VersionConstraint};
 use builder::DependencyGraphBuilder;
 pub use builder::{ComponentId, EdgeId, NodeId, ROOT, Resolution};
 pub use bumpalo::Bump as Arena;
-pub use error::{Failure, ResolveError};
-pub use result::{Entry, File, Header, Insight, Requested, Row, Section, Session, Variant};
+pub use error::Failure;
+pub use result::{Entry, File, Header, Insight, Requested, ResolveError, Row, Section, Session, Variant};
 pub use version::{Selector, compare};
 
 #[must_use]

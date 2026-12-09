@@ -39,42 +39,42 @@ empty=
 ## extra
 free: b-1.jar
 Could not resolve all files for configuration ':runtime'.
-> Resolved 'g:b:1' which is not part of the dependency lock state
+ > Resolved 'g:b:1' which is not part of the dependency lock state
 
 ## strict
 free: b-1.jar
 Could not resolve all files for configuration ':other'.
-> Locking strict mode: Configuration ':other' is locked but does not have lock state.
+ > Locking strict mode: Configuration ':other' is locked but does not have lock state.
 runtime: a-3.jar
 
 ## invalid
 free: b-1.jar
 Could not resolve all files for configuration ':other'.
-> Invalid lock state for lock file specified in '<dir>/gradle.lockfile'. Line: 'g:a:2=runtime=x'
+ > Invalid lock state for lock file specified in '<dir>/gradle.lockfile'. Line: 'g:a:2=runtime=x'
 Could not resolve all files for configuration ':runtime'.
-> Invalid lock state for lock file specified in '<dir>/gradle.lockfile'. Line: 'g:a:2=runtime=x'
+ > Invalid lock state for lock file specified in '<dir>/gradle.lockfile'. Line: 'g:a:2=runtime=x'
 
 ## invalid notation
 free: b-1.jar
 Could not resolve all files for configuration ':other'.
-> Locking strict mode: Configuration ':other' is locked but does not have lock state.
+ > Locking strict mode: Configuration ':other' is locked but does not have lock state.
 Could not resolve all files for configuration ':runtime'.
-> Invalid lock state for configuration ':runtime'
-> The module notation does not respect the lock file format of 'group:name:version' - received 'g:a'
+ > Invalid lock state for configuration ':runtime'
+    > The module notation does not respect the lock file format of 'group:name:version' - received 'g:a'
 
 ## bad update
 free: b-1.jar
 Could not resolve all files for configuration ':other'.
-> Update lock format must be <group>:<artifact> but 'g' is invalid.
+ > Update lock format must be <group>:<artifact> but 'g' is invalid.
 Could not resolve all files for configuration ':runtime'.
-> Update lock format must be <group>:<artifact> but 'g' is invalid.
+ > Update lock format must be <group>:<artifact> but 'g' is invalid.
 
 ## trailing separator
 free: b-1.jar
 Could not resolve all files for configuration ':other'.
-> Update lock format must be <group>:<artifact> but 'g:' is invalid.
+ > Update lock format must be <group>:<artifact> but 'g:' is invalid.
 Could not resolve all files for configuration ':runtime'.
-> Update lock format must be <group>:<artifact> but 'g:' is invalid.
+ > Update lock format must be <group>:<artifact> but 'g:' is invalid.
 
 ## lenient
 free: b-1.jar

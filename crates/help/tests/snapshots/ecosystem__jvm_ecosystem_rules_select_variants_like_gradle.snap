@@ -9,10 +9,10 @@ compile: lib-1-api.jar
 modern: lib-1-jdk17.jar
 
 Could not resolve all files for configuration ':old'.
-> Could not resolve g:lib:1.
-Required by:
-    root project 'demo'
-> Dependency resolution is looking for a library compatible with JVM runtime version 6, but 'g:lib:1' is only compatible with JVM runtime version 8 or newer.
+ > Could not resolve g:lib:1.
+   Required by:
+       root project 'demo'
+    > Dependency resolution is looking for a library compatible with JVM runtime version 6, but 'g:lib:1' is only compatible with JVM runtime version 8 or newer.
 
 plain: lib-1-jdk17.jar
 

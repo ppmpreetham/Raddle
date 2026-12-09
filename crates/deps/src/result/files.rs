@@ -15,8 +15,10 @@ use super::{
         VERIFICATION_OFF, VERIFICATION_ORIGIN, VERIFICATION_PROPERTY, VERIFICATION_ROOT, VERIFICATION_UNSUPPORTED,
     },
     descriptor::{Artifact, Coordinates, Metadata, Variant, VariantFile},
-    error::{Failure, Required, ResolveError, VerificationError},
-    repository, required, transform, verification, xml,
+    error::Failure,
+    repository,
+    required::{self, ResolveError, VerificationError},
+    transform, verification, xml,
 };
 
 mod located;
@@ -36,17 +38,8 @@ pub fn into_files<'b: 'r, 'r>(
     build: &'b Build,
     (configuration, session): (ConfigurationId, &verification::Session),
 ) -> Result<Vec<File<'b>>, ResolveError> {
-    let paths = required::paths(&resolution, build, configuration);
-    let failed = |failure, paths| ResolveError::Failed {
-        configuration: build
-            .configurations()
-            .get(configuration)
-            .display(build.projects())
-            .to_string()
-            .into_boxed_str(),
-        failure: Required { failure, paths },
-    };
-    let resolution = resolution.into_failure().map_err(|failure| failed(failure, paths))?;
+    let failed = |failures| required::failed(build, configuration, failures);
+    let resolution = required::failures(resolution, build, configuration).map_err(failed)?;
     let project = build.configurations().get(configuration).project();
     let registrations = transform::registrations(resolution.arena(), build.strategies().transforms(project));
     let text = verified::text(build)?;
@@ -124,7 +117,7 @@ pub fn into_files<'b: 'r, 'r>(
             }
             Visit::Unresolved => Ok(()),
         })
-        .map_err(|failure| failed(failure, Box::default()))?;
+        .map_err(|failure| failed(required::single(failure)))?;
     let pending = sink.pending();
     let files = sink.verified(
         (build, configuration, session),
@@ -134,7 +127,7 @@ pub fn into_files<'b: 'r, 'r>(
         },
         |url, id| resolution.key(url, id),
     )?;
-    applied(files, &pending, registrations, (build, project)).map_err(|failure| failed(failure, Box::default()))
+    applied(files, &pending, registrations, (build, project)).map_err(|failure| failed(required::single(failure)))
 }
 
 fn applied<'b>(

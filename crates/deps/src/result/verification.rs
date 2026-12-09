@@ -22,7 +22,8 @@ use super::{
         DIGEST_BUFFER, HEX_DIGITS, HEX_UPPER, HKP_PORT, HKP_SCHEME, KEY_LOOKUP, KEY_SERVERS, KEYRING_FILES,
         MINIMUM_FINGERPRINT, VERIFICATION_FILE, VERIFICATION_PGP,
     },
-    error::{Failure, VerificationError},
+    error::Failure,
+    required::VerificationError,
     xml::{children, flag},
 };
 

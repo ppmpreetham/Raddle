@@ -17,7 +17,7 @@ g:a:2 -> 1
      \--- runtime
 
 Could not resolve all files for configuration ':unresolvable'.
-> You can't use configuration ':scope' as a consistent resolution source for configuration ':unresolvable' because it isn't a resolvable configuration.
+ > You can't use configuration ':scope' as a consistent resolution source for configuration ':unresolvable' because it isn't a resolvable configuration.
 
 Could not resolve all files for configuration ':left'.
-> Cycle detected in consistent resolution sources: left -> right -> left
+ > Cycle detected in consistent resolution sources: left -> right -> left

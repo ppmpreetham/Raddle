@@ -25,31 +25,31 @@ wrong
 api: 1 files
 
 Could not resolve all files for configuration ':plain'.
-> Could not resolve g:lib:1.
-Required by:
-    root project 'demo'
-> Cannot choose between the available variants of g:lib:1:
-  - apiElements
-  - runtimeElements
-All of them match the consumer attributes:
-  - Variant 'apiElements' capability 'g:lib:1':
-      - Unmatched attributes:
-          - Provides org.gradle.category 'library' but the consumer didn't ask for it
-          - Provides org.gradle.usage 'java-api' but the consumer didn't ask for it
-  - Variant 'runtimeElements' capability 'g:lib:1':
-      - Unmatched attributes:
-          - Provides org.gradle.category 'library' but the consumer didn't ask for it
-          - Provides org.gradle.libraryelements 'jar' but the consumer didn't ask for it
-          - Provides org.gradle.usage 'java-runtime' but the consumer didn't ask for it
+ > Could not resolve g:lib:1.
+   Required by:
+       root project 'demo'
+    > Cannot choose between the available variants of g:lib:1:
+        - apiElements
+        - runtimeElements
+      All of them match the consumer attributes:
+        - Variant 'apiElements' capability 'g:lib:1':
+            - Unmatched attributes:
+                - Provides org.gradle.category 'library' but the consumer didn't ask for it
+                - Provides org.gradle.usage 'java-api' but the consumer didn't ask for it
+        - Variant 'runtimeElements' capability 'g:lib:1':
+            - Unmatched attributes:
+                - Provides org.gradle.category 'library' but the consumer didn't ask for it
+                - Provides org.gradle.libraryelements 'jar' but the consumer didn't ask for it
+                - Provides org.gradle.usage 'java-runtime' but the consumer didn't ask for it
 
 runtime: 2 files
 
 Could not resolve all files for configuration ':wrong'.
-> Could not resolve g:lib:1.
-Required by:
-    root project 'demo'
-> No matching variant of g:lib:1 was found. The consumer was configured to find attribute 'org.gradle.usage' with value 'native-link' but:
-  - Variant 'apiElements':
-      - Incompatible because this component declares attribute 'org.gradle.usage' with value 'java-api' and the consumer needed attribute 'org.gradle.usage' with value 'native-link'
-  - Variant 'runtimeElements':
-      - Incompatible because this component declares attribute 'org.gradle.usage' with value 'java-runtime' and the consumer needed attribute 'org.gradle.usage' with value 'native-link'
+ > Could not resolve g:lib:1.
+   Required by:
+       root project 'demo'
+    > No matching variant of g:lib:1 was found. The consumer was configured to find attribute 'org.gradle.usage' with value 'native-link' but:
+        - Variant 'apiElements':
+            - Incompatible because this component declares attribute 'org.gradle.usage' with value 'java-api' and the consumer needed attribute 'org.gradle.usage' with value 'native-link'
+        - Variant 'runtimeElements':
+            - Incompatible because this component declares attribute 'org.gradle.usage' with value 'java-runtime' and the consumer needed attribute 'org.gradle.usage' with value 'native-link'

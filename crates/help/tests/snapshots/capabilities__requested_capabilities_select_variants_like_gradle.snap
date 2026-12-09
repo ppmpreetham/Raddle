@@ -4,12 +4,12 @@ description: "--- settings.toml\nname = \"demo\"\n--- repo/g/lib/1/lib-1.pom\n<p
 ---
 feature: lib-1-test-fixtures.jar lib-1-extras.jar
 Could not resolve all files for configuration ':missing'.
-> Could not resolve g:lib:1.
-Required by:
-    root project 'demo'
-> Unable to find a variant of 'g:lib:1' with the requested capabilities: ['g:lib-docs', 'g:lib-sources']:
-   - Variant 'extrasRuntimeElements' provides 'g:lib-extras:1'
-   - Variant 'runtimeElements' provides 'g:lib:1'
-   - Variant 'testFixturesRuntimeElements' provides 'g:lib-test-fixtures:1'
+ > Could not resolve g:lib:1.
+   Required by:
+       root project 'demo'
+    > Unable to find a variant of 'g:lib:1' with the requested capabilities: ['g:lib-docs', 'g:lib-sources']:
+         - Variant 'extrasRuntimeElements' provides 'g:lib-extras:1'
+         - Variant 'runtimeElements' provides 'g:lib:1'
+         - Variant 'testFixturesRuntimeElements' provides 'g:lib-test-fixtures:1'
 plain: lib-1.jar
 specific: lib-1-extras.jar

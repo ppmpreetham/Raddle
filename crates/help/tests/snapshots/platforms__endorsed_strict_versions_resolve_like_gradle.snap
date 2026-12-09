@@ -41,13 +41,20 @@ both: x-1.jar y-1.jar
 endorsed: other-1.jar lib-1.jar
 
 Could not resolve all files for configuration ':plain'.
-> Could not resolve g:lib:{strictly 1}.
-Required by:
-    root project 'demo' > g:bom:1
-> Cannot find a version of 'g:lib' that satisfies the version constraints:
-   Dependency path: root project 'demo' (plain) --> g:other:1 (runtime) --> 'g:lib:2'
-   Constraint path: root project 'demo' (plain) --> g:bom:1 (apiElements) --> 'g:lib:{strictly 1}'
-
+ > Could not resolve g:lib:{strictly 1}.
+   Required by:
+       root project 'demo' > g:bom:1
+    > Cannot find a version of 'g:lib' that satisfies the version constraints:
+         Dependency path: root project 'demo' (plain) --> g:other:1 (runtime) --> 'g:lib:2'
+         Constraint path: root project 'demo' (plain) --> g:bom:1 (apiElements) --> 'g:lib:{strictly 1}'
+      
+ > Could not resolve g:lib:2.
+   Required by:
+       root project 'demo' > g:other:1
+    > Cannot find a version of 'g:lib' that satisfies the version constraints:
+         Dependency path: root project 'demo' (plain) --> g:other:1 (runtime) --> 'g:lib:2'
+         Constraint path: root project 'demo' (plain) --> g:bom:1 (apiElements) --> 'g:lib:{strictly 1}'
+      
 
 transitive: app-1.jar other-1.jar lib-1.jar
 
