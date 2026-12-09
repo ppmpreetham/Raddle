@@ -119,6 +119,8 @@ pub(super) struct DependencyJson<'a> {
     #[serde(default)]
     pub(super) endorse_strict_versions: bool,
     #[serde(default, borrow)]
+    pub(super) reason: Option<Text<'a>>,
+    #[serde(default, borrow)]
     pub(super) requested_capabilities: Vec<CapabilityJson<'a>>,
 }
 

@@ -4,7 +4,7 @@ use super::{
     config::{
         CONSTRAINT_PATH, DEPENDENCY_PATH, MODULE_SEPARATOR, NULL_VERSION, PATH_ARROW, PLATFORM_VARIANT, RUNTIME_VARIANT,
     },
-    descriptor::{Capability, Pin, Target},
+    descriptor::{Capability, Pin, SelectionCause, Target},
     entities::{Cause, ComponentId, ComponentKey, EdgeId, ModuleId, ModuleKey, NodeId, ROOT, Resolved, Rule, Variant},
     error::{Failure, Reason},
     state::ResolveState,
@@ -47,8 +47,9 @@ impl ResolveState<'_> {
                     });
                     writeln!(
                         message,
-                        "   {header}: {names}{PATH_ARROW}'{}'",
-                        self.selector_display(edge)
+                        "   {header}: {names}{PATH_ARROW}'{}'{}",
+                        self.selector_display(edge),
+                        self.edge_reasons(edge)
                     )
                     .ok();
                 });
@@ -218,13 +219,7 @@ impl ResolveState<'_> {
             let by_ancestor = state
                 .selector
                 .is_some_and(|selector| self.selectors[selector].by_ancestor);
-            let because = match state.dependency.options.pin {
-                Pin::Aligned { platform, .. } => Some(format!(
-                    "belongs to platform {}{MODULE_SEPARATOR}{}",
-                    platform.module, platform.version
-                )),
-                Pin::Free | Pin::Forced | Pin::Locked => None,
-            };
+            let because = self.dependency_reason(edge);
             add(match (by_ancestor, state.dependency.constraint) {
                 (true, _) => (SelectionCause::ByAncestor, because),
                 (false, true) => (SelectionCause::Constraint, because),
@@ -241,6 +236,33 @@ impl ResolveState<'_> {
             add(self.cause_reason(component, cause));
         }
         reasons
+    }
+
+    fn dependency_reason(&self, edge: EdgeId) -> Option<String> {
+        let dependency = self.edges[edge].dependency;
+        match dependency.options.pin {
+            Pin::Aligned { platform, .. } => Some(format!(
+                "belongs to platform {}{MODULE_SEPARATOR}{}",
+                platform.module, platform.version
+            )),
+            Pin::Free | Pin::Forced | Pin::Locked => dependency.options.reason.map(str::to_owned),
+        }
+    }
+
+    fn edge_reasons(&self, edge: EdgeId) -> impl fmt::Display {
+        let rule = match self.edges[edge].rule {
+            Rule::Selected(because) => because,
+            Rule::Unruled => None,
+        };
+        let reasons = [self.dependency_reason(edge), rule.map(str::to_owned)];
+        fmt::from_fn(move |f| {
+            let mut custom = reasons.iter().flatten();
+            match (custom.next(), custom.next()) {
+                (None, _) => Ok(()),
+                (Some(only), None) => write!(f, " because of the following reason: {only}"),
+                (Some(first), Some(second)) => write!(f, " because of the following reasons: {first}, {second}"),
+            }
+        })
     }
 
     fn cause_reason(&self, component: ComponentId, cause: Cause<'_>) -> (SelectionCause, Option<String>) {
@@ -271,37 +293,6 @@ impl ResolveState<'_> {
                 SelectionCause::ConflictResolution,
                 Some(format!("On capability {} {reason}", capability(found))),
             ),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SelectionCause {
-    Root,
-    Requested,
-    SelectedByRule,
-    Forced,
-    ConflictResolution,
-    Constraint,
-    ByAncestor,
-}
-
-impl SelectionCause {
-    #[must_use]
-    pub const fn is_expected(self) -> bool {
-        matches!(self, Self::Root | Self::Requested)
-    }
-
-    #[must_use]
-    pub const fn pretty(self) -> &'static str {
-        match self {
-            Self::Root => "Root component",
-            Self::Requested => "Was requested",
-            Self::SelectedByRule => "Selected by rule",
-            Self::Forced => "Forced",
-            Self::ConflictResolution => "By conflict resolution",
-            Self::Constraint => "By constraint",
-            Self::ByAncestor => "By ancestor",
         }
     }
 }

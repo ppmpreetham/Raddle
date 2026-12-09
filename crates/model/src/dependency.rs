@@ -49,12 +49,14 @@ pub enum Declared<'a> {
         excludes: &'a [Exclude],
         attributes: &'a [(String, AttributeValue)],
         capabilities: &'a [CapabilityRequest],
+        reason: Option<&'a str>,
     },
     Project(ConfigurationId),
     Files(&'a [FilePattern]),
     Constraint {
         module: &'a Module,
         version: &'a VersionConstraint,
+        reason: Option<&'a str>,
     },
 }
 
@@ -65,7 +67,7 @@ pub(crate) enum Dependency {
     Bundle { bundle: usize, options: Options },
     Project(ConfigurationId),
     Files(Vec<FilePattern>),
-    Constraint(Module, VersionConstraint),
+    Constraint(Module, VersionConstraint, Option<String>),
     LibraryConstraint(usize),
 }
 
@@ -186,12 +188,20 @@ impl Configurations {
             Dependency::Module(module) => return Either::Left(iter::once(module.declared())),
             Dependency::Project(target) => return Either::Left(iter::once(Declared::Project(*target))),
             Dependency::Files(patterns) => return Either::Left(iter::once(Declared::Files(patterns))),
-            Dependency::Constraint(module, version) => {
-                return Either::Left(iter::once(Declared::Constraint { module, version }));
+            Dependency::Constraint(module, version, reason) => {
+                return Either::Left(iter::once(Declared::Constraint {
+                    module,
+                    version,
+                    reason: reason.as_deref(),
+                }));
             }
             Dependency::LibraryConstraint(library) => {
                 let (module, version) = self.catalog.library(*library);
-                return Either::Left(iter::once(Declared::Constraint { module, version }));
+                return Either::Left(iter::once(Declared::Constraint {
+                    module,
+                    version,
+                    reason: None,
+                }));
             }
             Dependency::Library { library, options } => (slice::from_ref(library), options),
             Dependency::Bundle { bundle, options } => (self.catalog.bundle(*bundle), options),
@@ -208,6 +218,7 @@ impl Configurations {
                 excludes: &options.excludes,
                 attributes: &[],
                 capabilities: &[],
+                reason: None,
             }
         }))
     }

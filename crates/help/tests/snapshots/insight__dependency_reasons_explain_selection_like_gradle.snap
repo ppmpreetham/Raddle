@@ -1,0 +1,41 @@
+---
+source: crates/help/tests/insight.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n--- repo/g/a/2/a-2.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>2</version></project>\n--- repo/g/b/1/b-1.pom\n<project><groupId>g</groupId><artifactId>b</artifactId><version>1</version></project>\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.requested]\n[configurations.rejected]\n[dependencies]\nrequested = [{ module = \"g:a:1\", because = \"tested\" }, \"g:b:1\"]\nrejected = [\n    { module = \"g:a\", version = { strictly = \"1\" }, because = \"pinned\" },\n    { module = \"g:a\", version = { strictly = \"2\" }, because = \"newer\" },\n]\n[constraints]\nrequested = [{ module = \"g:b:1\", because = \"aligned\" }]\n"
+---
+g:a:1
+  Variant runtime:
+
+   Selection reasons:
+      - Was requested: tested
+
+g:a:1
+\--- requested
+
+g:b:1
+  Variant runtime:
+
+   Selection reasons:
+      - By constraint: aligned
+
+g:b:1
+\--- requested
+
+g:a:{strictly 1} FAILED
+   Failures:
+      - Could not resolve g:a:{strictly 1}.
+          - Cannot find a version of 'g:a' that satisfies the version constraints:
+               Dependency path: root project 'demo' (rejected) --> 'g:a:{strictly 1}' because of the following reason: pinned
+               Dependency path: root project 'demo' (rejected) --> 'g:a:{strictly 2}' because of the following reason: newer
+
+g:a:{strictly 1} FAILED
+\--- rejected
+
+g:a:{strictly 2} FAILED
+   Failures:
+      - Could not resolve g:a:{strictly 2}.
+          - Cannot find a version of 'g:a' that satisfies the version constraints:
+               Dependency path: root project 'demo' (rejected) --> 'g:a:{strictly 1}' because of the following reason: pinned
+               Dependency path: root project 'demo' (rejected) --> 'g:a:{strictly 2}' because of the following reason: newer
+
+g:a:{strictly 2} FAILED
+\--- rejected

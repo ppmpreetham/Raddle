@@ -41,6 +41,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 excludes: declared,
                 attributes,
                 capabilities,
+                reason,
             } => Some(Dependency {
                 target: module(coordinates, version),
                 configuration: None,
@@ -50,6 +51,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 options: Options {
                     changing,
                     endorse,
+                    reason,
                     ..Options::default()
                 },
                 excludes: excludes(declared),
@@ -70,13 +72,17 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
             Declared::Constraint {
                 module: coordinates,
                 version,
+                reason,
             } => Some(Dependency {
                 target: module(coordinates, version),
                 configuration: None,
                 artifact: None,
                 transitive: false,
                 constraint: true,
-                options: Options::default(),
+                options: Options {
+                    reason,
+                    ..Options::default()
+                },
                 excludes: &[],
                 attributes: &[],
                 capabilities: &[],

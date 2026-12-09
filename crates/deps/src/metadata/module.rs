@@ -122,6 +122,7 @@ impl<'a> Arena<'a> {
             constraint,
             options: Options {
                 endorse: dependency.endorse_strict_versions,
+                reason: dependency.reason.map(|reason| self.text(reason)),
                 ..Options::default()
             },
             excludes: ArenaVec::from_iter_in(excludes, self.0).into_bump_slice(),

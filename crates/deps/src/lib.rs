@@ -69,12 +69,12 @@ pub fn declared(build: &Build, configuration: ConfigurationId) -> impl Iterator<
         .filter(|dependency| !matches!(dependency, Declared::Files(_)))
         .map(move |dependency| {
             fmt::from_fn(move |f| match dependency {
-                Declared::Module { module, version, .. } | Declared::Constraint { module, version }
+                Declared::Module { module, version, .. } | Declared::Constraint { module, version, .. }
                     if version.parts().0.is_empty() && VersionConstraint::is_required_only(version.parts()) =>
                 {
                     write!(f, "{module}")
                 }
-                Declared::Module { module, version, .. } | Declared::Constraint { module, version } => {
+                Declared::Module { module, version, .. } | Declared::Constraint { module, version, .. } => {
                     write!(f, "{module}{MODULE_SEPARATOR}{version}")
                 }
                 Declared::Project(target) => {

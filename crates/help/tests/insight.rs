@@ -174,3 +174,37 @@ fn each_dependency_rules_select_like_gradle() {
     ];
     assert_fixture_snapshot!(EACH_DEPENDENCY, out.join("\n"));
 }
+
+const BECAUSE: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/a/1/a-1.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>
+    --- repo/g/a/2/a-2.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>2</version></project>
+    --- repo/g/b/1/b-1.pom
+    <project><groupId>g</groupId><artifactId>b</artifactId><version>1</version></project>
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.requested]
+    [configurations.rejected]
+    [dependencies]
+    requested = [{ module = "g:a:1", because = "tested" }, "g:b:1"]
+    rejected = [
+        { module = "g:a", version = { strictly = "1" }, because = "pinned" },
+        { module = "g:a", version = { strictly = "2" }, because = "newer" },
+    ]
+    [constraints]
+    requested = [{ module = "g:b:1", because = "aligned" }]
+"#};
+
+#[test]
+fn dependency_reasons_explain_selection_like_gradle() {
+    let dir = unpack(BECAUSE).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let out = [
+        insight(&build, Some("requested"), Some("g:"), false),
+        insight(&build, Some("rejected"), Some("g:a"), false),
+    ];
+    assert_fixture_snapshot!(BECAUSE, out.join("\n"));
+}

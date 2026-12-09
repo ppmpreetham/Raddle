@@ -19,13 +19,13 @@
 - ivy mapping conditions know `organisation`, `module` and `revision` but not `branch` or extra attributes, a guessed `*` target drops its `!conf` exclusions, and the first invalid conf fails the parse where ivy reports them all, without the dependency's configuration map or the ` in <resource>` suffix
 - ivy dependencies keep the first `artifact` of the mapped configuration only, artifact-level `exclude` rules and `[type]` filters are ignored, and ivy configuration mappings are not applied when the target is gradle or maven metadata
 - ivy version listing reads directory listings of the pattern's `[revision]` segment only; `[revision]` patterns that span segments, `latest.status` statuses and ivy's `branch` token are not supported
-- the module metadata parser accepts any `formatVersion`, ignores component-level attributes and status, dependency `reason` and `requestedCapabilities`, constraint attributes and classifier tie-breaks between files
+- the module metadata parser accepts any `formatVersion`, ignores component-level attributes and status, `requestedCapabilities`, constraint attributes and classifier tie-breaks between files
 - attribute compatibility, disambiguation and precedence rules come from the `jvm-ecosystem` plugin only (usage, library elements, bundling, jvm version and environment); there are no user-declared rules or attribute types, failures use the generic attribute descriptions instead of the java ecosystem describer ("compatible with Java 8"), and `jvm-ecosystem` does not install the java variant derivation strategy, so pom-only modules keep one legacy `runtime` variant
 - dependencies cannot request capabilities or declare attributes in the build file
 - capability conflicts record no selection reason for `dependencyInsight`; project components have no group and version, so they have no implicit capability and never take part in capability conflicts; capability rules select modules only (not projects), an invalid `select` notation fails when the build loads instead of during resolution, the rejection lacks gradle's two documentation hints, and a rule naming no candidate marks the root dependencies failed instead of failing the whole configuration
 - variant selection failures use gradle's texts without styling, without the one-line form for a single child, and without the suggestions gradle adds under "Try"
 - `dependencyManagement` entries are not applied as constraints; gradle adds them as `(c)` constraints on transitive modules
-- dependencies and constraints have no `because` reason, so rejection messages never add gradle's "because of the following reason" text
+- `because` is declared on module dependencies and constraints only, not on library, bundle or project dependencies
 - `--configuration` that matches nothing prints the matcher text in the report instead of failing the task
 - the `dependencies` report leaves out gradle's closing line about `--scan`
 - `dependencyInsight` has no `--all-variants`, cannot match project dependencies by module coordinates, its variants do not list gradle's `org.gradle.status` attribute, its selection reasons leave out rejected and unmatched versions and `because` texts, a missing `--configuration` or `--dependency` is printed instead of failing the task, a blank `--dependency` prints only the last line of gradle's notation error, `--configuration` shares the `dependencies` option description, and failures omit gradle's resolution hints and the `--scan` line
@@ -84,7 +84,7 @@
 
 - the output pump zero-fills its 8 KiB buffer before every read, and drops the pooled buffer at end of stream instead of recycling it
 - `Rows::grouped` sorts its pairs; a counting placement would be O(n)
-- `waits::acyclic` recomputes every rank after an out-of-order ordinal edge, O(W·(V+E)) in the worst case; Pearce–Kelly would only move the affected ranks
+- `waits::acyclic` recomputes every rank after an out-of-order ordinal edge, O(WÂ·(V+E)) in the worst case; Pearceâ€“Kelly would only move the affected ranks
 - one `PathBuf` clone when deleting a stale output fails: the error owns its path, the path is borrowed from history
 - the file hash cache checks every entry on save to prune deleted files
 - property names in the `properties` report are sorted by UTF-8 bytes; java sorts by UTF-16 code units, which differ only for characters outside the basic multilingual plane

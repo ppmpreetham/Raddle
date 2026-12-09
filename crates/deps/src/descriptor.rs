@@ -209,6 +209,7 @@ pub struct Options<'a> {
     pub endorse: bool,
     pub pin: Pin<'a>,
     pub ivy: &'a [IvyTarget<'a>],
+    pub reason: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,4 +243,35 @@ pub struct Metadata<'a> {
     pub relocated: bool,
     pub descriptors: &'a [Descriptor<'a>],
     pub variants: &'a [Variant<'a>],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectionCause {
+    Root,
+    Requested,
+    SelectedByRule,
+    Forced,
+    ConflictResolution,
+    Constraint,
+    ByAncestor,
+}
+
+impl SelectionCause {
+    #[must_use]
+    pub const fn is_expected(self) -> bool {
+        matches!(self, Self::Root | Self::Requested)
+    }
+
+    #[must_use]
+    pub const fn pretty(self) -> &'static str {
+        match self {
+            Self::Root => "Root component",
+            Self::Requested => "Was requested",
+            Self::SelectedByRule => "Selected by rule",
+            Self::Forced => "Forced",
+            Self::ConflictResolution => "By conflict resolution",
+            Self::Constraint => "By constraint",
+            Self::ByAncestor => "By ancestor",
+        }
+    }
 }

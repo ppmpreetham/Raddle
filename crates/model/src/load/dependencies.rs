@@ -159,6 +159,7 @@ struct DependencyTable {
     capabilities: Vec<String>,
     #[serde(default)]
     features: Vec<String>,
+    because: Option<String>,
 }
 
 #[derive(Debug, Error)]
@@ -171,7 +172,7 @@ pub enum NotationProblem {
     Options,
     #[error("Only a 'module' dependency declares a rich 'version', 'changing' or 'endorse-strict-versions'.")]
     Version,
-    #[error("Only a 'module' dependency declares 'attributes', 'capabilities' or 'features'.")]
+    #[error("Only a 'module' dependency declares 'attributes', 'capabilities', 'features' or 'because'.")]
     Requested,
     #[error(transparent)]
     Module(#[from] NotationError),
@@ -206,8 +207,10 @@ impl TryFrom<DependencyTable> for DependencyNotation {
             attributes,
             capabilities,
             features,
+            because,
         } = table;
-        let requesting = !attributes.is_empty() || !capabilities.is_empty() || !features.is_empty();
+        let requesting =
+            !attributes.is_empty() || !capabilities.is_empty() || !features.is_empty() || because.is_some();
         if requesting && module.is_none() {
             return Err(NotationProblem::Requested);
         }
@@ -243,7 +246,7 @@ impl TryFrom<DependencyTable> for DependencyNotation {
                         .into_inner()
                         .parse::<ModuleDependency>()?
                         .configured((transitive, changing, endorse_strict_versions), exclude, version)
-                        .requesting(attributes.into_iter().collect(), requested),
+                        .requesting(attributes.into_iter().collect(), requested, because),
                 )
             }
             (None, Some((entry, alias)), None, None) => Self::Catalog {

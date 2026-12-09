@@ -18,8 +18,8 @@ impl Scope<'_> {
         };
         match notation {
             DependencyNotation::Module(module) => {
-                let (module, version) = module.into_target();
-                Ok(Dependency::Constraint(module, version))
+                let (module, version, reason) = module.into_constraint();
+                Ok(Dependency::Constraint(module, version, reason))
             }
             DependencyNotation::Catalog {
                 entry: CatalogEntry::Library,
