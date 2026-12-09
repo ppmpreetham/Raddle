@@ -2,8 +2,9 @@ use bumpalo::{Bump, collections::Vec as ArenaVec};
 use raddle_model::{DependencyRules, Modification, ModulePattern, RuleDependency, VariantRule, VersionConstraint};
 
 use super::{
+    descriptor::declared_attribute as attribute,
     descriptor::{Dependency, Options, Target},
-    parts::{attribute, merged},
+    parts::merged,
     version::{Requested, Rich},
 };
 
@@ -88,6 +89,7 @@ fn added<'a>(arena: &'a Bump, rule: &'a RuleDependency, constraint: bool) -> Dep
         },
         excludes: &[],
         attributes: arena.alloc_slice_fill_iter(rule.attributes.iter().map(attribute)),
+        capabilities: &[],
     }
 }
 

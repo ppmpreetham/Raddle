@@ -92,3 +92,4 @@
 
 # P5
 - the build cache cleanup scans every entry at the end of each build with the cache enabled; gradle cleans up at most once a day
+- requested capabilities, features and attributes are declared on module dependencies only, not on project, library or bundle dependencies or through component metadata rules, and a single requested classifier does not break a tie between variants that still match

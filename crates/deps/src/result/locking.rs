@@ -172,6 +172,7 @@ pub fn load<'a>(
         },
         excludes: &[],
         attributes: &[],
+        capabilities: &[],
     }));
     Ok(Some(lock))
 }

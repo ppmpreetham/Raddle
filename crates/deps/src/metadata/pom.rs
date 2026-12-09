@@ -224,6 +224,7 @@ pub fn dependency<'a>(arena: &'a Bump, declared: &PomDependency) -> Dependency<'
             module: wildcard(module),
         })),
         attributes: &[],
+        capabilities: &[],
     }
 }
 

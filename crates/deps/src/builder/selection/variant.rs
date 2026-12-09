@@ -3,15 +3,17 @@ use std::fmt::Write;
 use bumpalo::collections::Vec as ArenaVec;
 
 mod artifact;
+mod capable;
 mod matching;
 mod schema;
 
+use capable::provides;
 use matching::{is_matching, matches};
 use schema::Schema;
 
 use super::{
     config,
-    descriptor::{self, Attribute, Coordinates, Metadata, Variant},
+    descriptor::{self, Attribute, Capability, CapabilitySelector, Coordinates, Metadata, Variant},
     entities::{ComponentId, ComponentKey, EdgeId},
     state::ResolveState,
 };
@@ -88,18 +90,21 @@ impl<'a> ResolveState<'a> {
             return Err(String::new());
         };
         let requested = self.requested_attributes(edge);
-        let implicit = |variant: &Variant<'_>, lenient: bool| {
-            variant.capabilities.is_empty()
-                || matches!(variant.capabilities, [only] if only.is_shadowed())
-                || variant.capabilities.iter().any(|capability| {
-                    capability.group == module.group
-                        && capability.name == module.name
-                        && (lenient || variant.capabilities.len() == 1)
-                })
+        let selectors = self.edges[edge].dependency.capabilities;
+        let capable = |index: &usize, lenient| {
+            provides(
+                metadata.variants[*index].capabilities,
+                selectors,
+                (module.group, module.name),
+                lenient,
+            )
         };
         let providing = (0..metadata.variants.len())
-            .filter(|&index| implicit(&metadata.variants[index], true))
+            .filter(|index| capable(index, true))
             .collect::<Vec<_>>();
+        if providing.is_empty() {
+            return Err(self.no_variant_with_capabilities(metadata, selectors, module, version));
+        }
         let attributes = providing
             .iter()
             .map(|&index| metadata.variants[index].attributes)
@@ -110,7 +115,7 @@ impl<'a> ResolveState<'a> {
             .map(|index| providing[index])
             .collect::<Vec<_>>();
         if found.len() > 1 {
-            found.retain(|&index| implicit(&metadata.variants[index], false));
+            found.retain(|index| capable(index, false));
             if found.len() > 1 {
                 let attributes = found
                     .iter()

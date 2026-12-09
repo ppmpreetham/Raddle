@@ -6,7 +6,8 @@ use raddle_model::{AttributeValue, Build, ConfigurationId};
 use typed_index_collections::TiVec;
 
 use super::{
-    descriptor::{Attribute, AttributeValue as DeclaredValue, Dependency, Target, declared_with},
+    declared::declared_with,
+    descriptor::{Attribute, AttributeValue as DeclaredValue, Dependency, Target},
     entities::{
         CapabilityConflicts, ComponentId, ComponentKey, ComponentState, Conflicts, EdgeId, EdgeState, ModuleId,
         ModuleKey, ModuleState, NodeId, NodeState, PlatformState, ROOT, Replacement, Resolved, Reuse, SelectorId,

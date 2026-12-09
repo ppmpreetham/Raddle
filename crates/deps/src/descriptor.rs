@@ -1,7 +1,6 @@
 use std::fmt;
 
-use bumpalo::{Bump, collections::Vec as ArenaVec};
-use raddle_model::{Build, ConfigurationId, Declared, Exclude as DeclaredExclude, Module, ProjectId};
+use raddle_model::{AttributeValue as DeclaredValue, ConfigurationId, Exclude as DeclaredExclude, Module, ProjectId};
 
 use super::{
     config::{MODULE_SEPARATOR, WILDCARD},
@@ -98,6 +97,30 @@ impl Capability<'_> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CapabilitySelector<'a> {
+    Specific { group: &'a str, name: &'a str },
+    Feature(&'a str),
+}
+
+impl fmt::Display for CapabilitySelector<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Specific { group, name } => write!(f, "'{group}{MODULE_SEPARATOR}{name}'"),
+            Self::Feature(feature) => write!(f, "feature '{feature}'"),
+        }
+    }
+}
+
+pub fn declared_attribute((name, value): &(String, DeclaredValue)) -> Attribute<'_> {
+    let value = match value {
+        DeclaredValue::Flag(flag) => AttributeValue::Flag(*flag),
+        DeclaredValue::Number(number) => AttributeValue::Number(*number),
+        DeclaredValue::Text(text) => AttributeValue::Text(text),
+    };
+    (name, value)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IvyArtifact<'a> {
     pub name: &'a str,
     pub kind: &'a str,
@@ -185,6 +208,7 @@ pub struct Dependency<'a> {
     pub options: Options<'a>,
     pub excludes: &'a [Exclude<'a>],
     pub attributes: &'a [Attribute<'a>],
+    pub capabilities: &'a [CapabilitySelector<'a>],
 }
 
 pub type Scoped<'a> = (Dependency<'a>, &'a str);
@@ -205,79 +229,4 @@ pub struct Metadata<'a> {
     pub relocated: bool,
     pub descriptors: &'a [Descriptor<'a>],
     pub variants: &'a [Variant<'a>],
-}
-
-pub fn declared_with<'a>(
-    arena: &'a Bump,
-    build: &'a Build,
-    configuration: ConfigurationId,
-    extra: &'a [Dependency<'a>],
-) -> &'a [Dependency<'a>] {
-    let declared = declared(arena, build, configuration);
-    if extra.is_empty() {
-        return declared;
-    }
-    bumpalo::collections::Vec::from_iter_in(declared.iter().chain(extra).copied(), arena).into_bump_slice()
-}
-
-pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: ConfigurationId) -> &'a [Dependency<'a>] {
-    let configurations = build.configurations();
-    let module = |module: &'a Module, version| Target::Module {
-        module: module.into(),
-        version: Requested::Declared(version),
-    };
-    let excludes = |excludes: &'a [DeclaredExclude]| {
-        arena.alloc_slice_fill_iter(excludes.iter().map(Exclude::from)) as &[Exclude<'a>]
-    };
-    let dependencies = configurations
-        .dependencies(configuration)
-        .filter_map(|dependency| match dependency {
-            Declared::Module {
-                module: coordinates,
-                version,
-                artifact,
-                transitive,
-                changing,
-                endorse,
-                excludes: declared,
-            } => Some(Dependency {
-                target: module(coordinates, version),
-                configuration: None,
-                artifact: artifact.map(|(classifier, extension)| Artifact { classifier, extension }),
-                transitive,
-                constraint: false,
-                options: Options {
-                    changing,
-                    endorse,
-                    ..Options::default()
-                },
-                excludes: excludes(declared),
-                attributes: &[],
-            }),
-            Declared::Project(target) => Some(Dependency {
-                target: Target::Project(configurations.get(target).project()),
-                configuration: Some(target),
-                artifact: None,
-                transitive: true,
-                constraint: false,
-                options: Options::default(),
-                excludes: &[],
-                attributes: &[],
-            }),
-            Declared::Constraint {
-                module: coordinates,
-                version,
-            } => Some(Dependency {
-                target: module(coordinates, version),
-                configuration: None,
-                artifact: None,
-                transitive: false,
-                constraint: true,
-                options: Options::default(),
-                excludes: &[],
-                attributes: &[],
-            }),
-            Declared::Files(_) => None,
-        });
-    ArenaVec::from_iter_in(dependencies, arena).into_bump_slice()
 }

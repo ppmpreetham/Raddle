@@ -15,7 +15,7 @@ use typed_index_collections::{TiSlice, TiVec};
 
 pub(crate) use catalog::normalized;
 pub(crate) use catalog::{Catalog, CatalogVersion, Library};
-pub use module::{Exclude, Module, ModuleDependency};
+pub use module::{CapabilityRequest, Exclude, Module, ModuleDependency};
 pub use repository::{Credentials, IvyRepository, IvyRoot, Repository};
 pub use rules::{
     Addition, AttributeRule, AttributeSchema, CapabilityRules, ComponentDetails, ComponentRule, DependencyRules,
@@ -44,6 +44,8 @@ pub enum Declared<'a> {
         changing: bool,
         endorse: bool,
         excludes: &'a [Exclude],
+        attributes: &'a [(String, AttributeValue)],
+        capabilities: &'a [CapabilityRequest],
     },
     Project(ConfigurationId),
     Files(&'a [FilePattern]),
@@ -201,6 +203,8 @@ impl Configurations {
                 changing: false,
                 endorse: false,
                 excludes: &options.excludes,
+                attributes: &[],
+                capabilities: &[],
             }
         }))
     }

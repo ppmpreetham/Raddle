@@ -118,6 +118,7 @@ fn dependency<'a>(arena: &'a Bump, dependency: &IvyDependency<'_>, from: &str, h
         )
         .into_bump_slice(),
         attributes: &[],
+        capabilities: &[],
     }
 }
 

@@ -2,7 +2,7 @@ mod platform;
 mod strict;
 
 use super::{
-    config, descriptor,
+    config, declared, descriptor,
     descriptor::Target,
     entities,
     entities::{EdgeId, EdgeState, ModuleId, NodeId, ROOT, StrictVersions, Variant, Visited},

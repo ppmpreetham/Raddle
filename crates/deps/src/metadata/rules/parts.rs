@@ -1,20 +1,11 @@
 use bumpalo::{Bump, collections::Vec as ArenaVec};
-use raddle_model::{AttributeValue as DeclaredValue, CapabilityRules, FileRules};
+use raddle_model::{CapabilityRules, FileRules};
 
 use super::{
     config::{BACKSLASH, JAR_EXTENSION},
-    descriptor::{Attribute, AttributeValue, Capability, VariantFile},
+    descriptor::{Attribute, Capability, VariantFile},
     error::RuleError,
 };
-
-pub fn attribute((name, value): &(String, DeclaredValue)) -> Attribute<'_> {
-    let value = match value {
-        DeclaredValue::Flag(flag) => AttributeValue::Flag(*flag),
-        DeclaredValue::Number(number) => AttributeValue::Number(*number),
-        DeclaredValue::Text(text) => AttributeValue::Text(text),
-    };
-    (name, value)
-}
 
 pub fn merged<'a>(
     arena: &'a Bump,

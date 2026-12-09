@@ -79,6 +79,7 @@ pub fn pom<'a>(
             options: Options::default(),
             excludes: &[],
             attributes: &[],
+            capabilities: &[],
         };
         return Ok(arena.alloc(Metadata {
             repository,

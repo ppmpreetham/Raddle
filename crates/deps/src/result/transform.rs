@@ -16,7 +16,7 @@ use super::{
         ARTIFACT_TYPE, HEX_DIGITS, TEMPORARY_STORE, TRANSFORM_INPUT, TRANSFORM_OUTPUT, TRANSFORMED_DIR,
         TRANSFORMS_STORE, UNZIP_TRANSFORM,
     },
-    descriptor::{Attribute, AttributeValue, Coordinates},
+    descriptor::{Attribute, AttributeValue, Coordinates, declared_attribute},
     error::{Execution, Failure, Reason},
 };
 
@@ -92,15 +92,7 @@ fn concat<'s, 'v: 's>(
 }
 
 fn declared<'a>(arena: &'a Bump, attributes: &'a [(String, DeclaredValue)]) -> &'a [Attribute<'a>] {
-    let converted = attributes.iter().map(|(name, value)| {
-        let value = match value {
-            DeclaredValue::Flag(flag) => AttributeValue::Flag(*flag),
-            DeclaredValue::Number(number) => AttributeValue::Number(*number),
-            DeclaredValue::Text(text) => AttributeValue::Text(text),
-        };
-        (name.as_str(), value)
-    });
-    ArenaVec::from_iter_in(converted, arena).into_bump_slice()
+    ArenaVec::from_iter_in(attributes.iter().map(declared_attribute), arena).into_bump_slice()
 }
 
 pub fn registrations<'a>(arena: &'a Bump, transforms: &'a [Transform]) -> &'a [Registration<'a>] {

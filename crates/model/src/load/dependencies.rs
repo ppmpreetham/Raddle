@@ -15,12 +15,12 @@ use thiserror::Error;
 use toml::Spanned;
 
 use super::{
-    AttributeValue, Credentials, Exclude, IvyRepository, IvyRoot, ModuleDependency, NotationError, Repository,
-    RichVersion,
+    AttributeValue, CapabilityRequest, Credentials, Exclude, IvyRepository, IvyRoot, Module, ModuleDependency,
+    NotationError, Repository, RichVersion,
     config::{
         DEFAULT_REPOSITORY_NAME, FLAT_DIR_NAME, GOOGLE_NAME, GOOGLE_URL, GRADLE_ARTIFACT_PATTERN, GRADLE_IVY_PATTERN,
         IVY_ARTIFACT_PATTERN, IVY_REPOSITORY_NAME, JVM_PRECEDENCE, MAVEN_CENTRAL_NAME, MAVEN_CENTRAL_URL,
-        MAVEN_LOCAL_NAME, REMOTE_SCHEMES,
+        MAVEN_LOCAL_NAME, MODULE_SEPARATOR, REMOTE_SCHEMES,
     },
     dependency::{AttributeRule, AttributeSchema, Pick, Transform, TransformAction},
     name::{Configuration as ConfigurationNoun, Name},
@@ -123,6 +123,12 @@ struct DependencyTable {
     changing: bool,
     #[serde(default, rename = "endorse-strict-versions")]
     endorse_strict_versions: bool,
+    #[serde(default)]
+    attributes: IndexMap<String, AttributeValue>,
+    #[serde(default)]
+    capabilities: Vec<String>,
+    #[serde(default)]
+    features: Vec<String>,
 }
 
 #[derive(Debug, Error)]
@@ -135,8 +141,20 @@ pub enum NotationProblem {
     Options,
     #[error("Only a 'module' dependency declares a rich 'version', 'changing' or 'endorse-strict-versions'.")]
     Version,
+    #[error("Only a 'module' dependency declares 'attributes', 'capabilities' or 'features'.")]
+    Requested,
     #[error(transparent)]
     Module(#[from] NotationError),
+}
+
+fn capability(notation: &str) -> Result<Module, NotationError> {
+    let mut parts = notation.split(MODULE_SEPARATOR);
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(group), Some(name), _, None) if !group.is_empty() && !name.is_empty() => {
+            Ok(Module::new(group.to_owned(), name.to_owned()))
+        }
+        _ => Err(NotationError(notation.to_owned())),
+    }
 }
 
 impl TryFrom<DependencyTable> for DependencyNotation {
@@ -155,7 +173,14 @@ impl TryFrom<DependencyTable> for DependencyNotation {
             version,
             changing,
             endorse_strict_versions,
+            attributes,
+            capabilities,
+            features,
         } = table;
+        let requesting = !attributes.is_empty() || !capabilities.is_empty() || !features.is_empty();
+        if requesting && module.is_none() {
+            return Err(NotationProblem::Requested);
+        }
         if (version.is_some() || changing || endorse_strict_versions) && module.is_none() {
             return Err(NotationProblem::Version);
         }
@@ -168,11 +193,22 @@ impl TryFrom<DependencyTable> for DependencyNotation {
         };
         let notation = match (module, catalog, project, files) {
             (Some(module), None, None, None) => {
-                Self::Module(module.into_inner().parse::<ModuleDependency>()?.configured(
-                    (transitive, changing, endorse_strict_versions),
-                    exclude,
-                    version,
-                ))
+                let requested = capabilities
+                    .iter()
+                    .map(|notation| capability(notation).map(CapabilityRequest::Specific))
+                    .chain(
+                        features
+                            .into_iter()
+                            .map(|feature| Ok(CapabilityRequest::Feature(feature))),
+                    )
+                    .collect::<Result<Vec<_>, _>>()?;
+                Self::Module(
+                    module
+                        .into_inner()
+                        .parse::<ModuleDependency>()?
+                        .configured((transitive, changing, endorse_strict_versions), exclude, version)
+                        .requesting(attributes.into_iter().collect(), requested),
+                )
             }
             (None, Some((entry, alias)), None, None) => Self::Catalog {
                 entry,

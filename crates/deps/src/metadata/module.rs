@@ -12,8 +12,8 @@ use super::{
         LEGACY_USAGES, LIBRARY_ELEMENTS_ATTRIBUTE, REGULAR_PLATFORM, STATUS_ATTRIBUTE, USAGE_ATTRIBUTE, WILDCARD,
     },
     descriptor::{
-        Artifact, Attribute, AttributeValue, Capability, Coordinates, Dependency, Exclude, Options, Pin, Target,
-        Variant, VariantFile,
+        Artifact, Attribute, AttributeValue, Capability, CapabilitySelector, Coordinates, Dependency, Exclude, Options,
+        Pin, Target, Variant, VariantFile,
     },
     version::{Requested, Rich},
 };
@@ -104,6 +104,13 @@ impl<'a> Arena<'a> {
             group: named(exclude.group),
             module: named(exclude.module),
         });
+        let mut capabilities = ArenaVec::with_capacity_in(dependency.requested_capabilities.len(), self.0);
+        for capability in dependency.requested_capabilities {
+            capabilities.push(CapabilitySelector::Specific {
+                group: self.defined(capability.group, "group", at)?,
+                name: self.defined(capability.name, "name", at)?,
+            });
+        }
         Ok(Dependency {
             target: Target::Module {
                 module: Coordinates { group, name },
@@ -119,6 +126,7 @@ impl<'a> Arena<'a> {
             },
             excludes: ArenaVec::from_iter_in(excludes, self.0).into_bump_slice(),
             attributes: self.attributes(dependency.attributes),
+            capabilities: capabilities.into_bump_slice(),
         })
     }
 
@@ -185,6 +193,7 @@ impl<'a> Arena<'a> {
                 options: Options::default(),
                 excludes: &[],
                 attributes: &[],
+                capabilities: &[],
             });
         }
         let listed = if dependencies.is_empty() {

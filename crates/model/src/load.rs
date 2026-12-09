@@ -25,10 +25,10 @@ use file::{BuildFile, SettingsFile};
 use plugin::{Convention, Plugin};
 
 use super::{
-    AttributeValue, Build, Builtin, CatalogError, Configuration, ConfigurationId, Configurations, Credentials, Exclude,
-    FilePattern, FileSource, IvyRepository, IvyRoot, LoadError, LoadErrorKind, Module, ModuleDependency, NotationError,
-    Path, ProjectId, Projects, Properties, ReferenceError, Relation, Repository, StartParameter, TaskId, TaskSpec,
-    Tasks, action,
+    AttributeValue, Build, Builtin, CapabilityRequest, CatalogError, Configuration, ConfigurationId, Configurations,
+    Credentials, Exclude, FilePattern, FileSource, IvyRepository, IvyRoot, LoadError, LoadErrorKind, Module,
+    ModuleDependency, NotationError, Path, ProjectId, Projects, Properties, ReferenceError, Relation, Repository,
+    StartParameter, TaskId, TaskSpec, Tasks, action,
     config::{self, BUILD_FILE, BUILD_SRC, CATALOG_FILE, DEFAULT_STATUS, INTEGRATION_STATUS, SETTINGS_FILE},
     dependency::{self, Catalog, CatalogVersion, Dependency, Library, Options, RichVersion, VersionConstraint},
     error::{self, Source},

@@ -128,3 +128,90 @@ fn capability_conflicts_resolve_like_gradle() {
     );
     assert_fixture_snapshot!(CAPABILITIES, format!("{report}\n{files}\n"));
 }
+
+const REQUESTED: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/lib/1/lib-1.pom
+    <project>
+      <!-- do_not_remove: published-with-gradle-metadata -->
+      <groupId>g</groupId><artifactId>lib</artifactId><version>1</version>
+    </project>
+    --- repo/g/lib/1/lib-1.module
+    {
+      "formatVersion": "1.1",
+      "component": { "group": "g", "module": "lib", "version": "1" },
+      "variants": [
+        {
+          "name": "runtimeElements",
+          "attributes": { "org.gradle.usage": "java-runtime" },
+          "files": [{ "name": "lib-1.jar", "url": "lib-1.jar" }]
+        },
+        {
+          "name": "testFixturesRuntimeElements",
+          "attributes": { "org.gradle.usage": "java-runtime" },
+          "capabilities": [{ "group": "g", "name": "lib-test-fixtures", "version": "1" }],
+          "dependencies": [
+            {
+              "group": "g",
+              "module": "lib",
+              "version": { "requires": "1" },
+              "requestedCapabilities": [{ "group": "g", "name": "lib-extras" }]
+            }
+          ],
+          "files": [{ "name": "lib-1-test-fixtures.jar", "url": "lib-1-test-fixtures.jar" }]
+        },
+        {
+          "name": "extrasRuntimeElements",
+          "attributes": { "org.gradle.usage": "java-runtime" },
+          "capabilities": [{ "group": "g", "name": "lib-extras", "version": "1" }],
+          "files": [{ "name": "lib-1-extras.jar", "url": "lib-1-extras.jar" }]
+        }
+      ]
+    }
+    --- repo/g/lib/1/lib-1.jar
+    lib
+    --- repo/g/lib/1/lib-1-test-fixtures.jar
+    fixtures
+    --- repo/g/lib/1/lib-1-extras.jar
+    extras
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.plain]
+    [configurations.feature]
+    [configurations.specific]
+    [configurations.missing]
+    [dependencies]
+    plain = ["g:lib:1"]
+    feature = [{ module = "g:lib:1", features = ["test-fixtures"] }]
+    specific = [{ module = "g:lib:1", capabilities = ["g:lib-extras:1"] }]
+    missing = [{ module = "g:lib:1", capabilities = ["g:lib-docs", "g:lib-sources"] }]
+"#};
+
+#[test]
+fn requested_capabilities_select_variants_like_gradle() {
+    let dir = unpack(REQUESTED).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let configurations = build.configurations();
+    let files = configurations
+        .of(Projects::ROOT)
+        .map(|id| match raddle_deps::files(&build, id) {
+            Ok(files) => {
+                let names = files
+                    .iter()
+                    .filter_map(|file| match file {
+                        raddle_deps::File::Path(path) => {
+                            path.file_name().map(|name| name.to_string_lossy().into_owned())
+                        }
+                        raddle_deps::File::Pattern(..) => None,
+                    })
+                    .collect::<Vec<_>>();
+                format!("{}: {}", configurations.get(id).name(), names.join(" "))
+            }
+            Err(error) => std::iter::successors(std::error::Error::source(&error), |&cause| cause.source())
+                .fold(error.to_string(), |message, cause| format!("{message}\n> {cause}")),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_fixture_snapshot!(REQUESTED, format!("{files}\n"));
+}

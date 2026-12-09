@@ -118,6 +118,8 @@ pub(super) struct DependencyJson<'a> {
     pub(super) third_party_compatibility: Option<CompatibilityJson<'a>>,
     #[serde(default)]
     pub(super) endorse_strict_versions: bool,
+    #[serde(default, borrow)]
+    pub(super) requested_capabilities: Vec<CapabilityJson<'a>>,
 }
 
 #[derive(Deserialize)]

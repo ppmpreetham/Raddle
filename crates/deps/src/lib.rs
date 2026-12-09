@@ -1,5 +1,6 @@
 mod builder;
 mod config;
+mod declared;
 mod descriptor;
 mod error;
 mod metadata;

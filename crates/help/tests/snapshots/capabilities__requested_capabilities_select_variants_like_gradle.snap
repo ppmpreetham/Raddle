@@ -1,0 +1,13 @@
+---
+source: crates/help/tests/capabilities.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/lib/1/lib-1.pom\n<project>\n  <!-- do_not_remove: published-with-gradle-metadata -->\n  <groupId>g</groupId><artifactId>lib</artifactId><version>1</version>\n</project>\n--- repo/g/lib/1/lib-1.module\n{\n  \"formatVersion\": \"1.1\",\n  \"component\": { \"group\": \"g\", \"module\": \"lib\", \"version\": \"1\" },\n  \"variants\": [\n    {\n      \"name\": \"runtimeElements\",\n      \"attributes\": { \"org.gradle.usage\": \"java-runtime\" },\n      \"files\": [{ \"name\": \"lib-1.jar\", \"url\": \"lib-1.jar\" }]\n    },\n    {\n      \"name\": \"testFixturesRuntimeElements\",\n      \"attributes\": { \"org.gradle.usage\": \"java-runtime\" },\n      \"capabilities\": [{ \"group\": \"g\", \"name\": \"lib-test-fixtures\", \"version\": \"1\" }],\n      \"dependencies\": [\n        {\n          \"group\": \"g\",\n          \"module\": \"lib\",\n          \"version\": { \"requires\": \"1\" },\n          \"requestedCapabilities\": [{ \"group\": \"g\", \"name\": \"lib-extras\" }]\n        }\n      ],\n      \"files\": [{ \"name\": \"lib-1-test-fixtures.jar\", \"url\": \"lib-1-test-fixtures.jar\" }]\n    },\n    {\n      \"name\": \"extrasRuntimeElements\",\n      \"attributes\": { \"org.gradle.usage\": \"java-runtime\" },\n      \"capabilities\": [{ \"group\": \"g\", \"name\": \"lib-extras\", \"version\": \"1\" }],\n      \"files\": [{ \"name\": \"lib-1-extras.jar\", \"url\": \"lib-1-extras.jar\" }]\n    }\n  ]\n}\n--- repo/g/lib/1/lib-1.jar\nlib\n--- repo/g/lib/1/lib-1-test-fixtures.jar\nfixtures\n--- repo/g/lib/1/lib-1-extras.jar\nextras\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.plain]\n[configurations.feature]\n[configurations.specific]\n[configurations.missing]\n[dependencies]\nplain = [\"g:lib:1\"]\nfeature = [{ module = \"g:lib:1\", features = [\"test-fixtures\"] }]\nspecific = [{ module = \"g:lib:1\", capabilities = [\"g:lib-extras:1\"] }]\nmissing = [{ module = \"g:lib:1\", capabilities = [\"g:lib-docs\", \"g:lib-sources\"] }]\n"
+---
+feature: lib-1-test-fixtures.jar lib-1-extras.jar
+Could not resolve all files for configuration ':missing'.
+> Could not resolve g:lib:1.
+> Unable to find a variant of 'g:lib:1' with the requested capabilities: ['g:lib-docs', 'g:lib-sources']:
+   - Variant 'runtimeElements' provides 'g:lib:1'
+   - Variant 'testFixturesRuntimeElements' provides 'g:lib-test-fixtures:1'
+   - Variant 'extrasRuntimeElements' provides 'g:lib-extras:1'
+plain: lib-1.jar
+specific: lib-1-extras.jar

@@ -1,6 +1,7 @@
 use super::{
     config::{CATEGORY_ATTRIBUTE, REGULAR_PLATFORM},
-    descriptor::{AttributeValue, Dependency, Options, Pin, PlatformId, Target, declared},
+    declared::declared,
+    descriptor::{AttributeValue, Dependency, Options, Pin, PlatformId, Target},
     entities::{
         ComponentId, ComponentKey, EdgeId, EdgeState, ModuleId, ModuleKey, NodeId, ROOT, Resolved, StrictVersions,
         Variant,
@@ -49,6 +50,7 @@ impl<'a> ResolveState<'a> {
             options: Options::default(),
             excludes: &[],
             attributes: PLATFORM_CATEGORY,
+            capabilities: &[],
         });
         bumpalo::collections::Vec::from_iter_in(dependencies.iter().copied().chain(added), self.arena).into_bump_slice()
     }
@@ -258,5 +260,6 @@ fn aligned<'a>(target: PlatformId<'a>, platform: PlatformId<'a>, forced: bool, c
         },
         excludes: &[],
         attributes: &[],
+        capabilities: &[],
     }
 }

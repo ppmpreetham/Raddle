@@ -3,7 +3,7 @@ use std::{fmt, str::FromStr};
 use serde::Deserialize;
 
 use super::{
-    Declared, NotationError, RichVersion, VersionConstraint,
+    AttributeValue, Declared, NotationError, RichVersion, VersionConstraint,
     config::{ARTIFACT_SEPARATOR, MODULE_SEPARATOR},
 };
 
@@ -56,6 +56,12 @@ impl Exclude {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CapabilityRequest {
+    Specific(Module),
+    Feature(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleDependency {
     module: Module,
     version: VersionConstraint,
@@ -65,6 +71,8 @@ pub struct ModuleDependency {
     changing: bool,
     endorse: bool,
     excludes: Vec<Exclude>,
+    attributes: Vec<(String, AttributeValue)>,
+    capabilities: Vec<CapabilityRequest>,
 }
 
 impl ModuleDependency {
@@ -78,11 +86,23 @@ impl ModuleDependency {
             changing: self.changing,
             endorse: self.endorse,
             excludes: &self.excludes,
+            attributes: &self.attributes,
+            capabilities: &self.capabilities,
         }
     }
 
     pub(crate) fn into_target(self) -> (Module, VersionConstraint) {
         (self.module, self.version)
+    }
+
+    pub(crate) fn requesting(
+        mut self,
+        attributes: Vec<(String, AttributeValue)>,
+        capabilities: Vec<CapabilityRequest>,
+    ) -> Self {
+        self.attributes = attributes;
+        self.capabilities = capabilities;
+        self
     }
 
     pub(crate) fn configured(
@@ -130,6 +150,8 @@ impl FromStr for ModuleDependency {
             changing: false,
             endorse: false,
             excludes: Vec::new(),
+            attributes: Vec::new(),
+            capabilities: Vec::new(),
         })
     }
 }

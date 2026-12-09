@@ -18,7 +18,7 @@ use raddle_model::{Build, ConfigurationId};
 
 use descriptor::Dependency;
 
-use super::{config, descriptor, error, metadata, repository, version};
+use super::{config, declared, descriptor, error, metadata, repository, version};
 
 pub use entities::{ComponentId, ComponentKey, EdgeId, NodeId, ROOT};
 pub use result::{Resolution, Visit};
