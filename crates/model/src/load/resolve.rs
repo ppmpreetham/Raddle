@@ -9,14 +9,17 @@ use itertools::{Either, Itertools};
 use strum::IntoEnumIterator;
 use typed_index_collections::{TiSlice, TiVec};
 
+mod context;
+
+use context::Context;
+
 use super::{
     Builtin, ConfigurationId, Configurations, Convention, FileSource, LoadError, LoadErrorKind, Path, Plugin,
     ProjectId, Projects, Properties, ReferenceError, Relation, TaskId, TaskSpec, Tasks,
     apply::{self, TaskFiles},
-    config::{DEFAULT_VERSION, VERSION},
-    dependency,
+    config, dependency,
     error::Source,
-    file::{self, Invalid, Reference, Relations, Resolve, TaskFile, UnknownProperty, Unresolved},
+    file::{self, Invalid, Reference, Relations, TaskFile, UnknownProperty, Unresolved},
 };
 
 type Column<T> = TiVec<TaskId, T>;
@@ -142,45 +145,6 @@ fn wired(spec: &TaskSpec, configurations: &Configurations) -> impl Iterator<Item
             Either::Right(build_dependencies(configurations, *configuration).into_iter())
         }
     })
-}
-
-struct Context<'a> {
-    projects: &'a Projects,
-    properties: &'a Properties,
-    project: &'a TiSlice<TaskId, ProjectId>,
-    path: &'a TiSlice<TaskId, Path>,
-    configurations: &'a Configurations,
-    owner: ProjectId,
-}
-
-impl Resolve for Context<'_> {
-    fn task(&self, reference: &Reference) -> Result<TaskId, Unresolved> {
-        located_reference(
-            reference,
-            task(self.projects, self.project, self.path, self.owner, reference.get_ref()),
-        )
-    }
-
-    fn archives_name(&self) -> &str {
-        self.projects.name(self.owner)
-    }
-
-    fn archive_version(&self) -> Option<&str> {
-        self.properties
-            .get(self.owner, VERSION)
-            .filter(|&version| version != DEFAULT_VERSION)
-    }
-
-    fn configuration(&self, reference: &Reference) -> Result<ConfigurationId, Unresolved> {
-        let name = reference.get_ref();
-        located_reference(
-            reference,
-            self.configurations
-                .of(self.owner)
-                .find(|&id| self.configurations.get(id).name() == name)
-                .ok_or_else(|| ReferenceError::Configuration(name.to_owned())),
-        )
-    }
 }
 
 fn located_reference<T>(reference: &Reference, found: Result<T, ReferenceError>) -> Result<T, Unresolved> {
