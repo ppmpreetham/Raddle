@@ -209,10 +209,6 @@ impl<'b> Repositories<'b> {
         }
     }
 
-    pub fn roots(&self) -> impl Iterator<Item = (usize, Result<Root<'_>, Failure>)> {
-        (0..self.declared.len()).map(|index| (index, self.root(index)))
-    }
-
     pub fn roots_for(
         &self,
         module: (&str, &str),

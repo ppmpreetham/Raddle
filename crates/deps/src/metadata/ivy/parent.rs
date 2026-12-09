@@ -95,7 +95,7 @@ impl Extends<'_> {
             return Ok((document, path, false));
         }
         let key = (self.organisation, self.module, self.revision);
-        for (index, root) in repositories.roots() {
+        for (index, root) in repositories.roots_for((self.organisation, self.module), Some(self.revision)) {
             let Some(candidates) = repository::ivy_descriptors(
                 root.map_err(|_| Failure::Local(self.describe()))?,
                 self.organisation,

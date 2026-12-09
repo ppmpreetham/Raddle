@@ -163,20 +163,23 @@ impl<'b> Filters<'b> {
     }
 
     pub fn allows(&self, index: usize, module: (&str, &str), version: Option<&str>) -> Result<bool, String> {
-        let Some(filter) = self.filters.get(index) else {
-            return Ok(true);
-        };
-        let filter = filter.as_ref().map_err(ToOwned::to_owned)?;
-        if filter.skipped {
+        let filter = self
+            .filters
+            .get(index)
+            .map(Result::as_ref)
+            .transpose()
+            .map_err(ToOwned::to_owned)?;
+        if filter.is_some_and(|filter| filter.skipped) {
             return Ok(false);
         }
-        let mut includes = !filter.includes.is_empty();
-        let mut included = filter
-            .includes
+        let (own_includes, own_excludes) = filter.map_or((&[][..], &[][..]), |filter| {
+            (filter.includes.as_slice(), filter.excludes.as_slice())
+        });
+        let mut includes = !own_includes.is_empty();
+        let mut included = own_includes
             .iter()
             .any(|matcher| matcher.matches(true, module, version));
-        let mut excluded = filter
-            .excludes
+        let mut excluded = own_excludes
             .iter()
             .any(|matcher| matcher.matches(false, module, version));
         for compiled in &self.exclusive {
@@ -188,7 +191,7 @@ impl<'b> Filters<'b> {
                 excluded |= exclusive.iter().any(|matcher| matcher.matches(false, module, version));
             }
         }
-        let released = match (filter.maven, version) {
+        let released = match (filter.map_or(MavenContent::All, |filter| filter.maven), version) {
             (MavenContent::ReleasesOnly, Some(version)) => !is_snapshot(version),
             (MavenContent::SnapshotsOnly, Some(version)) => is_snapshot(version),
             (MavenContent::All, _) | (_, None) => true,

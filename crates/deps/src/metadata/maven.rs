@@ -158,7 +158,7 @@ fn notation(group: &str, artifact: &str, version: &str) -> String {
 
 fn find_pom(repositories: &Repositories<'_>, group: &str, artifact: &str, version: &str) -> Result<PathBuf, Failure> {
     let mut locations = Vec::new();
-    for (index, root) in repositories.roots() {
+    for (index, root) in repositories.roots_for((group, artifact), Some(version)) {
         let Some(location) = root
             .ok()
             .and_then(|root| repository::pom(root, group, artifact, version))
