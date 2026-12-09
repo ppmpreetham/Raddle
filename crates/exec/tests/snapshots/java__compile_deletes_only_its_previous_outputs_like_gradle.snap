@@ -1,0 +1,7 @@
+---
+source: crates/exec/tests/java.rs
+description: "--- build.toml\nplugins = [\"java\"]\n--- src/main/java/One.java\nclass One {}\n--- src/main/java/Two.java\nclass Two {}\n"
+---
+1 actionable task: 1 executed
+1 actionable task: 1 executed
+["Foreign.txt", "One.class"]

@@ -92,6 +92,12 @@ pub enum ActionError {
     NoToolchain,
     #[error("Could not determine the Java version of '{}'.", .home.display())]
     ToolchainVersion { home: PathBuf },
+    #[error("Could not create directory '{}'.", .path.display())]
+    CreateDirectory {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error("Could not write options file '{}'.", .path.display())]
     ArgumentsFile {
         path: PathBuf,

@@ -71,7 +71,7 @@ raddle build -x test --parallel --continue
 - [ ] dependency management: buildscript and plugin resolution
 - [ ] publishing: `maven-publish`, `ivy-publish`
 - [x] `java` plugin: `main` and `test` source sets with `compileJava`, `processResources`, `classes`, `jar`, `compileTestJava`, `processTestResources`, `testClasses`, the `implementation`, `compileOnly`, `runtimeOnly`, `annotationProcessor`, classpath and `apiElements`/`runtimeElements` configurations with jvm attributes, `assemble` building the jar, task types `JavaCompile` (javac from `JAVA_HOME` or the `PATH` with gradle's arguments file, `source`, `classpath`, `destination-directory`, `options.annotation-processor-path`, `options.header-output-directory`, `options.generated-source-output-directory`, `options.compiler-args`) and `Jar` with its manifest
-- [ ] java compilation: incremental compile, `release`, source and target compatibility, modules, `javadoc`, `buildNeeded`, `buildDependents`
+- [ ] java compilation: incremental compile, `release`, source and target compatibility, modules, `javadoc`, cross-project `buildNeeded` and `buildDependents`
 - [ ] `test`: test execution, junit and testng, reports
 - [ ] `application` plugin
 - [ ] java toolchains

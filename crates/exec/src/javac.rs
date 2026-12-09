@@ -4,7 +4,7 @@ use std::{
     ffi::OsString,
     fmt,
     fs::{self, File},
-    io::{self, BufWriter, ErrorKind, Write},
+    io::{self, BufWriter, Write},
     iter,
     marker::PhantomData,
     path::{Path, PathBuf},
@@ -171,13 +171,14 @@ pub fn command(
         return Err(ActionError::CompilerArguments(reason));
     }
     let (javac, version) = toolchain()?;
-    let destination = dir.join(compile.destination.as_ref());
-    let [generated, headers] = [&compile.generated, &compile.headers]
-        .map(|directory| directory.as_ref().map(|directory| dir.join(directory.as_ref())));
-    iter::once(&destination)
-        .chain(&generated)
-        .chain(&headers)
-        .try_for_each(|directory| recreated(directory))?;
+    let destination = created(dir.join(compile.destination.as_ref()))?;
+    let [generated, headers] = [&compile.generated, &compile.headers].map(|directory| {
+        directory
+            .as_ref()
+            .map(|directory| created(dir.join(directory.as_ref())))
+            .transpose()
+    });
+    let (generated, headers) = (generated?, headers?);
     let sources = fingerprint::files(fingerprint::roots(context, dir, &compile.source)?)?;
     let classpath = entries(fingerprint::roots(context, dir, &compile.classpath)?)?;
     let processors = entries(fingerprint::roots(context, dir, &compile.processors)?)?;
@@ -258,18 +259,14 @@ fn language(version: &str) -> Option<Version> {
     Some(Version(major))
 }
 
-fn recreated(directory: &Path) -> Result<(), ActionError> {
-    let removed = match fs::remove_dir_all(directory) {
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-        removed => removed,
-    };
-    removed
-        .and_then(|()| fs::create_dir_all(directory))
-        .map_err(|source| ActionError::Remove {
-            path: directory.to_path_buf(),
-            directory: true,
+fn created(directory: PathBuf) -> Result<PathBuf, ActionError> {
+    match fs::create_dir_all(&directory) {
+        Ok(()) => Ok(directory),
+        Err(source) => Err(ActionError::CreateDirectory {
+            path: directory,
             source,
-        })
+        }),
+    }
 }
 
 fn entries(roots: Vec<Root<'_>>) -> Result<Vec<PathBuf>, ActionError> {

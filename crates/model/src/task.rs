@@ -1,4 +1,4 @@
-use std::{borrow::Cow, iter::Peekable, time::Duration};
+use std::{borrow::Cow, fmt, iter::Peekable, time::Duration};
 
 use enum_map::{Enum, EnumMap};
 use raddle_rows::Rows;
@@ -152,7 +152,7 @@ impl TaskSpec {
         }
     }
 
-    pub(crate) fn builtin_spec(builtin: Builtin, project: &str, has_children: bool) -> Self {
+    pub(crate) fn builtin_spec(builtin: Builtin, project: impl fmt::Display, has_children: bool) -> Self {
         Self {
             description: Some(builtin.description(project, has_children)),
             group: Some(Cow::Borrowed(HELP_GROUP)),

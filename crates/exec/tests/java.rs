@@ -122,3 +122,28 @@ fn compiler_failures_and_rejected_arguments_fail_like_gradle() {
         [compile, rejected, format!("processResources [{empty}]")].join("\n")
     );
 }
+
+const STALE: &str = indoc! {r#"
+    --- build.toml
+    plugins = ["java"]
+    --- src/main/java/One.java
+    class One {}
+    --- src/main/java/Two.java
+    class Two {}
+"#};
+
+#[test]
+fn compile_deletes_only_its_previous_outputs_like_gradle() {
+    let dir = unpack(STALE).expect("fixture unpacks");
+    let classes = dir.path().join("build/classes/java/main");
+    let first = summary(dir.path(), &["compileJava"], &[]);
+    fs::write(classes.join("Foreign.txt"), "kept").expect("foreign file is written");
+    fs::remove_file(dir.path().join("src/main/java/Two.java")).expect("source is removable");
+    let second = summary(dir.path(), &["compileJava"], &[]);
+    let mut left = fs::read_dir(&classes)
+        .expect("classes are listed")
+        .map(|entry| entry.expect("entry reads").file_name().to_string_lossy().into_owned())
+        .collect::<Vec<_>>();
+    left.sort_unstable();
+    assert_fixture_snapshot!(STALE, format!("{first}\n{second}\n{left:?}"));
+}

@@ -218,7 +218,7 @@ impl Builtin {
     }
 
     #[must_use]
-    pub fn description(self, project: &str, has_children: bool) -> Cow<'static, str> {
+    pub fn description(self, project: impl fmt::Display, has_children: bool) -> Cow<'static, str> {
         match (self, has_children) {
             (Self::Dependencies, _) => Cow::Owned(format!("Displays all dependencies declared in {project}.")),
             (Self::DependencyInsight, _) => {

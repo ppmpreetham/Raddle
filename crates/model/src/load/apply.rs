@@ -30,48 +30,36 @@ const fn fragment(plugin: Plugin) -> &'static str {
     }
 }
 
-fn parsed(plugin: Plugin) -> Fragment {
-    toml::from_str(fragment(plugin)).expect("built-in plugins are valid build fragments")
-}
-
-pub fn apply(plugins: &[Plugin], declared: TaskFiles) -> Result<TaskFiles, Name<Task>> {
-    merged(
-        plugins.iter().flat_map(|&plugin| parsed(plugin).tasks),
-        declared,
-        TaskFile::declares_type,
-        TaskFile::configure,
-    )
-}
-
-pub fn configurations(plugins: &[Plugin], declared: ConfigurationFiles) -> ConfigurationFiles {
-    let applied = plugins.iter().flat_map(|&plugin| parsed(plugin).configurations);
-    merged(applied, declared, |_| false, ConfigurationFile::configure).unwrap_or_default()
-}
-
-fn merged<K: Ord, V>(
-    applied: impl Iterator<Item = (K, V)>,
-    declared: BTreeMap<K, V>,
-    replaces: impl Fn(&V) -> bool,
-    configure: impl Fn(V, V) -> V,
-) -> Result<BTreeMap<K, V>, K> {
-    let mut merged = BTreeMap::new();
-    applied.for_each(|(name, value)| {
-        let value = match merged.remove(&name) {
-            Some(base) => configure(base, value),
-            None => value,
-        };
-        merged.insert(name, value);
+pub fn apply(
+    plugins: &[Plugin],
+    tasks: TaskFiles,
+    configurations: ConfigurationFiles,
+) -> Result<(TaskFiles, ConfigurationFiles), Name<Task>> {
+    let (mut applied, mut configured) = (TaskFiles::new(), ConfigurationFiles::new());
+    plugins.iter().for_each(|&plugin| {
+        let fragment: Fragment = toml::from_str(fragment(plugin)).expect("built-in plugins are valid build fragments");
+        merge(&mut configured, fragment.configurations, ConfigurationFile::configure);
+        merge(&mut applied, fragment.tasks, TaskFile::configure);
     });
-    declared.into_iter().try_for_each(|(name, value)| {
-        let value = match merged.remove(&name) {
-            Some(_) if replaces(&value) => return Err(name),
+    let (retyped, tasks): (TaskFiles, TaskFiles) = tasks
+        .into_iter()
+        .partition(|(name, task)| task.declares_type() && applied.contains_key(name));
+    if let Some((name, _)) = retyped.into_iter().next() {
+        return Err(name);
+    }
+    merge(&mut configured, configurations, ConfigurationFile::configure);
+    merge(&mut applied, tasks, TaskFile::configure);
+    Ok((applied, configured))
+}
+
+fn merge<K: Ord, V>(into: &mut BTreeMap<K, V>, values: BTreeMap<K, V>, configure: impl Fn(V, V) -> V) {
+    values.into_iter().for_each(|(name, value)| {
+        let value = match into.remove(&name) {
             Some(base) => configure(base, value),
             None => value,
         };
-        merged.insert(name, value);
-        Ok(())
-    })?;
-    Ok(merged)
+        into.insert(name, value);
+    });
 }
 
 pub fn clean_rule(target: &str) -> Option<String> {
@@ -91,11 +79,14 @@ pub fn clean_rule(target: &str) -> Option<String> {
 mod tests {
     use strum::IntoEnumIterator;
 
-    use super::{Plugin, clean_rule, parsed};
+    use super::{Fragment, Plugin, clean_rule, fragment};
 
     #[test]
     fn built_in_plugins_parse() {
-        assert!(Plugin::iter().all(|plugin| plugin == Plugin::JvmEcosystem || !parsed(plugin).tasks.is_empty()));
+        assert!(Plugin::iter().all(|plugin| {
+            toml::from_str::<Fragment>(fragment(plugin))
+                .is_ok_and(|parsed| plugin == Plugin::JvmEcosystem || !parsed.tasks.is_empty())
+        }));
     }
 
     #[test]

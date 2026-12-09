@@ -73,7 +73,7 @@ struct TypedProperties {
     source: Option<Vec<FileNotation<FilePattern>>>,
     classpath: Notations,
     destination_directory: Option<String>,
-    options: Option<Box<OptionsFile>>,
+    options: Option<OptionsFile>,
 }
 
 impl TypedProperties {
@@ -160,7 +160,7 @@ impl TypedProperties {
                         header_output_directory,
                         generated_source_output_directory,
                         compiler_args,
-                    } = options.map_or_else(OptionsFile::default, |options| *options);
+                    } = options.unwrap_or_default();
                     action(Action::JavaCompile(Compile {
                         source: source
                             .into_iter()

@@ -39,6 +39,7 @@ struct TaskRun<'a> {
     action: &'a Action,
     build: &'a Build,
     session: &'a Session,
+    previous: Option<&'a Record>,
 }
 
 pub fn run<'a>(build: &'a Build, job: Job, shared: Shared<'_, 'a>) -> Done<'a> {
@@ -58,6 +59,7 @@ pub fn run<'a>(build: &'a Build, job: Job, shared: Shared<'_, 'a>) -> Done<'a> {
         action,
         build,
         session: shared.session,
+        previous,
     };
     let result = check(&run, previous.filter(|_| !rerun), shared.files)
         .and_then(|check| match check {
@@ -153,6 +155,7 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
             operations::zip(dir, fingerprint::roots((build, session), dir, from)?, archive, manifest)?
         }
         Action::JavaCompile(compile) => {
+            fingerprint::clean(dir, run.previous)?;
             let (process, javac) = javac::command((build, session), dir, task.name().unwrap_or_default(), compile)?;
             spawn(
                 (process, &javac.display()),

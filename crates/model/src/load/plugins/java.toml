@@ -46,6 +46,16 @@ depends-on = ["compileTestJava", "processTestResources"]
 [tasks.assemble]
 depends-on = ["jar"]
 
+[tasks.buildNeeded]
+description = "Assembles and tests this project and all projects it depends on."
+group = "build"
+depends-on = ["build"]
+
+[tasks.buildDependents]
+description = "Assembles and tests this project and all projects that depend on it."
+group = "build"
+depends-on = ["build"]
+
 [configurations.implementation]
 description = "Implementation dependencies for the 'main' feature."
 can-be-resolved = false

@@ -20,15 +20,20 @@ use super::{
 
 type Column<T> = TiVec<TaskId, T>;
 
+#[derive(Clone, Copy)]
 enum Draft {
-    File(TaskFile),
-    Ready(TaskSpec),
+    File,
+    Builtin(Builtin),
+    Rule(TaskId),
 }
+
+type Slot = (Draft, Option<TaskFile>);
 
 pub struct Declared {
     project: Column<ProjectId>,
     path: Column<Path>,
     drafts: Column<Draft>,
+    files: Vec<TaskFile>,
 }
 
 pub fn declare(
@@ -37,16 +42,29 @@ pub fn declare(
     plugins: &TiSlice<ProjectId, Vec<Plugin>>,
 ) -> Result<Declared, LoadError> {
     let mut first = 0;
+    let mut files = Vec::new();
     let (project, path, drafts) = tasks
         .into_iter_enumerated()
         .map(|(id, tasks)| {
             let declared = declare_project(projects, id, tasks, &plugins[id], first)?;
             first += declared.len();
-            Ok::<_, LoadError>(declared.into_iter().map(move |(path, draft)| (id, path, draft)))
+            Ok::<_, LoadError>(declared.into_iter().map(move |(path, slot)| (id, path, slot)))
         })
         .flatten_ok()
-        .process_results(|declared| declared.multiunzip())?;
-    Ok(Declared { project, path, drafts })
+        .process_results(|declared| {
+            declared
+                .map(|(id, path, (draft, file))| {
+                    files.extend(file);
+                    (id, path, draft)
+                })
+                .multiunzip()
+        })?;
+    Ok(Declared {
+        project,
+        path,
+        drafts,
+        files,
+    })
 }
 
 impl Declared {
@@ -63,7 +81,13 @@ impl Declared {
         configurations: &Configurations,
         sources: &mut TiVec<ProjectId, Option<Source>>,
     ) -> Result<Tasks, LoadError> {
-        let Self { project, path, drafts } = self;
+        let Self {
+            project,
+            path,
+            drafts,
+            files,
+        } = self;
+        let mut files = files.into_iter();
         let (spec, mut relations): (Column<_>, Column<Relations>) = drafts
             .into_iter_enumerated()
             .map(|(task, draft)| {
@@ -76,11 +100,19 @@ impl Declared {
                     owner,
                 };
                 let (spec, mut relations) = match draft {
-                    Draft::Ready(spec) => (spec, EnumMap::default()),
-                    Draft::File(file) => file::split(file, &context).map_err(|invalid| {
-                        let source = sources[owner].take().expect("task files come from a build file");
-                        located(invalid, &path[task], source)
-                    })?,
+                    Draft::Builtin(builtin) => {
+                        let has_children = !projects.children(owner).is_empty();
+                        let spec = TaskSpec::builtin_spec(builtin, projects.display(owner), has_children);
+                        (spec, EnumMap::default())
+                    }
+                    Draft::Rule(target) => (TaskSpec::clean_rule(target), EnumMap::default()),
+                    Draft::File => {
+                        let file = files.next().expect("every file draft owns a task file");
+                        file::split(file, &context).map_err(|invalid| {
+                            let source = sources[owner].take().expect("task files come from a build file");
+                            located(invalid, &path[task], source)
+                        })?
+                    }
                 };
                 relations[Relation::DependsOn].extend(wired(&spec, configurations));
                 relations.values_mut().for_each(|related| {
@@ -184,20 +216,17 @@ fn declare_project(
     tasks: TaskFiles,
     plugins: &[Plugin],
     first: usize,
-) -> Result<Vec<(Path, Draft)>, LoadError> {
-    let mut declared = apply::apply(plugins, tasks)
-        .map_err(|name| LoadError::from(LoadErrorKind::DuplicateTask(Cow::Owned(name.into_string()))))?
+) -> Result<Vec<(Path, Slot)>, LoadError> {
+    let mut declared = tasks
         .into_iter()
-        .map(|(name, task)| (Cow::Owned(name.into_string()), Draft::File(task)))
-        .collect::<BTreeMap<_, _>>();
-    let display = projects.display(project).to_string();
-    let has_children = !projects.children(project).is_empty();
+        .map(|(name, task)| (Cow::Owned(name.into_string()), (Draft::File, Some(task))))
+        .collect::<BTreeMap<_, Slot>>();
     Builtin::iter().try_for_each(|builtin| match declared.entry(Cow::Borrowed(builtin.name())) {
         Entry::Occupied(_) => Err(LoadError::from(LoadErrorKind::DuplicateTask(Cow::Borrowed(
             builtin.name(),
         )))),
         Entry::Vacant(slot) => {
-            slot.insert(Draft::Ready(TaskSpec::builtin_spec(builtin, &display, has_children)));
+            slot.insert((Draft::Builtin(builtin), None));
             Ok(())
         }
     })?;
@@ -214,7 +243,7 @@ fn declare_project(
         .collect())
 }
 
-fn rules(declared: &[(Cow<'static, str>, Draft)], first: usize) -> Vec<(Cow<'static, str>, Draft)> {
+fn rules(declared: &[(Cow<'static, str>, Slot)], first: usize) -> Vec<(Cow<'static, str>, Slot)> {
     let mut rules = declared
         .iter()
         .enumerate()
@@ -234,12 +263,7 @@ fn rules(declared: &[(Cow<'static, str>, Draft)], first: usize) -> Vec<(Cow<'sta
     });
     rules
         .into_iter()
-        .map(|(rule, target)| {
-            (
-                Cow::Owned(rule),
-                Draft::Ready(TaskSpec::clean_rule(TaskId::from(target))),
-            )
-        })
+        .map(|(rule, target)| (Cow::Owned(rule), (Draft::Rule(TaskId::from(target)), None)))
         .collect()
 }
 

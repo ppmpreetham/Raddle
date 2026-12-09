@@ -4,7 +4,7 @@ pub use split::{Invalid, UnknownProperty, Unresolved, split};
 
 use split::OptionsFile;
 
-use std::{collections::BTreeMap, fmt, marker::PhantomData, mem, time::Duration};
+use std::{collections::BTreeMap, fmt, marker::PhantomData, time::Duration};
 
 use enum_map::EnumMap;
 use indexmap::IndexMap;
@@ -153,7 +153,7 @@ pub struct TaskFile {
     source: Option<Vec<FileNotation<FilePattern>>>,
     classpath: Option<Vec<FileNotation<String>>>,
     destination_directory: Option<String>,
-    options: Option<Box<OptionsFile>>,
+    options: Option<OptionsFile>,
     #[serde(default)]
     inputs: Vec<FileNotation<FilePattern>>,
     #[serde(default)]
@@ -219,10 +219,7 @@ impl TaskFile {
         self.classpath = classpath.or(self.classpath);
         self.destination_directory = destination_directory.or(self.destination_directory);
         self.options = match (self.options, options) {
-            (Some(mut base), Some(more)) => {
-                *base = mem::take(&mut *base).configure(*more);
-                Some(base)
-            }
+            (Some(base), Some(more)) => Some(base.configure(more)),
             (base, more) => more.or(base),
         };
         self.inputs.extend(inputs);

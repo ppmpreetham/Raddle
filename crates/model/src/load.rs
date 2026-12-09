@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     fs,
     io::ErrorKind,
     path::{Path as FsPath, PathBuf},
@@ -169,9 +170,11 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
     });
     match plugins {
         Ok(plugins) => {
+            let (tasks, configurations) = apply::apply(&plugins, tasks, configurations)
+                .map_err(|name| LoadError::from(LoadErrorKind::DuplicateTask(Cow::Owned(name.into_string()))))?;
             let dependencies = DependencyFile {
                 repositories,
-                configurations: apply::configurations(&plugins, configurations),
+                configurations,
                 dependencies,
                 constraints,
                 modules,
