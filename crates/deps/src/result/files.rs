@@ -10,9 +10,9 @@ use raddle_model::{Build, ConfigurationId, Declared, FilePattern, Projects};
 use super::{
     builder::{NodeId, Resolution, Visit},
     config::{
-        JAR_EXTENSION, LEGACY_CONFIGURATIONS, MODULE_SEPARATOR, POM_EXTENSION, VERIFICATION_DECLARATION,
-        VERIFICATION_DOCS, VERIFICATION_LENIENT, VERIFICATION_OFF, VERIFICATION_ORIGIN, VERIFICATION_PROPERTY,
-        VERIFICATION_ROOT, VERIFICATION_UNSUPPORTED,
+        JAR_EXTENSION, JAR_PACKAGINGS, LEGACY_CONFIGURATIONS, MODULE_SEPARATOR, PLACEHOLDER_END, PLACEHOLDER_START,
+        POM_EXTENSION, VERIFICATION_DECLARATION, VERIFICATION_DOCS, VERIFICATION_LENIENT, VERIFICATION_OFF,
+        VERIFICATION_ORIGIN, VERIFICATION_PROPERTY, VERIFICATION_ROOT, VERIFICATION_UNSUPPORTED,
     },
     descriptor::{Artifact, Coordinates, Metadata, VariantFile},
     error::{Failure, ResolveError, VerificationError},
@@ -70,7 +70,7 @@ pub fn into_files<'b: 'r, 'r>(
                             .map(|artifact| artifact.extension.unwrap_or(JAR_EXTENSION)),
                     )),
                     (false, Some(declared)) => Either::Left(Either::Right(declared.iter().map(file_type))),
-                    (false, None) => Either::Right(iter::once(JAR_EXTENSION)),
+                    (false, None) => Either::Right(iter::once(legacy_type(metadata.packaging))),
                 };
                 let attributes = transform::typed(resolution.arena(), &[], types);
                 let names = (
@@ -134,6 +134,15 @@ pub fn into_files<'b: 'r, 'r>(
         }
     }
     Ok(applied)
+}
+
+fn legacy_type(packaging: &str) -> &str {
+    let placeholder = packaging.starts_with(PLACEHOLDER_START) && packaging.ends_with(PLACEHOLDER_END);
+    if packaging == POM_EXTENSION || JAR_PACKAGINGS.contains(&packaging) || placeholder {
+        JAR_EXTENSION
+    } else {
+        packaging
+    }
 }
 
 fn file_type<'r>(file: &VariantFile<'r>) -> &'r str {

@@ -77,7 +77,14 @@ impl fmt::Display for Attributes<'_> {
     }
 }
 
-fn concat<'a>(arena: &'a Bump, fallback: &'a [Attribute<'a>], primary: &'a [Attribute<'a>]) -> &'a [Attribute<'a>] {
+fn concat<'s, 'v: 's>(
+    arena: &'s Bump,
+    fallback: &'s [Attribute<'v>],
+    primary: &'s [Attribute<'v>],
+) -> &'s [Attribute<'v>] {
+    if primary.is_empty() {
+        return fallback;
+    }
     let kept = fallback
         .iter()
         .filter(|(name, _)| !primary.iter().any(|(known, _)| known == name));
@@ -141,7 +148,7 @@ pub fn select<'a>(
         return Ok(Selected::Direct);
     }
     let found = chains::chains(resolution, registrations, &[attributes], requested);
-    let chosen = match found.as_slice() {
+    let chosen = match found {
         [] => None,
         &[only] => Some(only),
         many => {

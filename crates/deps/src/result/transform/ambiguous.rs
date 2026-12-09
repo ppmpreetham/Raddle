@@ -63,7 +63,7 @@ pub fn message<'a>(
     tree.attributes(1, requested);
     tree.node(0, "Found the following transformation chains", true);
     tree.node(1, format_args!("From {source}"), true);
-    tree.node(2, "With source attributes", true);
+    tree.node(2, "With source attributes", !attributes.is_empty());
     tree.attributes(3, attributes);
     tree.node(2, "Candidate transformation chains", true);
     chains.iter().for_each(|&chain| {
@@ -75,9 +75,9 @@ pub fn message<'a>(
         chain.steps.iter().for_each(|step| {
             let registration = registrations[step.registration];
             tree.node(4, format_args!("'{}'", registration.name()), true);
-            tree.node(5, "Converts from attributes", true);
+            tree.node(5, "Converts from attributes", !registration.from.is_empty());
             tree.attributes(6, registration.from);
-            tree.node(5, "To attributes", true);
+            tree.node(5, "To attributes", !registration.to.is_empty());
             tree.attributes(6, registration.to);
         });
     });

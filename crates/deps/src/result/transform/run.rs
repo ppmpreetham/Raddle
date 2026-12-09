@@ -32,7 +32,7 @@ fn failed(error: &impl ToString) -> Reason {
     Reason(error.to_string())
 }
 
-fn identity(action: &TransformAction, input: &Path) -> io::Result<String> {
+fn identity(action: &TransformAction, input: &Path) -> io::Result<[u8; 64]> {
     let mut hashing = Hashing(Sha256::new());
     match action {
         TransformAction::Unzip => hashing.0.update(b"unzip"),
@@ -50,15 +50,27 @@ fn identity(action: &TransformAction, input: &Path) -> io::Result<String> {
             io::copy(&mut File::open(entry.path())?, &mut hashing)?;
         }
     }
-    Ok(hashing
+    let mut hex = [0; 64];
+    hashing
         .0
         .finalize()
         .iter()
-        .fold(String::with_capacity(64), |mut hex, byte| {
-            hex.push(char::from(HEX_DIGITS[usize::from(byte >> 4)]));
-            hex.push(char::from(HEX_DIGITS[usize::from(byte & 0x0f)]));
-            hex
-        }))
+        .zip(hex.chunks_mut(2))
+        .for_each(|(byte, pair)| {
+            pair[0] = HEX_DIGITS[usize::from(byte >> 4)];
+            pair[1] = HEX_DIGITS[usize::from(byte & 0x0f)];
+        });
+    Ok(hex)
+}
+
+fn is_unsafe(name: &str) -> bool {
+    let windows = cfg!(windows);
+    name.is_empty()
+        || (windows && name.contains(':'))
+        || name.starts_with(['/', '\\'])
+        || name
+            .split(['/', '\\'])
+            .any(|part| part == ".." || (windows && ((part != "." && part.ends_with('.')) || part.ends_with(' '))))
 }
 
 fn unzip(input: &Path, output: &Path) -> Result<(), Reason> {
@@ -76,11 +88,11 @@ fn unzip(input: &Path, output: &Path) -> Result<(), Reason> {
         if entry.is_dir() {
             continue;
         }
-        let Some(relative) = entry.enclosed_name() else {
-            let name = entry.name().map_err(|error| failed(&error))?;
+        let name = entry.name().map_err(|error| failed(&error))?;
+        if is_unsafe(&name) {
             return Err(Reason(format!("'{name}' is not a safe archive entry or path name.")));
-        };
-        let path = target.join(relative);
+        }
+        let path = target.join(&*name);
         path.parent()
             .map_or(Ok(()), fs::create_dir_all)
             .map_err(|error| failed(&error))?;
@@ -135,8 +147,9 @@ fn outputs(transformed: &Path) -> Result<Vec<PathBuf>, Reason> {
 }
 
 fn workspace(action: &TransformAction, input: &Path, (root, dir): (&Path, &Path)) -> Result<Vec<PathBuf>, Reason> {
-    let identity = identity(action, input).map_err(|error| failed(&error))?;
-    let workspace = root.join(&identity);
+    let hex = identity(action, input).map_err(|error| failed(&error))?;
+    let identity = std::str::from_utf8(&hex).unwrap_or_default();
+    let workspace = root.join(identity);
     let transformed = workspace.join(TRANSFORMED_DIR);
     if !transformed.is_dir() {
         let temporary = root.join(format!("{identity}-{}", process::id()));
