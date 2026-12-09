@@ -14,6 +14,19 @@ pub struct ModulePattern {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuleTarget {
+    Version(VersionConstraint),
+    Module(Module, VersionConstraint),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DependencyRule {
+    pub pattern: ModulePattern,
+    pub target: Option<RuleTarget>,
+    pub because: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuleDependency {
     pub module: Module,
     pub version: VersionConstraint,

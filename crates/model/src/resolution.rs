@@ -7,7 +7,7 @@ use typed_index_collections::TiVec;
 use super::{
     AttributeSchema, ComponentDetails, ComponentRule, ConfigurationId, Module, ModulePattern, PlatformOwner, ProjectId,
     Transform, VersionConstraint,
-    dependency::{ArtifactSelection, Content, Exclusive, Substitute},
+    dependency::{ArtifactSelection, Content, DependencyRule, Exclusive, Substitute},
 };
 
 fn matches(pattern: &ModulePattern, group: &str, name: &str) -> bool {
@@ -70,6 +70,7 @@ pub struct Substitution {
     pub(crate) substituted: ComponentSelector,
     pub target: Substitute,
     pub artifacts: ArtifactSelection,
+    pub because: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -77,6 +78,7 @@ pub struct ResolutionStrategy {
     pub(crate) forced: Vec<(Module, VersionConstraint)>,
     pub(crate) fail_on: Vec<FailOn>,
     pub(crate) substitutions: Vec<Substitution>,
+    pub(crate) rules: Vec<DependencyRule>,
     pub(crate) capabilities: Vec<CapabilityRule>,
     pub(crate) locking: Option<bool>,
 }
@@ -148,6 +150,13 @@ pub enum ComponentRequest<'a> {
 }
 
 impl ResolutionStrategy {
+    pub fn each_dependency<'s>(&'s self, group: &'s str, name: &'s str) -> impl Iterator<Item = &'s DependencyRule> {
+        self.rules.iter().filter(move |rule| {
+            rule.pattern.group.as_deref().is_none_or(|known| known == group)
+                && rule.pattern.name.as_deref().is_none_or(|known| known == name)
+        })
+    }
+
     #[must_use]
     pub fn forced(&self, group: &str, name: &str) -> Option<&VersionConstraint> {
         self.forced

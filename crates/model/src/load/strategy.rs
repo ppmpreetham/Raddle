@@ -10,13 +10,14 @@ use super::{
     AttributeValue, ModuleDependency, NotationError, Path, ProjectId, Projects, ReferenceError,
     config::{LOCK_FILE, MODULE_SEPARATOR, WILDCARD},
     dependencies::{
-        CapabilityChoice, CapabilityRuleFile, CapabilityRulesFile, ComponentFile, DependencyRulesFile, FileRuleFile,
-        FilesRulesFile, LockingFile, ModificationFile, ModuleFile, RuleDependencyFile, RuleDependencyTable,
-        SelectorFile, StrategyFile, SubstitutionFile, VariantRuleFile,
+        CapabilityChoice, CapabilityRuleFile, CapabilityRulesFile, ComponentFile, DependencyRulesFile,
+        EachDependencyFile, FileRuleFile, FilesRulesFile, LockingFile, ModificationFile, ModuleFile,
+        RuleDependencyFile, RuleDependencyTable, SelectorFile, StrategyFile, SubstitutionFile, VariantRuleFile,
     },
     dependency::{
-        Addition, CapabilityRules, ComponentDetails, ComponentRule, DependencyRules, FileRules, Modification, Module,
-        ModulePattern, PlatformOwner, RuleDependency, Substitute, VariantRule, VersionConstraint,
+        Addition, CapabilityRules, ComponentDetails, ComponentRule, DependencyRule, DependencyRules, FileRules,
+        Modification, Module, ModulePattern, PlatformOwner, RuleDependency, RuleTarget, Substitute, VariantRule,
+        VersionConstraint,
     },
     file::{Reference, Unresolved},
     resolution::{
@@ -29,6 +30,7 @@ pub fn resolve(file: StrategyFile, projects: &Projects, owner: ProjectId) -> Res
         force,
         fail_on,
         substitute,
+        each_dependency,
         capabilities,
         dependency_locking,
     } = file;
@@ -39,11 +41,32 @@ pub fn resolve(file: StrategyFile, projects: &Projects, owner: ProjectId) -> Res
             .into_iter()
             .map(|file| substitution(file, projects, owner))
             .collect::<Result<_, _>>()?,
+        rules: each_dependency.into_iter().map(rule).collect::<Result<_, _>>()?,
         capabilities: capabilities
             .into_iter()
             .map(capability_rule)
             .collect::<Result<_, _>>()?,
         locking: dependency_locking,
+    })
+}
+
+fn rule(file: EachDependencyFile) -> Result<DependencyRule, Unresolved> {
+    let invalid = |reference: &Reference| Unresolved {
+        reason: NotationError(reference.get_ref().to_owned()).into(),
+        span: reference.span().into(),
+    };
+    let target = match (file.use_version, file.use_target) {
+        (Some(_), Some(target)) => return Err(invalid(&target)),
+        (Some(version), None) => Some(RuleTarget::Version(
+            VersionConstraint::parse(&version).ok_or_else(|| invalid(&file.module))?,
+        )),
+        (None, Some(target)) => Some(versioned(&target).map(|(module, version)| RuleTarget::Module(module, version))?),
+        (None, None) => None,
+    };
+    Ok(DependencyRule {
+        pattern: component::pattern(&file.module, file.module.get_ref())?,
+        target,
+        because: file.because,
     })
 }
 
@@ -124,6 +147,7 @@ fn substitution(file: SubstitutionFile, projects: &Projects, owner: ProjectId) -
         substituted: selector(projects, owner, file.substituted)?,
         target,
         artifacts: file.artifacts,
+        because: file.because,
     })
 }
 

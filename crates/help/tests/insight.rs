@@ -125,3 +125,52 @@ fn dependency_insight_reports_like_gradle() {
             )
     );
 }
+
+const EACH_DEPENDENCY: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/a/1/a-1.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>
+    --- repo/g/a/3/a-3.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>3</version></project>
+    --- repo/g/b/1/b-1.pom
+    <project><groupId>g</groupId><artifactId>b</artifactId><version>1</version>
+      <dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId><version>2</version></dependency></dependencies>
+    </project>
+    --- repo/n/a/5/a-5.pom
+    <project><groupId>n</groupId><artifactId>a</artifactId><version>5</version></project>
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.versions.resolution-strategy]
+    each-dependency = [{ module = "g:a", use-version = "3", because = "security" }]
+    [configurations.targets.resolution-strategy]
+    substitute = [{ module = "g:a", using = "g:a:1", because = "pinned" }]
+    each-dependency = [
+        { module = "g:*", because = "ignored" },
+        { module = "g:a", use-target = "n:a:5" },
+    ]
+    [configurations.substituted.resolution-strategy]
+    substitute = [{ module = "g:a", using = "g:a:3", because = "pinned" }]
+    [dependencies]
+    versions = ["g:a:1", "g:b:1"]
+    targets = ["g:a:1"]
+    substituted = ["g:a:1"]
+"#};
+
+#[test]
+fn each_dependency_rules_select_like_gradle() {
+    let dir = unpack(EACH_DEPENDENCY).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let report = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::Dependencies { configuration: None },
+    );
+    let out = [
+        report,
+        insight(&build, Some("versions"), Some("g:a"), false),
+        insight(&build, Some("targets"), Some("n:a"), false),
+        insight(&build, Some("substituted"), Some("g:a"), false),
+    ];
+    assert_fixture_snapshot!(EACH_DEPENDENCY, out.join("\n"));
+}

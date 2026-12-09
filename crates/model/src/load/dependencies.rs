@@ -38,7 +38,9 @@ pub use component::{
 };
 pub use content::{ContentFile, ExclusiveFile};
 pub use repository::RepositoryFile;
-pub use rules::{CapabilityChoice, CapabilityRuleFile, SelectorFile, StrategyFile, SubstitutionFile};
+pub use rules::{
+    CapabilityChoice, CapabilityRuleFile, EachDependencyFile, SelectorFile, StrategyFile, SubstitutionFile,
+};
 pub use transform::TransformFile;
 
 #[derive(Debug, Default, Deserialize)]

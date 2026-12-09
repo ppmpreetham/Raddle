@@ -1,14 +1,15 @@
-use raddle_model::{ArtifactSelection, ComponentRequest, PlatformCategory, Substitute};
+use raddle_model::{ArtifactSelection, ComponentRequest, PlatformCategory, RuleTarget, Substitute};
 
 use super::{
     config::{CATEGORY_ATTRIBUTE, DEFAULT_CONFIGURATION, ENFORCED_PLATFORM, JAR_EXTENSION, REGULAR_PLATFORM},
     descriptor::{Artifact, Attribute, AttributeValue, Dependency, Target, declared_attribute, selectors},
+    entities::Rule,
     state::{Converted, ResolveState},
     version::Requested,
 };
 
 impl<'a> ResolveState<'a> {
-    pub fn substitute(&mut self, dependency: &'a Dependency<'a>) -> (&'a Dependency<'a>, bool) {
+    pub fn substitute(&mut self, dependency: &'a Dependency<'a>) -> Substituted<'a> {
         let strategy = self.build.strategies().strategy(self.root);
         let requested = dependency.target;
         let (forced, request, version) = match requested {
@@ -35,9 +36,11 @@ impl<'a> ResolveState<'a> {
             }
             None => (forced, forced.is_some()),
         };
-        let Some(target) = target else {
-            return (dependency, false);
+        let ruled = self.ruled(requested, target);
+        let Some(target) = ruled.map_or(target, |(ruled, _, _)| Some(ruled)) else {
+            return (dependency, false, Rule::Unruled);
         };
+        let ruling = substituted.is_some() || ruled.is_some();
         let configuration = match target {
             Target::Project(project) => {
                 let configurations = self.build.configurations();
@@ -65,6 +68,15 @@ impl<'a> ResolveState<'a> {
                 (attributes, capabilities, artifact)
             }
         };
+        let (attributes, capabilities, because) = match ruled {
+            Some((_, true, because)) => (&[][..], &[][..], because),
+            Some((_, false, because)) => (attributes, capabilities, because),
+            None => (
+                attributes,
+                capabilities,
+                substituted.and_then(|(_, substitution, _)| substitution.because.as_deref()),
+            ),
+        };
         let substituted = self.arena.alloc(Dependency {
             target,
             configuration,
@@ -73,9 +85,43 @@ impl<'a> ResolveState<'a> {
             capabilities,
             ..*dependency
         });
-        (substituted, force)
+        let rule = if ruling { Rule::Selected(because) } else { Rule::Unruled };
+        (substituted, force, rule)
+    }
+
+    fn ruled(&self, requested: Target<'a>, target: Option<Target<'a>>) -> Option<Ruled<'a>> {
+        let Target::Module { module, .. } = requested else {
+            return None;
+        };
+        let strategy = self.build.strategies().strategy(self.root);
+        strategy
+            .each_dependency(module.group, module.name)
+            .fold(None, |ruled, rule| {
+                let Some(chosen) = &rule.target else {
+                    return ruled;
+                };
+                let current = ruled.map_or(target, |(current, _, _)| Some(current));
+                let next = match chosen {
+                    RuleTarget::Version(version) => Target::Module {
+                        module: match current {
+                            Some(Target::Module { module, .. }) => module,
+                            Some(Target::Project(_)) | None => module,
+                        },
+                        version: Requested::Declared(version),
+                    },
+                    RuleTarget::Module(module, version) => Target::Module {
+                        module: module.into(),
+                        version: Requested::Declared(version),
+                    },
+                };
+                Some((next, matches!(chosen, RuleTarget::Module(..)), rule.because.as_deref()))
+            })
     }
 }
+
+type Ruled<'a> = (Target<'a>, bool, Option<&'a str>);
+
+pub type Substituted<'a> = (&'a Dependency<'a>, bool, Rule<'a>);
 
 const REGULAR: &[Attribute<'static>] = &[(CATEGORY_ATTRIBUTE, AttributeValue::Text(REGULAR_PLATFORM))];
 const ENFORCED: &[Attribute<'static>] = &[(CATEGORY_ATTRIBUTE, AttributeValue::Text(ENFORCED_PLATFORM))];

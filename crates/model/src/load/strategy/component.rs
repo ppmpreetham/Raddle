@@ -13,7 +13,7 @@ fn invalid(key: &Reference, notation: &str) -> Unresolved {
     }
 }
 
-fn pattern(key: &Reference, notation: &str) -> Result<ModulePattern, Unresolved> {
+pub(super) fn pattern(key: &Reference, notation: &str) -> Result<ModulePattern, Unresolved> {
     if notation == WILDCARD {
         return Ok(ModulePattern {
             group: None,

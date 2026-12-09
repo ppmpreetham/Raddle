@@ -5,7 +5,7 @@ use super::{
         CONSTRAINT_PATH, DEPENDENCY_PATH, MODULE_SEPARATOR, NULL_VERSION, PATH_ARROW, PLATFORM_VARIANT, RUNTIME_VARIANT,
     },
     descriptor::{Capability, Pin, Target},
-    entities::{Cause, ComponentId, ComponentKey, EdgeId, ModuleId, ModuleKey, NodeId, ROOT, Resolved, Variant},
+    entities::{Cause, ComponentId, ComponentKey, EdgeId, ModuleId, ModuleKey, NodeId, ROOT, Resolved, Rule, Variant},
     error::{Failure, Reason},
     state::ResolveState,
     version::Constraint,
@@ -230,8 +230,8 @@ impl ResolveState<'_> {
                 (false, true) => (SelectionCause::Constraint, because),
                 (false, false) => (SelectionCause::Requested, because),
             });
-            if state.requested != state.dependency.target && !state.forced {
-                add((SelectionCause::SelectedByRule, None));
+            if let Rule::Selected(because) = state.rule {
+                add((SelectionCause::SelectedByRule, because.map(str::to_owned)));
             }
             if state.forced {
                 add((SelectionCause::Forced, None));

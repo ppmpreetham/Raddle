@@ -13,6 +13,8 @@ pub struct StrategyFile {
     #[serde(default)]
     pub substitute: Vec<SubstitutionFile>,
     #[serde(default)]
+    pub each_dependency: Vec<EachDependencyFile>,
+    #[serde(default)]
     pub capabilities: Vec<CapabilityRuleFile>,
     pub dependency_locking: Option<bool>,
 }
@@ -90,8 +92,16 @@ pub struct SubstitutionTable {
     pub enforced_platform: bool,
     pub classifier: Option<String>,
     pub artifacts: Option<ArtifactChoice>,
-    #[serde(rename = "because")]
-    pub _because: Option<String>,
+    pub because: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct EachDependencyFile {
+    pub module: Spanned<String>,
+    pub use_version: Option<String>,
+    pub use_target: Option<Spanned<String>>,
+    pub because: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -116,6 +126,7 @@ pub struct SubstitutionFile {
     pub category: Option<PlatformCategory>,
     pub capabilities: Vec<CapabilityRequest>,
     pub artifacts: ArtifactSelection,
+    pub because: Option<String>,
 }
 
 #[derive(Debug, Error)]
@@ -190,6 +201,7 @@ impl TryFrom<SubstitutionTable> for SubstitutionFile {
             category,
             capabilities,
             artifacts,
+            because: table.because,
         })
     }
 }

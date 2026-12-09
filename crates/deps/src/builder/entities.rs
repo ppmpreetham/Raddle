@@ -203,6 +203,7 @@ pub struct EdgeState<'a> {
     pub(super) from: NodeId,
     pub(super) requested: Target<'a>,
     pub(super) forced: bool,
+    pub(super) rule: Rule<'a>,
     pub(super) dependency: &'a Dependency<'a>,
     pub(super) attributes: &'a [Attribute<'a>],
     pub(super) transitive: bool,
@@ -212,6 +213,12 @@ pub struct EdgeState<'a> {
     pub(super) transitive_exclusions: Option<ExcludeSpec<'a>>,
     pub(super) exclusions: Option<ExcludeSpec<'a>>,
     pub(super) failure: Option<usize>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rule<'a> {
+    Unruled,
+    Selected(Option<&'a str>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

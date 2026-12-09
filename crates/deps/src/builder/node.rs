@@ -5,7 +5,7 @@ use super::{
     config, declared, descriptor,
     descriptor::Target,
     entities,
-    entities::{EdgeId, EdgeState, ModuleId, NodeId, ROOT, StrictVersions, Variant, Visited},
+    entities::{EdgeId, EdgeState, ModuleId, NodeId, ROOT, Rule, StrictVersions, Variant, Visited},
     exclude,
     exclude::ExcludeSpec,
     state,
@@ -207,8 +207,8 @@ impl<'a> ResolveState<'a> {
         };
         let start = self.edges.len();
         dependencies.iter().for_each(|requested| {
-            let (dependency, forced) = match self.substitute(requested) {
-                (_, forced) if dynamic => (requested, forced),
+            let (dependency, forced, rule) = match self.substitute(requested) {
+                (_, forced, _) if dynamic => (requested, forced, Rule::Unruled),
                 substituted => substituted,
             };
             let attributes = self.merged_attributes(dependency);
@@ -216,6 +216,7 @@ impl<'a> ResolveState<'a> {
                 from: node,
                 requested: requested.target,
                 forced: forced || dependency.options.pin.is_forced(),
+                rule,
                 dependency,
                 attributes,
                 transitive: transitive && dependency.transitive,

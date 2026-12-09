@@ -79,12 +79,13 @@ impl<'a> ResolveState<'a> {
             self.participate(platform, self.components[component].module);
             let strong = self.node_strong_opinion(node);
             let dependency = self.arena.alloc(aligned(owner, owner, strong, false));
-            let (_, substituted) = self.substitute(dependency);
+            let (_, substituted, rule) = self.substitute(dependency);
             let attributes = self.merged_attributes(dependency);
             let edge = self.edges.push_and_get_key(EdgeState {
                 from: node,
                 requested: dependency.target,
                 forced: strong || substituted,
+                rule,
                 dependency,
                 attributes,
                 transitive: self.nodes[node].transitive,
