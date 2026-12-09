@@ -25,7 +25,7 @@ fn issuer(signature: &Signature) -> Option<[u8; 8]> {
     let fingerprint = signature.issuer_fingerprint().into_iter().next()?;
     let bytes = fingerprint.as_bytes();
     let start = match fingerprint {
-        Fingerprint::V6(_) => 0,
+        Fingerprint::V5(_) | Fingerprint::V6(_) => 0,
         _ => bytes.len().checked_sub(8)?,
     };
     id.copy_from_slice(bytes.get(start..start + 8)?);

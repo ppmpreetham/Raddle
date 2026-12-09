@@ -7,6 +7,7 @@ use std::{
 use crossbeam_channel::Sender;
 use fixedbitset::FixedBitSet;
 use parking_lot::Mutex;
+use raddle_deps::Session;
 use raddle_model::{Action, Build, Work};
 use raddle_plan::{ExecutionPlan, NodeId, Progress};
 use raddle_text::terse;
@@ -30,7 +31,7 @@ pub fn run<'a>(
     plan: &ExecutionPlan,
     options: Options<'_>,
     history: &Tasks,
-    files: &Mutex<Files>,
+    (files, session): (&Mutex<Files>, &Session),
     state: &Path,
 ) -> (Summary<'a>, Records) {
     let (jobs, queue) = crossbeam_channel::unbounded::<Job>();
@@ -42,6 +43,7 @@ pub fn run<'a>(
             messages: &messages,
             recycled: &recycled,
             files,
+            session,
             cache: options.build_cache,
             state,
         };

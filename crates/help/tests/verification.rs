@@ -413,9 +413,10 @@ fn signature_verification_checks_like_gradle() {
     }
     let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
     let configurations = build.configurations();
+    let session = raddle_deps::Session::default();
     let files = configurations
         .of(Projects::ROOT)
-        .map(|id| match raddle_deps::files(&build, id) {
+        .map(|id| match raddle_deps::files_in(&build, id, &session) {
             Ok(files) => format!("{}: {} files", configurations.get(id).name(), files.len()),
             Err(error) => std::iter::successors(std::error::Error::source(&error), |&cause| cause.source())
                 .fold(error.to_string(), |message, cause| format!("{message}\n> {cause}")),

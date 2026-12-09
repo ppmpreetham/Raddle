@@ -23,8 +23,13 @@ impl ResolveState<'_> {
         self.repositories.find(repository, key, locate)
     }
 
-    pub fn signature(&self, repository: usize, key: (&str, &str, &str), location: Location) -> Option<PathBuf> {
-        self.repositories.signature(repository, key, location)
+    pub fn signature(
+        &self,
+        repository: usize,
+        key: (&str, &str, &str),
+        locate: impl FnOnce(Root<'_>) -> Vec<Location>,
+    ) -> Option<PathBuf> {
+        self.repositories.signature(repository, key, locate)
     }
 
     pub fn key(&self, url: &str, id: &str) -> Result<Option<PathBuf>, Failure> {

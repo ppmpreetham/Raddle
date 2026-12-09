@@ -34,7 +34,7 @@ pub enum File<'b> {
 pub fn into_files<'b: 'r, 'r>(
     resolution: Resolution<'r>,
     build: &'b Build,
-    configuration: ConfigurationId,
+    (configuration, session): (ConfigurationId, &verification::Session),
 ) -> Result<Vec<File<'b>>, ResolveError> {
     let failed = |failure| ResolveError::Failed {
         configuration: build
@@ -125,12 +125,10 @@ pub fn into_files<'b: 'r, 'r>(
         .map_err(failed)?;
     let pending = sink.pending();
     let files = sink.verified(
-        (build, configuration),
+        (build, configuration, session),
         document.as_ref(),
         |coordinates, file, repository| {
-            let found = resolution.find(repository, coordinates, |root| descriptors(root, coordinates, file));
-            let (_, location) = found.ok()?.ok()?;
-            resolution.signature(repository, coordinates, location)
+            resolution.signature(repository, coordinates, |root| descriptors(root, coordinates, file))
         },
         |url, id| resolution.key(url, id),
     )?;

@@ -49,6 +49,9 @@ impl<'a> ResolveState<'a> {
         };
         let (attributes, capabilities, artifact) = match substituted {
             None => (dependency.attributes, dependency.capabilities, dependency.artifact),
+            Some((_, substitution, _)) if matches!(substitution.target, Substitute::Project(_)) => {
+                (dependency.attributes, dependency.capabilities, dependency.artifact)
+            }
             Some((index, substitution, _)) => {
                 let (attributes, capabilities) = self.converted(index, &substitution.target);
                 let artifact = match &substitution.artifacts {

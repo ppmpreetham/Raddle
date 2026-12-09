@@ -160,7 +160,7 @@ impl<'b> Repositories<'b> {
         build: &'b Build,
         project: ProjectId,
         declared: &'b [Repository],
-        configuration: (&'b str, &'b [Attribute<'b>]),
+        configuration: (&str, &[Attribute<'_>]),
     ) -> Self {
         let properties = build.properties();
         let strategies = build.strategies();
@@ -222,19 +222,27 @@ impl<'b> Repositories<'b> {
             .map(|index| (index, self.root(index)))
     }
 
-    pub fn signature(&self, repository: usize, key: (&str, &str, &str), location: Location) -> Option<PathBuf> {
-        let signed = match location {
-            Location::Path(path) => {
-                let mut path = path.into_os_string();
-                path.push(SIGNATURE_EXTENSION);
-                Location::Path(path.into())
-            }
-            Location::Url(mut url) => {
-                url.push_str(SIGNATURE_EXTENSION);
-                Location::Url(url)
-            }
-        };
-        self.fetch(repository, &signed, key).ok().flatten().map(Cow::into_owned)
+    pub fn signature(
+        &self,
+        repository: usize,
+        key: (&str, &str, &str),
+        locate: impl FnOnce(Root<'_>) -> Vec<Location>,
+    ) -> Option<PathBuf> {
+        let root = self.root(repository).ok()?;
+        locate(root).into_iter().find_map(|location| {
+            let signed = match location {
+                Location::Path(path) => {
+                    let mut path = path.into_os_string();
+                    path.push(SIGNATURE_EXTENSION);
+                    Location::Path(path.into())
+                }
+                Location::Url(mut url) => {
+                    url.push_str(SIGNATURE_EXTENSION);
+                    Location::Url(url)
+                }
+            };
+            self.fetch(repository, &signed, key).ok().flatten().map(Cow::into_owned)
+        })
     }
 
     pub fn key(&self, url: &str, id: &str) -> Result<Option<PathBuf>, Failure> {

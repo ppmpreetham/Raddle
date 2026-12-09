@@ -72,9 +72,9 @@ pub fn variant_file<'r>(
         (found, _) => found.map(|found| (found, file)),
     };
     match found {
-        Ok(((path, location), chosen)) => {
+        Ok(((path, _), chosen)) => {
             let signature = signing
-                .then(|| resolution.signature(repository, key, location))
+                .then(|| resolution.signature(repository, key, locate(chosen)))
                 .flatten();
             sink.push((path, chosen.name, signature), (module, version, repository));
             Ok(())
@@ -111,12 +111,12 @@ fn module_file<'r>(
     };
     let found = resolution.find(metadata.repository, key, locate)?;
     match found {
-        Ok((path, location)) => {
+        Ok((path, _)) => {
             let (separator, classifier) = classifier.map_or(("", ""), |classifier| ("-", classifier));
             let extension = extension.unwrap_or(JAR_EXTENSION);
             let name = bumpalo::format!(in resolution.arena(), "{}-{}{}{}.{}", module.name, version, separator, classifier, extension);
             let signature = signing
-                .then(|| resolution.signature(metadata.repository, key, location))
+                .then(|| resolution.signature(metadata.repository, key, locate))
                 .flatten();
             sink.push(
                 (path, name.into_bump_str(), signature),

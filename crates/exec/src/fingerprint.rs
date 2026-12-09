@@ -8,7 +8,7 @@ use std::{
 use blake3::{Hash, Hasher};
 use glob::Pattern;
 use parking_lot::Mutex;
-use raddle_deps::File as Root;
+use raddle_deps::{File as Root, Session};
 use raddle_model::{Action, Build, FileSource, Projects, TaskSpec};
 use walkdir::WalkDir;
 
@@ -19,7 +19,7 @@ use super::{
 };
 
 pub fn roots<'a>(
-    build: &'a Build,
+    (build, session): (&'a Build, &Session),
     dir: &'a Path,
     sources: impl IntoIterator<Item = &'a FileSource>,
 ) -> Result<Vec<Root<'a>>, ActionError> {
@@ -31,14 +31,16 @@ pub fn roots<'a>(
                 let dir = build.projects().dir(tasks.project(*task));
                 roots.extend(tasks.spec(*task).outputs().map(|pattern| Root::Pattern(dir, pattern)));
             }
-            FileSource::Configuration(configuration) => roots.extend(raddle_deps::files(build, *configuration)?),
+            FileSource::Configuration(configuration) => {
+                roots.extend(raddle_deps::files_in(build, *configuration, session)?);
+            }
         }
         Ok(roots)
     })
 }
 
 pub fn inputs(
-    build: &Build,
+    (build, session): (&Build, &Session),
     dir: &Path,
     spec: &TaskSpec,
     action: &Action,
@@ -49,8 +51,8 @@ pub fn inputs(
     hasher.update(&u64::try_from(spec.outputs().count()).unwrap_or(u64::MAX).to_le_bytes());
     spec.outputs().for_each(|pattern| word(&mut hasher, pattern.as_ref()));
     let base = build.projects().dir(Projects::ROOT);
-    hash_files(&mut hasher, base, roots(build, dir, spec.inputs())?, cache)?;
-    hash_files(&mut hasher, base, roots(build, dir, spec.sources())?, cache)?;
+    hash_files(&mut hasher, base, roots((build, session), dir, spec.inputs())?, cache)?;
+    hash_files(&mut hasher, base, roots((build, session), dir, spec.sources())?, cache)?;
     Ok(hasher.finalize())
 }
 

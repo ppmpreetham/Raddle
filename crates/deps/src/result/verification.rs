@@ -4,6 +4,8 @@ mod signature;
 
 pub use digest::{Digest, Kind, encoded};
 
+pub use keys::Session;
+
 use keys::Keys;
 
 use std::{
@@ -169,7 +171,7 @@ fn checked(root: Node<'_, '_>) -> Result<(), VerificationError> {
 }
 
 impl<'d> Verification<'d> {
-    pub fn new(document: &'d Document<'d>, dir: &Path) -> Result<Self, VerificationError> {
+    pub fn new(document: &'d Document<'d>, dir: &Path, session: &'d Session) -> Result<Self, VerificationError> {
         let root = document.root_element();
         checked(root)?;
         let configuration = children(root, "configuration").next();
@@ -191,7 +193,7 @@ impl<'d> Verification<'d> {
             components,
             verify_metadata: flag(configuration, "verify-metadata", true),
             trusted,
-            keys: Keys::new(configuration, dir)?,
+            keys: Keys::new(configuration, dir, session)?,
         })
     }
 

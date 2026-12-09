@@ -40,8 +40,9 @@ pub fn execute<'a>(
     let root = build.projects().dir(Projects::ROOT);
     let (History { mut tasks, files }, reset) = history::load(root)?;
     let files = Mutex::new(files);
+    let session = raddle_deps::Session::default();
     let state = root.join(STATE_DIR);
-    let (summary, records) = schedule::run(build, plan, options, &tasks, &files, &state);
+    let (summary, records) = schedule::run(build, plan, options, &tasks, (&files, &session), &state);
     let path = |task| AsRef::<str>::as_ref(build.tasks().path(task));
     let mut saved = build
         .tasks()

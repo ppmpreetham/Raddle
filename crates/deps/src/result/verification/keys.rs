@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use parking_lot::Mutex;
 use roxmltree::Node;
 
 use super::{
@@ -9,13 +10,22 @@ use super::{
     trusted,
 };
 
+struct Shared {
+    keyring: Keyring,
+    down: Vec<String>,
+}
+
+#[derive(Default)]
+pub struct Session {
+    shared: Mutex<Option<Shared>>,
+}
+
 pub struct Keys<'d> {
     verify: bool,
     servers: Option<Vec<&'d str>>,
     trusted: Vec<(Trusted<'d>, &'d str)>,
     ignored: Vec<&'d str>,
-    keyring: Keyring,
-    down: Vec<&'d str>,
+    session: &'d Session,
 }
 
 fn keyring(root: &Path, format: Option<&str>) -> Result<PathBuf, VerificationError> {
@@ -40,8 +50,22 @@ fn url(server: &str, id: &str) -> String {
     format!("{scheme}://{host}{KEY_LOOKUP}{id}")
 }
 
+impl Session {
+    fn loaded(&self, path: &Path) -> &Self {
+        self.shared.lock().get_or_insert_with(|| Shared {
+            keyring: Keyring::load(Some(path)),
+            down: Vec::new(),
+        });
+        self
+    }
+}
+
 impl<'d> Keys<'d> {
-    pub fn new(configuration: Option<Node<'d, 'd>>, root: &Path) -> Result<Self, VerificationError> {
+    pub fn new(
+        configuration: Option<Node<'d, 'd>>,
+        root: &Path,
+        session: &'d Session,
+    ) -> Result<Self, VerificationError> {
         let section = |name| configuration.into_iter().flat_map(move |node| children(node, name));
         let mut keys = Vec::new();
         for key in section("trusted-keys").flat_map(|keys| children(keys, "trusted-key")) {
@@ -80,8 +104,7 @@ impl<'d> Keys<'d> {
                 .flat_map(|keys| children(keys, "ignored-key"))
                 .filter_map(|key| key.attribute("id"))
                 .collect(),
-            keyring: Keyring::load(Some(&keyring(root, format)?)),
-            down: Vec::new(),
+            session: session.loaded(&keyring(root, format)?),
         })
     }
 
@@ -94,7 +117,7 @@ impl<'d> Keys<'d> {
     }
 
     pub fn check(
-        &mut self,
+        &self,
         (coordinates, file): ((&str, &str, &str), &str),
         artifact: Option<Node<'_, '_>>,
         paths: (&Path, &Path),
@@ -122,7 +145,8 @@ impl<'d> Keys<'d> {
             ignored: &ignored,
         };
         let servers = self.servers.as_deref();
-        let down = &mut self.down;
+        let mut guard = self.session.shared.lock();
+        let Shared { keyring, down } = guard.as_mut()?;
         let mut lookup = |id: &str| {
             let servers = servers?;
             let listed = if servers.is_empty() {
@@ -131,17 +155,19 @@ impl<'d> Keys<'d> {
                 servers
             };
             for &server in listed {
-                if down.contains(&server) {
+                if down.iter().any(|known| known == server) {
                     continue;
                 }
                 match download(&url(server, id), id) {
                     Ok(Some(found)) => return Some(found),
                     Ok(None) => {}
-                    Err(_) => down.push(server),
+                    Err(_) => down.push(server.to_owned()),
                 }
             }
             None
         };
-        signature::verify(paths, &mut self.keyring, &mut lookup, &rules)
+        let problem = signature::verify(paths, keyring, &mut lookup, &rules);
+        drop(guard);
+        problem
     }
 }

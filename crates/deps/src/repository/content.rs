@@ -84,7 +84,7 @@ pub struct Filters<'b> {
 impl<'b> Filters<'b> {
     pub fn new(
         (contents, exclusive): (&'b [Content], &'b [Exclusive]),
-        (configuration, consumer): (&'b str, &'b [Attribute<'b>]),
+        (configuration, consumer): (&str, &[Attribute<'_>]),
     ) -> Self {
         let mut skipped = FixedBitSet::with_capacity(contents.len());
         contents

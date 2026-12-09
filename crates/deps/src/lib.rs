@@ -17,7 +17,7 @@ use builder::DependencyGraphBuilder;
 pub use builder::{ComponentId, EdgeId, NodeId, ROOT, Resolution};
 pub use bumpalo::Bump as Arena;
 pub use error::{Failure, ResolveError};
-pub use result::{Entry, File, Header, Insight, Requested, Row, Section, Variant};
+pub use result::{Entry, File, Header, Insight, Requested, Row, Section, Session, Variant};
 pub use version::{Selector, compare};
 
 #[must_use]
@@ -41,6 +41,14 @@ pub fn resolve<'a>(build: &'a Build, arena: &'a Arena, configuration: Configurat
 }
 
 pub fn files(build: &Build, configuration: ConfigurationId) -> Result<Vec<File<'_>>, ResolveError> {
+    files_in(build, configuration, &Session::default())
+}
+
+pub fn files_in<'b>(
+    build: &'b Build,
+    configuration: ConfigurationId,
+    session: &Session,
+) -> Result<Vec<File<'b>>, ResolveError> {
     if !build.configurations().get(configuration).is_resolvable() {
         return Err(ResolveError::Unresolvable {
             configuration: build
@@ -51,7 +59,7 @@ pub fn files(build: &Build, configuration: ConfigurationId) -> Result<Vec<File<'
         });
     }
     let arena = Arena::new();
-    result::into_files(resolve(build, &arena, configuration), build, configuration)
+    result::into_files(resolve(build, &arena, configuration), build, (configuration, session))
 }
 
 pub fn declared(build: &Build, configuration: ConfigurationId) -> impl Iterator<Item = impl fmt::Display> {

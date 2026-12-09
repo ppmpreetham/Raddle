@@ -11,7 +11,7 @@ use super::super::transform::{Chain, Pending, Selected};
 use super::{
     Build, ConfigurationId, Coordinates, Failure, File, MODULE_SEPARATOR, Metadata, Projects, ResolveError,
     VERIFICATION_DOCS, VERIFICATION_LENIENT, VERIFICATION_OFF, VERIFICATION_PROPERTY, VerificationError,
-    verification::{self, Problem, Verification},
+    verification::{self, Problem, Session, Verification},
     written::{self, Entry},
 };
 
@@ -165,7 +165,7 @@ impl<'b, 'r> Sink<'b, 'r> {
 
     pub fn verified(
         self,
-        (build, configuration): (&Build, ConfigurationId),
+        (build, configuration, session): (&Build, ConfigurationId, &Session),
         document: Option<&Document<'_>>,
         signed: impl Fn((&str, &str, &str), &str, usize) -> Option<PathBuf>,
         mut download: impl FnMut(&str, &str) -> Result<Option<PathBuf>, Failure>,
@@ -180,7 +180,7 @@ impl<'b, 'r> Sink<'b, 'r> {
         let Some(document) = document.filter(|_| mode != Some(VERIFICATION_OFF)) else {
             return Ok(self.files);
         };
-        let mut verification = Verification::new(document, root)?;
+        let mut verification = Verification::new(document, root, session)?;
         let signing = verification.verifies_signatures();
         let configurations = build.configurations();
         let names = configurations.repository_names(configurations.get(configuration).project());
