@@ -87,6 +87,7 @@ pub struct Configuration {
     pub(crate) transitive: bool,
     pub(crate) resolvable: bool,
     pub(crate) attributes: Vec<(String, AttributeValue)>,
+    pub(crate) consistent: Option<ConfigurationId>,
 }
 
 #[derive(Debug)]
@@ -269,6 +270,11 @@ impl Configuration {
     #[must_use]
     pub const fn is_resolvable(&self) -> bool {
         self.resolvable
+    }
+
+    #[must_use]
+    pub const fn consistent_with(&self) -> Option<ConfigurationId> {
+        self.consistent
     }
 
     #[must_use]

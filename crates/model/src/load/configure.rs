@@ -1,3 +1,4 @@
+mod link;
 mod scope;
 
 use std::collections::BTreeMap;
@@ -6,6 +7,7 @@ use indexmap::IndexMap;
 use raddle_rows::Rows;
 use typed_index_collections::{TiSlice, TiVec};
 
+use link::{Link, configuration, local};
 use scope::Scope;
 
 use super::{
@@ -36,10 +38,11 @@ pub fn configurations(
     sources: &mut TiVec<ProjectId, Option<Source>>,
     jvm: &[bool],
 ) -> Result<(Configurations, Strategies), LoadError> {
-    let (configurations, links, repositories, declarations) = split(projects, files);
+    let (mut configurations, links, repositories, declarations) = split(projects, files);
+    let consistent = link::consistent(&configurations, &links);
     let built = links
         .into_iter_enumerated()
-        .map(|(id, (extends_from, artifacts, strategy))| {
+        .map(|(id, (extends_from, artifacts, strategy, _))| {
             let project = configurations[id].project;
             let parents = extends_from
                 .iter()
@@ -84,12 +87,16 @@ pub fn configurations(
             })
             .map(|()| (built, pairs))
     });
-    let dependencies =
-        dependencies.and_then(|(built, pairs)| Ok((built, pairs, project_dependencies(repositories, jvm)?)));
-    let (built, pairs, declared) = dependencies.map_err(|(project, Unresolved { reason, span })| {
+    let dependencies = dependencies
+        .and_then(|(built, pairs)| Ok((built, pairs, project_dependencies(repositories, jvm)?, consistent?)));
+    let (built, pairs, declared, consistent) = dependencies.map_err(|(project, Unresolved { reason, span })| {
         let src = sources[project].take().expect("dependencies come from a build file");
         LoadError::from(LoadErrorKind::Reference { reason, src, span })
     })?;
+    configurations
+        .iter_mut()
+        .zip(consistent)
+        .for_each(|(configuration, source)| configuration.consistent = source);
     let count = configurations.len();
     let (links, strategies): (Vec<_>, TiVec<ConfigurationId, _>) = built
         .into_iter()
@@ -256,41 +263,3 @@ type Split = (
     Vec<ProjectFiles>,
     TiVec<ProjectId, (Notations, Notations)>,
 );
-
-type Link = (Vec<Reference>, Vec<Reference>, StrategyFile);
-
-fn configuration(project: ProjectId, name: String, file: ConfigurationFile) -> (Configuration, Link) {
-    let ConfigurationFile {
-        description,
-        extends_from,
-        transitive,
-        can_be_resolved,
-        artifacts,
-        resolution_strategy,
-        attributes,
-    } = file;
-    let configuration = Configuration {
-        project,
-        name,
-        description,
-        transitive: transitive.unwrap_or(true),
-        resolvable: can_be_resolved.unwrap_or(true),
-        attributes: attributes.into_iter().collect(),
-    };
-    (
-        configuration,
-        (extends_from, artifacts, resolution_strategy.unwrap_or_default()),
-    )
-}
-
-fn local(
-    configurations: &TiSlice<ConfigurationId, Configuration>,
-    project: ProjectId,
-    reference: &Reference,
-) -> Result<ConfigurationId, Unresolved> {
-    let name = reference.get_ref();
-    position(configurations, project, name).ok_or_else(|| Unresolved {
-        reason: ReferenceError::Configuration(name.to_owned()),
-        span: reference.span().into(),
-    })
-}

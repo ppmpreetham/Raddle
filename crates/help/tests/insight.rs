@@ -284,3 +284,59 @@ fn metadata_sources_choose_descriptors_like_gradle() {
         .join("\n");
     assert_fixture_snapshot!(SOURCES, out);
 }
+
+const CONSISTENT: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/a/1/a-1.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>
+    --- repo/g/a/2/a-2.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>2</version></project>
+    --- repo/g/b/1/b-1.pom
+    <project><groupId>g</groupId><artifactId>b</artifactId><version>1</version>
+      <dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId><version>2</version></dependency></dependencies>
+    </project>
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.compile]
+    [configurations.runtime]
+    resolve-consistently-with = "compile"
+    [configurations.scope]
+    can-be-resolved = false
+    [configurations.unresolvable]
+    resolve-consistently-with = "scope"
+    [configurations.left]
+    resolve-consistently-with = "right"
+    [configurations.right]
+    resolve-consistently-with = "left"
+    [dependencies]
+    compile = ["g:a:1"]
+    runtime = ["g:b:1"]
+    unresolvable = ["g:a:1"]
+    left = ["g:a:1"]
+"#};
+
+#[test]
+fn consistent_resolution_aligns_versions_like_gradle() {
+    let dir = unpack(CONSISTENT).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let configurations = build.configurations();
+    let failures = ["unresolvable", "left"]
+        .into_iter()
+        .filter_map(|name| {
+            configurations
+                .of(Projects::ROOT)
+                .find(|&id| configurations.get(id).name() == name)
+        })
+        .map(|id| match raddle_deps::files(&build, id) {
+            Ok(_) => "ok".to_owned(),
+            Err(error) => std::iter::successors(std::error::Error::source(&error), |&cause| cause.source())
+                .fold(error.to_string(), |message, cause| format!("{message}\n> {cause}")),
+        })
+        .collect::<Vec<_>>();
+    let out = [
+        insight(&build, Some("runtime"), Some("g:a"), false),
+        failures.join("\n\n"),
+    ];
+    assert_fixture_snapshot!(CONSISTENT, out.join("\n"));
+}

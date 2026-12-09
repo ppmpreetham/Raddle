@@ -23,15 +23,26 @@ pub use version::{Selector, compare};
 #[must_use]
 pub fn resolve<'a>(build: &'a Build, arena: &'a Arena, configuration: ConfigurationId) -> Resolution<'a> {
     let lock = result::load(build, arena, configuration);
-    let constraints = lock
+    let locked = lock
         .as_ref()
         .ok()
         .and_then(Option::as_ref)
         .map_or(&[][..], result::Lock::constraints);
+    let source = result::consistent_source(build, configuration);
+    let constraints = match source {
+        Ok(Some(source)) => {
+            let consistent = result::consistent_constraints(build, arena, (source, &resolve(build, arena, source)));
+            bumpalo::collections::Vec::from_iter_in(locked.iter().chain(consistent).copied(), arena).into_bump_slice()
+        }
+        Ok(None) | Err(_) => locked,
+    };
     let mut resolution = DependencyGraphBuilder::new(build, arena, configuration, constraints)
         .traverse()
         .validate()
         .assemble();
+    if let Err(failure) = source {
+        resolution.abort(failure);
+    }
     match lock {
         Ok(Some(lock)) => result::check(build, configuration, &mut resolution, &lock),
         Ok(None) => {}

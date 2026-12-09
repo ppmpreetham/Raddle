@@ -56,6 +56,7 @@ pub struct ConfigurationFile {
     pub resolution_strategy: Option<StrategyFile>,
     #[serde(default)]
     pub attributes: IndexMap<String, AttributeValue>,
+    pub resolve_consistently_with: Option<Spanned<String>>,
 }
 
 impl ConfigurationFile {
@@ -68,6 +69,7 @@ impl ConfigurationFile {
             artifacts,
             resolution_strategy,
             attributes,
+            resolve_consistently_with,
         } = configuration;
         self.description = description.or(self.description);
         self.extends_from.extend(extends_from);
@@ -76,6 +78,7 @@ impl ConfigurationFile {
         self.artifacts.extend(artifacts);
         self.resolution_strategy = resolution_strategy.or(self.resolution_strategy);
         self.attributes.extend(attributes);
+        self.resolve_consistently_with = resolve_consistently_with.or(self.resolve_consistently_with);
         self
     }
 }

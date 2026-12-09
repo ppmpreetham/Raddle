@@ -1,0 +1,23 @@
+---
+source: crates/help/tests/insight.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n--- repo/g/a/2/a-2.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>2</version></project>\n--- repo/g/b/1/b-1.pom\n<project><groupId>g</groupId><artifactId>b</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId><version>2</version></dependency></dependencies>\n</project>\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.compile]\n[configurations.runtime]\nresolve-consistently-with = \"compile\"\n[configurations.scope]\ncan-be-resolved = false\n[configurations.unresolvable]\nresolve-consistently-with = \"scope\"\n[configurations.left]\nresolve-consistently-with = \"right\"\n[configurations.right]\nresolve-consistently-with = \"left\"\n[dependencies]\ncompile = [\"g:a:1\"]\nruntime = [\"g:b:1\"]\nunresolvable = [\"g:a:1\"]\nleft = [\"g:a:1\"]\n"
+---
+g:a:1
+  Variant runtime:
+
+   Selection reasons:
+      - By ancestor
+      - By constraint: version resolved in configuration ':compile' by consistent resolution
+
+g:a:{strictly 1} -> 1
+\--- runtime
+
+g:a:2 -> 1
+\--- g:b:1
+     \--- runtime
+
+Could not resolve all files for configuration ':unresolvable'.
+> You can't use configuration ':scope' as a consistent resolution source for configuration ':unresolvable' because it isn't a resolvable configuration.
+
+Could not resolve all files for configuration ':left'.
+> Cycle detected in consistent resolution sources: left -> right -> left
