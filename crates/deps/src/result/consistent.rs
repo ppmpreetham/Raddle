@@ -3,7 +3,7 @@ use raddle_model::{Build, ConfigurationId};
 
 use super::{
     builder::{Resolution, Visit},
-    descriptor::{Coordinates, Dependency, Options, Target},
+    descriptor::{Coordinates, Dependency, Options, Pin, Target},
     error::Failure,
     version::{Requested, Rich},
 };
@@ -76,6 +76,7 @@ pub fn constraints<'a>(
         transitive: false,
         constraint: true,
         options: Options {
+            pin: Pin::Locked,
             reason: Some(reason),
             ..Options::default()
         },

@@ -225,8 +225,10 @@ impl ResolveState<'_> {
                 (false, true) => (SelectionCause::Constraint, because),
                 (false, false) => (SelectionCause::Requested, because),
             });
-            if let Rule::Selected(because) = state.rule {
-                add((SelectionCause::SelectedByRule, because.map(str::to_owned)));
+            if let Rule::Selected(becauses) = state.rule {
+                becauses
+                    .iter()
+                    .for_each(|because| add((SelectionCause::SelectedByRule, because.map(str::to_owned))));
             }
             if state.forced {
                 add((SelectionCause::Forced, None));
@@ -250,18 +252,24 @@ impl ResolveState<'_> {
     }
 
     fn edge_reasons(&self, edge: EdgeId) -> impl fmt::Display {
-        let rule = match self.edges[edge].rule {
-            Rule::Selected(because) => because,
-            Rule::Unruled => None,
+        let rules = match self.edges[edge].rule {
+            Rule::Selected(becauses) => becauses,
+            Rule::Unruled => &[],
         };
-        let reasons = [self.dependency_reason(edge), rule.map(str::to_owned)];
+        let main = self.dependency_reason(edge);
         fmt::from_fn(move |f| {
-            let mut custom = reasons.iter().flatten();
-            match (custom.next(), custom.next()) {
-                (None, _) => Ok(()),
-                (Some(only), None) => write!(f, " because of the following reason: {only}"),
-                (Some(first), Some(second)) => write!(f, " because of the following reasons: {first}, {second}"),
+            let custom = || main.as_deref().into_iter().chain(rules.iter().flatten().copied());
+            match custom().count() {
+                0 => return Ok(()),
+                1 => f.write_str(" because of the following reason: ")?,
+                _ => f.write_str(" because of the following reasons: ")?,
             }
+            custom().enumerate().try_for_each(|(index, reason)| {
+                if index > 0 {
+                    f.write_str(", ")?;
+                }
+                f.write_str(reason)
+            })
         })
     }
 

@@ -535,11 +535,14 @@ const SELECTION_RULES: &str = indoc! {r#"
     component-selection = [{ module = "g:a", reject = ["3"] }]
     [configurations.other.resolution-strategy]
     component-selection = [{ module = "g:b", reject = ["3"] }]
+    [configurations.latest.resolution-strategy]
+    component-selection = [{ module = "g:a", reject = ["3"] }]
     [dependencies]
     dynamic = ["g:a:+"]
     fixed = ["g:a:3"]
     ranged = ["g:a:[3,4)"]
     other = ["g:a:3"]
+    latest = ["g:a:latest.release"]
 "#};
 
 #[test]

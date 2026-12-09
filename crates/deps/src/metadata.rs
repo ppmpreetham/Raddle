@@ -145,7 +145,12 @@ fn redirected<'a>(
     pom: &Path,
 ) -> Option<Result<&'a Metadata<'a>, Failure>> {
     let text = fs::read_to_string(pom).ok()?;
-    if !GRADLE_METADATA_MARKERS.iter().any(|marker| text.contains(marker)) {
+    let marked = text
+        .split("<!--")
+        .skip(1)
+        .filter_map(|rest| rest.split_once("-->"))
+        .any(|(comment, _)| GRADLE_METADATA_MARKERS.iter().any(|marker| comment.contains(marker)));
+    if !marked {
         return None;
     }
     let location = repository::module(root, module.group, module.name, version)?;

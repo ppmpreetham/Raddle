@@ -215,10 +215,10 @@ impl<'a> ResolveState<'a> {
         versions.dedup();
         let mut rejected = None;
         let mut missing = false;
-        let (mut unmatched, mut by_rule) = (Vec::new(), Vec::new());
+        let (mut unmatched, mut by_rule) = (ArenaVec::new_in(self.arena), ArenaVec::new_in(self.arena));
         for &candidate in &versions {
             if !selector.accepts(candidate) {
-                unmatched.push(candidate.to_owned());
+                unmatched.push(candidate);
                 continue;
             }
             match self.status_accepts(coordinates, candidate, selector)? {
@@ -226,11 +226,16 @@ impl<'a> ResolveState<'a> {
                     missing = true;
                     break;
                 }
-                Some(false) => unmatched.push(candidate.to_owned()),
+                Some(false) => unmatched.push(candidate),
                 Some(true) if self.all_rejects(module, candidate) => {
                     rejected = rejected.or(Some(candidate));
                 }
-                Some(true) if self.rule_rejects(coordinates, candidate) => by_rule.push(candidate.to_owned()),
+                Some(true) if self.rule_rejects(coordinates, candidate) => {
+                    by_rule.push(candidate);
+                    if matches!(selector, Selector::Latest(_)) {
+                        break;
+                    }
+                }
                 Some(true) => return Ok((candidate, false)),
             }
         }
@@ -246,8 +251,8 @@ impl<'a> ResolveState<'a> {
         }
         Err(Failure::NoMatch {
             notation: notation(),
-            unmatched,
-            rejected: by_rule,
+            unmatched: unmatched.iter().map(|&version| version.to_owned()).collect(),
+            rejected: by_rule.iter().map(|&version| version.to_owned()).collect(),
             locations,
         })
     }

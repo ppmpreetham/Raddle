@@ -1,6 +1,5 @@
 ---
 source: crates/help/tests/insight.rs
-assertion_line: 175
 description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n--- repo/g/a/3/a-3.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>3</version></project>\n--- repo/g/b/1/b-1.pom\n<project><groupId>g</groupId><artifactId>b</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId><version>2</version></dependency></dependencies>\n</project>\n--- repo/n/a/5/a-5.pom\n<project><groupId>n</groupId><artifactId>a</artifactId><version>5</version></project>\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.versions.resolution-strategy]\neach-dependency = [{ module = \"g:a\", use-version = \"3\", because = \"security\" }]\n[configurations.targets.resolution-strategy]\nsubstitute = [{ module = \"g:a\", using = \"g:a:1\", because = \"pinned\" }]\neach-dependency = [\n    { module = \"g:*\", because = \"ignored\" },\n    { module = \"g:a\", use-target = \"n:a:5\" },\n]\n[configurations.substituted.resolution-strategy]\nsubstitute = [{ module = \"g:a\", using = \"g:a:3\", because = \"pinned\" }]\n[dependencies]\nversions = [\"g:a:1\", \"g:b:1\"]\ntargets = [\"g:a:1\"]\nsubstituted = [\"g:a:1\"]\n"
 ---
 
@@ -38,6 +37,7 @@ n:a:5
   Variant runtime:
 
    Selection reasons:
+      - Selected by rule: pinned
       - Selected by rule
       - Forced
 

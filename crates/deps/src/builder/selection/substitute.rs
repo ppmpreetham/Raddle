@@ -1,4 +1,5 @@
 use raddle_model::{ArtifactSelection, ComponentRequest, PlatformCategory, RuleTarget, Substitute};
+use smallvec::SmallVec;
 
 use super::{
     config::{CATEGORY_ATTRIBUTE, DEFAULT_CONFIGURATION, ENFORCED_PLATFORM, JAR_EXTENSION, REGULAR_PLATFORM},
@@ -36,11 +37,14 @@ impl<'a> ResolveState<'a> {
             }
             None => (forced, forced.is_some()),
         };
-        let ruled = self.ruled(requested, target);
-        let Some(target) = ruled.map_or(target, |(ruled, _, _)| Some(ruled)) else {
+        let mut reasons = SmallVec::<[Option<&'a str>; 2]>::new();
+        if let Some((_, substitution, _)) = substituted {
+            reasons.push(substitution.because.as_deref());
+        }
+        let ruled = self.ruled(requested, target, &mut reasons);
+        let Some(target) = ruled.map_or(target, |(ruled, _)| Some(ruled)) else {
             return (dependency, false, Rule::Unruled);
         };
-        let ruling = substituted.is_some() || ruled.is_some();
         let configuration = match target {
             Target::Project(project) => {
                 let configurations = self.build.configurations();
@@ -68,14 +72,9 @@ impl<'a> ResolveState<'a> {
                 (attributes, capabilities, artifact)
             }
         };
-        let (attributes, capabilities, because) = match ruled {
-            Some((_, true, because)) => (&[][..], &[][..], because),
-            Some((_, false, because)) => (attributes, capabilities, because),
-            None => (
-                attributes,
-                capabilities,
-                substituted.and_then(|(_, substitution, _)| substitution.because.as_deref()),
-            ),
+        let (attributes, capabilities) = match ruled {
+            Some((_, true)) => (&[][..], &[][..]),
+            Some((_, false)) | None => (attributes, capabilities),
         };
         let substituted = self.arena.alloc(Dependency {
             target,
@@ -85,11 +84,20 @@ impl<'a> ResolveState<'a> {
             capabilities,
             ..*dependency
         });
-        let rule = if ruling { Rule::Selected(because) } else { Rule::Unruled };
+        let rule = if reasons.is_empty() {
+            Rule::Unruled
+        } else {
+            Rule::Selected(self.arena.alloc_slice_copy(&reasons))
+        };
         (substituted, force, rule)
     }
 
-    fn ruled(&self, requested: Target<'a>, target: Option<Target<'a>>) -> Option<Ruled<'a>> {
+    fn ruled(
+        &self,
+        requested: Target<'a>,
+        target: Option<Target<'a>>,
+        reasons: &mut SmallVec<[Option<&'a str>; 2]>,
+    ) -> Option<Ruled<'a>> {
         let Target::Module { module, .. } = requested else {
             return None;
         };
@@ -100,7 +108,7 @@ impl<'a> ResolveState<'a> {
                 let Some(chosen) = &rule.target else {
                     return ruled;
                 };
-                let current = ruled.map_or(target, |(current, _, _)| Some(current));
+                let current = ruled.map_or(target, |(current, _)| Some(current));
                 let next = match chosen {
                     RuleTarget::Version(version) => Target::Module {
                         module: match current {
@@ -114,12 +122,14 @@ impl<'a> ResolveState<'a> {
                         version: Requested::Declared(version),
                     },
                 };
-                Some((next, matches!(chosen, RuleTarget::Module(..)), rule.because.as_deref()))
+                reasons.push(rule.because.as_deref());
+                let cleared = matches!(chosen, RuleTarget::Module(..)) || matches!(current, Some(Target::Project(_)));
+                Some((next, cleared))
             })
     }
 }
 
-type Ruled<'a> = (Target<'a>, bool, Option<&'a str>);
+type Ruled<'a> = (Target<'a>, bool);
 
 pub type Substituted<'a> = (&'a Dependency<'a>, bool, Rule<'a>);
 

@@ -275,8 +275,8 @@ fn contents(dir: &Path, home: &Path, network: (bool, bool)) -> String {
 #[test]
 fn refresh_and_cache_timeouts_revalidate_like_gradle() {
     let dir = unpack(REFRESH).expect("fixture unpacks");
+    let url = serve(dir.path().join("served"));
     let served = dir.path().join("served");
-    let url = serve(served.clone());
     fs::write(
         dir.path().join("build.toml"),
         format!(

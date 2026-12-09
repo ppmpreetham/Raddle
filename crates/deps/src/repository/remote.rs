@@ -19,7 +19,8 @@ use url::Url;
 use super::{
     config::{
         CACHE_EXPIRY, CHECKSUM_SUFFIX, COPY_BUFFER, DOWNLOADS_STORE, FILES_STORE, LISTINGS_STORE, MAX_REDIRECTS,
-        MISSING_MARKER, MISSING_STORE, NETWORK_TIMEOUT, NOT_FOUND, PART_SUFFIX, SNAPSHOT_SUFFIX, TEMPORARY_STORE,
+        METADATA_EXTENSIONS, MISSING_MARKER, MISSING_STORE, NETWORK_TIMEOUT, NOT_FOUND, PART_SUFFIX, SNAPSHOT_SUFFIX,
+        TEMPORARY_STORE,
     },
     error::{Failure, Reason},
     store::{cached, file_name, hex, is_fresh, modified, segment, within},
@@ -74,7 +75,10 @@ impl Remote {
             return self.revalidated(url, &dir, path, header);
         }
         let marker = self.missing.join(hex(&Sha1::digest(url.as_bytes())));
-        if self.is_missing(&marker) {
+        let metadata = METADATA_EXTENSIONS
+            .iter()
+            .any(|extension| file.rsplit_once('.').is_some_and(|(_, found)| found == *extension));
+        if self.is_current(&marker, (!metadata).then_some(CACHE_EXPIRY)) {
             return Ok(None);
         }
         if self.network.offline {
@@ -92,14 +96,11 @@ impl Remote {
                 .map(|bytes| Some(String::from_utf8_lossy(&bytes).into_owned()))
                 .map_err(|error| resource(url, error.to_string()))
         };
-        let usable = |path: &Path| {
-            path.is_file() && (self.network.offline || (!self.network.refresh && is_fresh(path, self.expiry.0)))
-        };
-        if usable(&path) {
+        if self.is_current(&path, Some(self.expiry.0)) {
             return read(&path);
         }
         let marker = dir.join(MISSING_MARKER);
-        if self.is_missing(&marker) {
+        if self.is_current(&marker, Some(self.expiry.0)) {
             return Ok(None);
         }
         if self.network.offline {
@@ -111,8 +112,14 @@ impl Remote {
         }
     }
 
-    fn is_missing(&self, marker: &Path) -> bool {
-        marker.is_file() && (self.network.offline || (!self.network.refresh && is_fresh(marker, self.expiry.0)))
+    fn is_current(&self, path: &Path, expiry: Option<Duration>) -> bool {
+        path.is_file()
+            && (self.network.offline
+                || if self.network.refresh {
+                    modified(path).is_some_and(|modified| modified >= self.started)
+                } else {
+                    expiry.is_none_or(|expiry| is_fresh(path, expiry))
+                })
     }
 
     fn revalidated(
