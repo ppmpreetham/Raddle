@@ -1,4 +1,4 @@
-use std::{fs, path::Path};
+use std::{fmt, fs, path::Path};
 
 use bumpalo::{Bump, collections::Vec as ArenaVec};
 
@@ -19,7 +19,7 @@ use super::{
         SNAPSHOT_SUFFIX,
     },
     descriptor::{self, Coordinates, Dependency, Descriptor, Metadata, Options, Target},
-    error::{Failure, Location},
+    error::{self, Failure, Location},
     repository::{self, Repositories, Root},
     version::{self, Requested},
 };
@@ -111,8 +111,8 @@ fn redirected<'a>(
     };
     let version = &*arena.alloc_str(version);
     let coordinates = (module.group, module.name, version);
-    let file = format!("{}-{version}.{MODULE_EXTENSION}", module.name);
-    let descriptors = ArenaVec::from_iter_in(described(arena, coordinates, &file, &path), arena).into_bump_slice();
+    let file = format_args!("{}-{version}.{MODULE_EXTENSION}", module.name);
+    let descriptors = ArenaVec::from_iter_in(described(arena, coordinates, file, &path), arena).into_bump_slice();
     Some(
         module::parse(arena, &path, module, version)
             .map(|(variants, status)| {
@@ -141,13 +141,13 @@ fn redirected<'a>(
 fn described<'a>(
     arena: &'a Bump,
     (group, name, version): (&str, &str, &str),
-    file: &str,
+    file: fmt::Arguments<'_>,
     path: &Path,
 ) -> Option<Descriptor<'a>> {
     let path = path.to_str()?;
     Some((
         (arena.alloc_str(group), arena.alloc_str(name), arena.alloc_str(version)),
-        arena.alloc_str(file),
+        bumpalo::format!(in arena, "{}", file).into_bump_str(),
         arena.alloc_str(path),
     ))
 }

@@ -4,6 +4,7 @@ use raddle_model::{AttributeValue as DeclaredValue, CapabilityRules, FileRules};
 use super::{
     config::{BACKSLASH, JAR_EXTENSION},
     descriptor::{Attribute, AttributeValue, Capability, VariantFile},
+    error::RuleError,
 };
 
 pub fn attribute((name, value): &(String, DeclaredValue)) -> Attribute<'_> {
@@ -39,7 +40,7 @@ pub fn capabilities<'a>(
     existing: &'a [Capability<'a>],
     implicit: Capability<'a>,
     rules: impl Iterator<Item = &'a CapabilityRules>,
-) -> Result<&'a [Capability<'a>], String> {
+) -> Result<&'a [Capability<'a>], RuleError<'a>> {
     let mut capabilities = if existing.is_empty() {
         ArenaVec::from_iter_in([implicit], arena)
     } else {
@@ -58,9 +59,12 @@ pub fn capabilities<'a>(
                 Some(Capability {
                     version: Some(defined), ..
                 }) if defined != version => {
-                    return Err(format!(
-                        "Cannot add capability {group}:{name} with version {version} because it's already defined with version {defined}"
-                    ));
+                    return Err(RuleError::Capability {
+                        group,
+                        name,
+                        version,
+                        defined,
+                    });
                 }
                 Some(_) => {}
                 None => capabilities.push(Capability {
@@ -87,9 +91,9 @@ pub fn files<'a>(
     existing: &'a [VariantFile<'a>],
     rules: impl Iterator<Item = &'a FileRules>,
     module_artifacts: bool,
-) -> Result<&'a [VariantFile<'a>], String> {
+) -> Result<&'a [VariantFile<'a>], RuleError<'a>> {
     let mut clear = false;
-    let mut added = Vec::<(&'a str, &'a str)>::new();
+    let mut added = ArenaVec::new_in(arena);
     for rule in rules {
         if rule.remove_all {
             clear = true;
@@ -98,32 +102,32 @@ pub fn files<'a>(
         for (name, url) in &rule.add {
             let url = url.as_deref().unwrap_or(name);
             if url.contains(BACKSLASH) {
-                return Err(format!(
-                    "Cannot add file {name} (url: {url}) because its url must use '/' as separator"
-                ));
+                return Err(RuleError::Separator { name, url });
             }
-            if let Some((_, defined)) = added.iter().find(|(known, _)| known == name) {
-                return Err(format!(
-                    "Cannot add file {name} (url: {url}) because it is already defined (url: {defined})"
-                ));
+            if let Some(defined) = added.iter().find(|file: &&VariantFile<'_>| file.name == name) {
+                return Err(RuleError::Defined {
+                    name,
+                    url,
+                    defined: defined.url,
+                });
             }
-            added.push((name, url));
+            added.push(VariantFile {
+                name,
+                url,
+                ivy: None,
+                optional: false,
+                fallback: None,
+            });
         }
     }
     if added.is_empty() {
         return Ok(existing);
     }
+    if clear {
+        return Ok(added.into_bump_slice());
+    }
     let kept = existing
         .iter()
-        .filter(|_| !clear)
-        .filter(|file| !module_artifacts || extension(file) == JAR_EXTENSION)
-        .copied();
-    let created = added.into_iter().map(|(name, url)| VariantFile {
-        name,
-        url,
-        ivy: None,
-        optional: false,
-        fallback: None,
-    });
-    Ok(ArenaVec::from_iter_in(kept.chain(created), arena).into_bump_slice())
+        .filter(|file| !module_artifacts || extension(file) == JAR_EXTENSION);
+    Ok(ArenaVec::from_iter_in(kept.chain(added.iter()).copied(), arena).into_bump_slice())
 }

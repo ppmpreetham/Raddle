@@ -11,6 +11,7 @@ use super::{
     config::{self, LEGACY_CONFIGURATIONS, STATUS_ATTRIBUTE},
     derive,
     descriptor::{self, Attribute, Capability, IvyConfiguration, Metadata, Variant},
+    error::{self, RuleError},
     version,
 };
 
@@ -51,7 +52,7 @@ impl<'r, 'a> Component<'r, 'a> {
         base: &Variant<'a>,
         name: &'a str,
         attributes: &'a [Attribute<'a>],
-    ) -> Result<Variant<'a>, String> {
+    ) -> Result<Variant<'a>, RuleError<'a>> {
         let rules = self.matching(name);
         let capabilities = if self.capabilities {
             parts::capabilities(
@@ -82,7 +83,7 @@ impl<'r, 'a> Component<'r, 'a> {
         })
     }
 
-    fn added(self, rule: &'a VariantRule, base: Option<&Variant<'a>>) -> Result<Variant<'a>, String> {
+    fn added(self, rule: &'a VariantRule, base: Option<&Variant<'a>>) -> Result<Variant<'a>, RuleError<'a>> {
         let name = rule.name.as_deref().unwrap_or_default();
         let empty = Variant {
             name,
@@ -105,37 +106,44 @@ impl<'r, 'a> Component<'r, 'a> {
         self.variant(&Variant { ivy, ..*base }, name, attributes)
     }
 
-    fn additions(self, variants: &[Variant<'a>], legacy: Option<&Variant<'a>>) -> Result<Vec<Variant<'a>>, String> {
-        let (group, module, version) = self.coordinates;
-        let mut added = Vec::new();
+    fn additions(
+        self,
+        variants: &mut ArenaVec<'a, Variant<'a>>,
+        legacy: Option<&Variant<'a>>,
+    ) -> Result<(), RuleError<'a>> {
+        let existing = variants.len();
         for rule in self.rules() {
             let Some(addition) = &rule.addition else {
                 continue;
             };
-            let Some(base_name) = addition.base.as_deref() else {
-                added.push(self.added(rule, None)?);
+            let Some(base) = addition.base.as_deref() else {
+                variants.push(self.added(rule, None)?);
                 continue;
             };
-            let base = match legacy {
-                Some(legacy) => LEGACY_CONFIGURATIONS.contains(&base_name).then_some(legacy),
-                None => variants.iter().find(|variant| variant.name == base_name),
+            let found = match legacy {
+                Some(legacy) => LEGACY_CONFIGURATIONS.contains(&base).then_some(*legacy),
+                None => variants[..existing]
+                    .iter()
+                    .find(|variant| variant.name == base)
+                    .copied(),
             };
-            match base {
-                Some(base) => added.push(self.added(rule, Some(base))?),
+            match found {
+                Some(found) => variants.push(self.added(rule, Some(&found))?),
                 None if addition.lenient => {}
                 None => {
-                    let kind = if self.module_artifacts {
-                        "Configuration"
-                    } else {
-                        "Variant"
-                    };
-                    return Err(format!(
-                        "{kind} '{base_name}' not defined in module {group}:{module}:{version}"
-                    ));
+                    return Err(RuleError::Base {
+                        kind: if self.module_artifacts {
+                            "Configuration"
+                        } else {
+                            "Variant"
+                        },
+                        base,
+                        coordinates: self.coordinates,
+                    });
                 }
             }
         }
-        Ok(added)
+        Ok(())
     }
 }
 
@@ -166,7 +174,7 @@ pub fn apply<'a>(
     metadata: &'a Metadata<'a>,
     details: &[&'a ComponentDetails],
     coordinates: (&'a str, &'a str, &'a str),
-) -> Result<&'a Metadata<'a>, String> {
+) -> Result<&'a Metadata<'a>, RuleError<'a>> {
     let processed = if details.is_empty() {
         metadata
     } else {
@@ -175,12 +183,11 @@ pub fn apply<'a>(
     if processed.status_scheme.contains(&processed.status) {
         return Ok(processed);
     }
-    let (group, name, version) = coordinates;
-    Err(format!(
-        "Unexpected status '{}' specified for {group}:{name}:{version}. Expected one of: [{}]",
-        processed.status,
-        processed.status_scheme.join(", ")
-    ))
+    Err(RuleError::Status {
+        status: processed.status,
+        scheme: processed.status_scheme,
+        coordinates,
+    })
 }
 
 fn rewrite<'a>(
@@ -188,7 +195,7 @@ fn rewrite<'a>(
     metadata: &'a Metadata<'a>,
     details: &[&'a ComponentDetails],
     coordinates: (&'a str, &'a str, &'a str),
-) -> Result<&'a Metadata<'a>, String> {
+) -> Result<&'a Metadata<'a>, RuleError<'a>> {
     let component = Component {
         arena,
         details,
@@ -222,22 +229,17 @@ fn rewrite<'a>(
             ivy: None,
         };
         let legacy = component.variant(&legacy, legacy.name, &[])?;
-        let added = component.additions(&[], Some(&legacy))?;
+        let mut added = ArenaVec::new_in(arena);
+        component.additions(&mut added, Some(&legacy))?;
         let files = (!std::ptr::eq(legacy.files, declared)).then_some(legacy.files);
-        (
-            legacy.dependencies,
-            legacy.capabilities,
-            files,
-            ArenaVec::from_iter_in(added, arena).into_bump_slice(),
-        )
+        (legacy.dependencies, legacy.capabilities, files, added.into_bump_slice())
     } else {
         let mut variants = ArenaVec::new_in(arena);
         for variant in metadata.variants {
             let attributes = merged(arena, component.attributes, variant.attributes.iter().copied());
             variants.push(component.variant(variant, variant.name, attributes)?);
         }
-        let added = component.additions(&variants, None)?;
-        variants.extend(added);
+        component.additions(&mut variants, None)?;
         (
             metadata.dependencies,
             metadata.capabilities,

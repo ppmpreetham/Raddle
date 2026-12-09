@@ -45,15 +45,16 @@ const PLATFORM_RUNTIME: [Attribute<'static>; 2] = platform(JAVA_RUNTIME, REGULAR
 const ENFORCED_COMPILE: [Attribute<'static>; 2] = platform(JAVA_API, ENFORCED_PLATFORM);
 const ENFORCED_RUNTIME: [Attribute<'static>; 2] = platform(JAVA_RUNTIME, ENFORCED_PLATFORM);
 
-fn file<'a>(arena: &'a Bump, (name, version): (&str, &str), suffix: &str, extension: &str) -> &'a str {
-    bumpalo::format!(in arena, "{}-{}{}.{}", name, version, suffix, extension).into_bump_str()
+fn file<'a>(arena: &'a Bump, (name, version): (&str, &str), classifier: Option<&str>, extension: &str) -> &'a str {
+    let (separator, classifier) = classifier.map_or(("", ""), |classifier| ("-", classifier));
+    bumpalo::format!(in arena, "{}-{}{}{}.{}", name, version, separator, classifier, extension).into_bump_str()
 }
 
 pub fn main_files<'a>(arena: &'a Bump, metadata: &Metadata<'a>, module: (&str, &str)) -> &'a [VariantFile<'a>] {
     if metadata.relocated {
         return &[];
     }
-    let jar = file(arena, module, "", JAR_EXTENSION);
+    let jar = file(arena, module, None, JAR_EXTENSION);
     let packaging = metadata.packaging;
     let (name, optional, fallback) = if packaging == POM_EXTENSION {
         (jar, true, None)
@@ -62,7 +63,7 @@ pub fn main_files<'a>(arena: &'a Bump, metadata: &Metadata<'a>, module: (&str, &
     {
         (jar, false, None)
     } else {
-        (file(arena, module, "", packaging), false, Some(jar))
+        (file(arena, module, None, packaging), false, Some(jar))
     };
     arena.alloc_slice_copy(&[VariantFile {
         name,
@@ -104,7 +105,7 @@ pub fn derived<'a>(
     let module = (name, version);
     let files = main_files(arena, metadata, module);
     let documentation = |kind: &str| {
-        let name = file(arena, module, &bumpalo::format!(in arena, "-{}", kind), JAR_EXTENSION);
+        let name = file(arena, module, Some(kind), JAR_EXTENSION);
         &*arena.alloc_slice_copy(&[VariantFile {
             name,
             url: name,

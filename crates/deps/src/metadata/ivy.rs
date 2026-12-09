@@ -143,8 +143,8 @@ pub fn read<'a>(
     };
     let text = fs::read_to_string(path).map_err(|error| failed(error.to_string()))?;
     let mut texts = vec![&*arena.alloc_str(&text)];
-    let file = |revision: &str| format!("{IVY_DESCRIPTOR}-{revision}.{IVY_EXTENSION}");
-    let mut descriptors = ArenaVec::from_iter_in(described(arena, (group, name, version), &file(version), path), arena);
+    let file = format_args!("{IVY_DESCRIPTOR}-{version}.{IVY_EXTENSION}");
+    let mut descriptors = ArenaVec::from_iter_in(described(arena, (group, name, version), file, path), arena);
     let mut base = Cow::Borrowed(path);
     while texts.len() < PARENT_DEPTH {
         let document = Document::parse(texts[texts.len() - 1]).map_err(|error| failed(error.to_string()))?;
@@ -158,7 +158,8 @@ pub fn read<'a>(
         texts.push(arena.alloc_str(&text));
         let coordinates = (extends.organisation, extends.module, extends.revision);
         if fetched {
-            descriptors.extend(described(arena, coordinates, &file(extends.revision), &parent));
+            let file = format_args!("{IVY_DESCRIPTOR}-{}.{IVY_EXTENSION}", extends.revision);
+            descriptors.extend(described(arena, coordinates, file, &parent));
         }
         base = Cow::Owned(parent);
     }

@@ -36,8 +36,12 @@ pub fn pom<'a>(
     let (group, artifact, version) = chain.coordinates(0);
     let described = paths.iter().enumerate().filter_map(|(level, path)| {
         let (group, artifact, version) = chain.coordinates(level);
-        let file = format!("{artifact}-{version}.{POM_EXTENSION}");
-        described(arena, (group, artifact, version), &file, path)
+        described(
+            arena,
+            (group, artifact, version),
+            format_args!("{artifact}-{version}.{POM_EXTENSION}"),
+            path,
+        )
     });
     let descriptors = ArenaVec::from_iter_in(described, arena).into_bump_slice();
     if let Some((relocated_group, relocated_artifact, relocated_version)) = chain.relocation() {
@@ -147,6 +151,10 @@ fn imports(
     })
 }
 
+fn notation(group: &str, artifact: &str, version: &str) -> String {
+    format!("{group}{MODULE_SEPARATOR}{artifact}{MODULE_SEPARATOR}{version}")
+}
+
 fn find_pom(repositories: &Repositories<'_>, group: &str, artifact: &str, version: &str) -> Result<PathBuf, Failure> {
     let mut locations = Vec::new();
     for (index, root) in repositories.roots() {
@@ -156,15 +164,14 @@ fn find_pom(repositories: &Repositories<'_>, group: &str, artifact: &str, versio
         else {
             continue;
         };
-        let notation = || format!("{group}{MODULE_SEPARATOR}{artifact}{MODULE_SEPARATOR}{version}");
         let fetched = repositories.fetch(index, &location, (group, artifact, version));
-        if let Some(path) = fetched.map_err(|failure| failure.offline_version(notation))? {
+        if let Some(path) = fetched.map_err(|failure| failure.offline_version(|| notation(group, artifact, version)))? {
             return Ok(path.into_owned());
         }
         locations.push(location);
     }
     Err(Failure::NotFound {
-        notation: format!("{group}{MODULE_SEPARATOR}{artifact}{MODULE_SEPARATOR}{version}"),
+        notation: notation(group, artifact, version),
         locations,
     })
 }

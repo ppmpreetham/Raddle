@@ -114,7 +114,7 @@ impl<'a> ResolveState<'a> {
             Failure::Unresolved {
                 selector: format!("{module}{MODULE_SEPARATOR}{version}"),
                 requested: None,
-                reason: Reason(message),
+                reason: Reason(message.to_string()),
             }
         })
     }
