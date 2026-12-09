@@ -1,5 +1,6 @@
 mod attributes;
 mod component;
+mod configuration;
 mod content;
 mod repository;
 mod rules;
@@ -25,7 +26,7 @@ use super::{
     },
     dependency::{
         ArtifactSelection, AttributeRule, AttributeSchema, Content, ContentMatch, ContentSpec, Exclusive, MavenContent,
-        MetadataSource, Patterns, Pick, PlatformCategory, Transform, TransformAction,
+        MetadataSource, Patterns, Pick, PlatformCategory, Transform, TransformAction, Usage,
     },
     name::{Configuration as ConfigurationNoun, Name},
     resolution::{FailOn, LockMode},
@@ -36,52 +37,13 @@ pub use component::{
     CapabilityRulesFile, ComponentFile, DependencyRulesFile, FileRuleFile, FilesRulesFile, ModificationFile,
     RuleDependencyFile, RuleDependencyTable, VariantRuleFile,
 };
+pub use configuration::ConfigurationFile;
 pub use content::{ContentFile, ExclusiveFile};
 pub use repository::RepositoryFile;
 pub use rules::{
     CapabilityChoice, CapabilityRuleFile, EachDependencyFile, SelectorFile, StrategyFile, SubstitutionFile,
 };
 pub use transform::TransformFile;
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
-pub struct ConfigurationFile {
-    pub description: Option<String>,
-    #[serde(default)]
-    pub extends_from: Vec<Spanned<String>>,
-    pub transitive: Option<bool>,
-    pub can_be_resolved: Option<bool>,
-    #[serde(default)]
-    pub artifacts: Vec<Spanned<String>>,
-    pub resolution_strategy: Option<StrategyFile>,
-    #[serde(default)]
-    pub attributes: IndexMap<String, AttributeValue>,
-    pub resolve_consistently_with: Option<Spanned<String>>,
-}
-
-impl ConfigurationFile {
-    pub(crate) fn configure(mut self, configuration: Self) -> Self {
-        let Self {
-            description,
-            extends_from,
-            transitive,
-            can_be_resolved,
-            artifacts,
-            resolution_strategy,
-            attributes,
-            resolve_consistently_with,
-        } = configuration;
-        self.description = description.or(self.description);
-        self.extends_from.extend(extends_from);
-        self.transitive = transitive.or(self.transitive);
-        self.can_be_resolved = can_be_resolved.or(self.can_be_resolved);
-        self.artifacts.extend(artifacts);
-        self.resolution_strategy = resolution_strategy.or(self.resolution_strategy);
-        self.attributes.extend(attributes);
-        self.resolve_consistently_with = resolve_consistently_with.or(self.resolve_consistently_with);
-        self
-    }
-}
 
 #[derive(Debug, Default)]
 pub struct DependencyFile {

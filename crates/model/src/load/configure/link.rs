@@ -74,27 +74,35 @@ pub fn consistent(
 
 pub type Link = (Vec<Reference>, Vec<Reference>, StrategyFile, Option<Reference>);
 
-pub fn configuration(project: ProjectId, name: String, file: ConfigurationFile) -> (Configuration, Link) {
+pub fn configuration(
+    project: ProjectId,
+    name: String,
+    file: ConfigurationFile,
+) -> Result<(Configuration, Link), (&'static str, bool, String)> {
+    let usage = match file.usage() {
+        Ok(usage) => usage,
+        Err((method, value)) => return Err((method, value, name)),
+    };
     let ConfigurationFile {
         description,
         extends_from,
         transitive,
-        can_be_resolved,
         artifacts,
         resolution_strategy,
         attributes,
         resolve_consistently_with,
+        ..
     } = file;
     let configuration = Configuration {
         project,
         name,
         description,
         transitive: transitive.unwrap_or(true),
-        resolvable: can_be_resolved.unwrap_or(true),
+        usage,
         attributes: attributes.into_iter().collect(),
         consistent: None,
     };
-    (
+    Ok((
         configuration,
         (
             extends_from,
@@ -102,7 +110,7 @@ pub fn configuration(project: ProjectId, name: String, file: ConfigurationFile) 
             resolution_strategy.unwrap_or_default(),
             resolve_consistently_with,
         ),
-    )
+    ))
 }
 
 pub fn local(

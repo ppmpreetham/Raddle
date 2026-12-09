@@ -40,7 +40,6 @@
 - a version conflict failure leaves out gradle's suggestion to run `dependencyInsight`
 - a module whose selection keeps changing stops after 50 changes without gradle's warning
 - version catalog `[plugins]` are ignored
-- the `base` plugin adds no `default` or `archives` configurations
 - a task whose name starts with `-` can't be selected after `--`: the plan still reads it as an unknown option
 - file hashes are reused when length and modified time match; gradle's virtual file system also invalidates through file watching, so an edit that keeps both is missed here
 - a timeout kills the whole process tree; gradle interrupts the worker thread of in-process work
@@ -68,10 +67,10 @@
 - input file paths are hashed relative to the build root; gradle normalizes each input property by its own path sensitivity
 - `--info` and `--debug` print the same as the default lifecycle level; gradle adds info and debug messages and, for `--debug`, stacktraces
 
-- the `java` plugin always recompiles everything (gradle compiles incrementally), runs `javac` from `JAVA_HOME` or the `PATH` instead of the toolchain gradle runs on, reads the language version from the jdk's `release` file, has no `release`, `sourceCompatibility`, `targetCompatibility`, `encoding`, `debug` or fork options besides `compiler-args`, no module path inference, no `org.gradle.jvm.version` attribute on classpaths and elements, no `classes` and `resources` secondary variants on `runtimeElements`, no `javadoc`, `test`, `archives` or `java` extension, and project dependencies still resolve the target's `default` configuration instead of selecting `apiElements` or `runtimeElements` by attributes
+- the `java` plugin always recompiles everything (gradle compiles incrementally), runs `javac` from `JAVA_HOME` or the `PATH` instead of the toolchain gradle runs on, reads the language version from the jdk's `release` file, has no `release`, `sourceCompatibility`, `targetCompatibility`, `encoding`, `debug` or fork options besides `compiler-args`, no module path inference, no `org.gradle.jvm.version` attribute on classpaths and elements, no `classes` and `resources` secondary variants on `runtimeElements`, no `javadoc`, `test` or `java` extension, and project dependencies still resolve the target's `default` configuration instead of selecting `apiElements` or `runtimeElements` by attributes
 - `compileJava` deletes the files it produced last time before compiling, but not stale files in the header and annotation processor directories, which are not tracked as outputs; the arguments file is written in utf-8 with `\n` line endings and quotes arguments containing unicode whitespace, where gradle uses the native charset and java's ascii `\s`; a `JAVA_HOME` without `javac` or a `release` file fails without gradle's toolchain capability message
 - `buildNeeded` and `buildDependents` depend only on `build`: they do not reach the projects in `testRuntimeClasspath` or the projects depending on this one, and print no deprecation warning
-- java plugin configurations do not lock their roles: `can-be-resolved` can be changed and every configuration is consumable by name, where gradle locks `implementation`, `compileOnly` and `runtimeOnly` as dependency scopes, the classpaths as resolvable and the elements as consumable
+- configuration roles are declared with `role` (`consumable`, `resolvable`, `dependency-scope` or `resolvable-dependency-scope`) instead of `configurations.consumable(..)` and the like; gradle's deprecated and migrating roles are not modelled, so `archives` is plainly consumable and declaring artifacts on it prints no deprecation warning, and a project dependency on a missing or non-consumable configuration fails when the build loads instead of during resolution
 - the jar skips the source tree's own `META-INF/` directory entry after writing its own; gradle may write the directory entry twice
 - `processResources` and `processTestResources` are `Copy` tasks where gradle has `ProcessResources`, and jar names have no classifier or `archivesName` override
 # P1

@@ -77,13 +77,20 @@ pub enum AttributeValue {
     Text(String),
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct Usage {
+    pub(crate) resolvable: bool,
+    pub(crate) consumable: bool,
+    pub(crate) declarable: bool,
+}
+
 #[derive(Debug)]
 pub struct Configuration {
     pub(crate) project: ProjectId,
     pub(crate) name: String,
     pub(crate) description: Option<String>,
     pub(crate) transitive: bool,
-    pub(crate) resolvable: bool,
+    pub(crate) usage: Usage,
     pub(crate) attributes: Vec<(String, AttributeValue)>,
     pub(crate) consistent: Option<ConfigurationId>,
 }
@@ -134,6 +141,13 @@ impl Configurations {
     #[must_use]
     pub fn get(&self, id: ConfigurationId) -> &Configuration {
         &self.declared[id]
+    }
+
+    #[must_use]
+    pub fn is_declarable_by_extension(&self, id: ConfigurationId) -> bool {
+        self.hierarchy(id)
+            .into_iter()
+            .any(|id| self.declared[id].usage.declarable)
     }
 
     fn hierarchy(&self, id: ConfigurationId) -> Vec<ConfigurationId> {
@@ -247,7 +261,17 @@ impl Configuration {
 
     #[must_use]
     pub const fn is_resolvable(&self) -> bool {
-        self.resolvable
+        self.usage.resolvable
+    }
+
+    #[must_use]
+    pub const fn is_consumable(&self) -> bool {
+        self.usage.consumable
+    }
+
+    #[must_use]
+    pub const fn is_declarable(&self) -> bool {
+        self.usage.declarable
     }
 
     #[must_use]

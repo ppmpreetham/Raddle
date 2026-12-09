@@ -26,7 +26,10 @@ pub fn report(
     let configurations = build.configurations();
     write!(out, "{}", heading(capitalized(build.projects().display(project))))?;
     let selected = match configuration {
-        None => configurations.of(project).collect::<Vec<_>>(),
+        None => configurations
+            .of(project)
+            .filter(|&id| configurations.is_declarable_by_extension(id))
+            .collect::<Vec<_>>(),
         Some(name) => {
             let candidates = configurations.of(project).map(|id| (configurations.get(id).name(), id));
             match NameMatcher::new(name).map(|matcher| matcher.find(candidates)) {

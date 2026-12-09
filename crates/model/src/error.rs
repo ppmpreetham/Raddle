@@ -80,6 +80,15 @@ pub enum LoadErrorKind {
     #[error("Cannot add task '{0}' as a task with that name already exists.")]
     #[diagnostic(code(raddle::duplicate_task))]
     DuplicateTask(Cow<'static, str>),
+    #[error(
+        "Calling {method}({value}) on {configuration} is not allowed.  This configuration's role was set upon creation and its usage should not be changed."
+    )]
+    #[diagnostic(code(raddle::locked_usage))]
+    LockedUsage {
+        method: &'static str,
+        value: bool,
+        configuration: String,
+    },
     #[error("Cyclic extendsFrom from {child} and {parent} is not allowed. See existing hierarchy: [{hierarchy}]")]
     #[diagnostic(code(raddle::cyclic_configuration))]
     CyclicConfiguration {
@@ -134,6 +143,14 @@ pub enum ReferenceError {
     Task { name: String, project: String },
     #[error("Configuration with name '{0}' not found.")]
     Configuration(String),
+    #[error(
+        "A dependency was declared on configuration '{name}' of '{project}' but no variant with that configuration name exists."
+    )]
+    Unconsumable { name: String, project: String },
+    #[error("Dependencies can not be declared against the `{0}` configuration.")]
+    Undeclarable(String),
+    #[error("Dependency constraints can not be declared against the `{0}` configuration.")]
+    UnconstrainedConfiguration(String),
     #[error("Library '{0}' not found in version catalog 'libs'.")]
     Library(String),
     #[error("Bundle '{0}' not found in version catalog 'libs'.")]

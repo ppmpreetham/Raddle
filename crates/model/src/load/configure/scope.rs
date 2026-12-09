@@ -83,6 +83,15 @@ impl Scope<'_> {
                     .map_or(DEFAULT_CONFIGURATION, |configuration| configuration.get_ref());
                 let target = position(self.configurations, owner, name)
                     .ok_or_else(|| unresolved(reference, ReferenceError::Configuration(name.to_owned())))?;
+                if !self.configurations[target].is_consumable() {
+                    return Err(unresolved(
+                        reference,
+                        ReferenceError::Unconsumable {
+                            name: name.to_owned(),
+                            project: self.projects.display(owner).to_string(),
+                        },
+                    ));
+                }
                 add(Dependency::Project(target));
             }
         }

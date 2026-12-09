@@ -38,7 +38,7 @@ pub fn configurations(
     sources: &mut TiVec<ProjectId, Option<Source>>,
     jvm: &[bool],
 ) -> Result<(Configurations, Strategies), LoadError> {
-    let (mut configurations, links, repositories, declarations) = split(projects, files);
+    let (mut configurations, links, repositories, declarations) = split(projects, files)?;
     let consistent = link::consistent(&configurations, &links);
     let built = links
         .into_iter_enumerated()
@@ -73,6 +73,17 @@ pub fn configurations(
                     .chain(constraints.into_iter().map(|entry| (true, entry)))
                     .try_for_each(|(constraint, (key, notations))| {
                         let configuration = local(&configurations, project, &key)?;
+                        if !configurations[configuration].is_declarable() {
+                            let name = key.get_ref().to_owned();
+                            return Err(Unresolved {
+                                span: key.span().into(),
+                                reason: if constraint {
+                                    ReferenceError::UnconstrainedConfiguration(name)
+                                } else {
+                                    ReferenceError::Undeclarable(name)
+                                },
+                            });
+                        }
                         notations.into_iter().try_for_each(|notation| {
                             if constraint {
                                 scope
@@ -152,12 +163,12 @@ fn strategies_of(
     }
 }
 
-fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>) -> Split {
+fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>) -> Result<Split, LoadError> {
     let mut configurations = TiVec::<ConfigurationId, Configuration>::new();
     let mut links = TiVec::<ConfigurationId, Link>::new();
     let mut repositories = Vec::with_capacity(files.len());
     let mut declarations = TiVec::<ProjectId, _>::with_capacity(files.len());
-    files.into_iter_enumerated().for_each(|(project, file)| {
+    files.into_iter_enumerated().try_for_each(|(project, file)| {
         let DependencyFile {
             repositories: declared,
             configurations: configuration_files,
@@ -187,14 +198,23 @@ fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>) -> Split 
             schema: attributes_schema,
             transforms,
         });
-        configuration_files.into_iter().for_each(|(name, file)| {
-            let (configuration, link) = configuration(project, name.into_string(), file);
+        configuration_files.into_iter().try_for_each(|(name, file)| {
+            let (configuration, link) =
+                configuration(project, name.into_string(), file).map_err(|(method, value, name)| {
+                    LoadErrorKind::LockedUsage {
+                        method,
+                        value,
+                        configuration: format!("configuration '{}'", projects.path(project).child(&name)),
+                    }
+                })?;
             configurations.push(configuration);
             links.push(link);
-        });
+            Ok::<(), LoadError>(())
+        })?;
         declarations.push((dependencies, constraints));
-    });
-    (configurations, links, repositories, declarations)
+        Ok::<(), LoadError>(())
+    })?;
+    Ok((configurations, links, repositories, declarations))
 }
 
 struct ProjectFiles {

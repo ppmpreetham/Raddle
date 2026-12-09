@@ -674,3 +674,74 @@ fn projects_conflict_with_modules_by_coordinates_like_gradle() {
     );
     assert_fixture_snapshot!(PROJECT_MODULES, format!("{report}\n{failures}\n{insight}"));
 }
+
+const ROLES: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["app", "lib"]
+    --- app/build.toml
+    plugins = ["base"]
+    --- lib/build.toml
+    plugins = ["java"]
+    [configurations.outgoing]
+    role = "consumable"
+    [configurations.legacy]
+    can-be-consumed = false
+"#};
+
+const LOCKED: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- build.toml
+    plugins = ["java"]
+    [configurations.compileClasspath]
+    can-be-declared = true
+"#};
+
+const UNDECLARABLE: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- build.toml
+    plugins = ["java"]
+    [dependencies]
+    compileClasspath = ["g:a:1"]
+"#};
+
+const UNCONSUMABLE: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["lib"]
+    --- lib/build.toml
+    plugins = ["java"]
+    --- build.toml
+    [configurations.compile]
+    [dependencies]
+    compile = [{ project = ":lib", configuration = "implementation" }]
+"#};
+
+#[test]
+fn configuration_roles_follow_gradle() {
+    let report = |fixture: &str, project: &str| {
+        let dir = unpack(fixture).expect("fixture unpacks");
+        match load(dir.path(), StartParameter::default()) {
+            Ok((build, _)) => {
+                let projects = build.projects();
+                let id = projects
+                    .ids()
+                    .find(|&id| projects.path(id).to_string() == project)
+                    .expect("project exists");
+                raddle_help::render(&build, id, &Invocation::Dependencies { configuration: None })
+            }
+            Err(error) => format!("error: {error}\n"),
+        }
+    };
+    let out = [
+        report(ROLES, ":app"),
+        report(ROLES, ":lib"),
+        report(LOCKED, ":"),
+        report(UNDECLARABLE, ":"),
+        report(UNCONSUMABLE, ":"),
+    ]
+    .join("\n");
+    assert_fixture_snapshot!(ROLES, out);
+}

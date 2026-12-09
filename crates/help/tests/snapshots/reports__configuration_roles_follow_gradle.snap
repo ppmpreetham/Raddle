@@ -1,0 +1,66 @@
+---
+source: crates/help/tests/reports.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"app\", \"lib\"]\n--- app/build.toml\nplugins = [\"base\"]\n--- lib/build.toml\nplugins = [\"java\"]\n[configurations.outgoing]\nrole = \"consumable\"\n[configurations.legacy]\ncan-be-consumed = false\n"
+---
+
+------------------------------------------------------------
+Project ':app'
+------------------------------------------------------------
+
+No configurations
+
+
+------------------------------------------------------------
+Project ':lib'
+------------------------------------------------------------
+
+annotationProcessor - Annotation processors and their dependencies for source set 'main'.
+No dependencies
+
+compileClasspath - Compile classpath for source set 'main'.
+No dependencies
+
+compileOnly - Compile-only dependencies for the 'main' feature. (n)
+No dependencies
+
+default - Configuration for default artifacts. (n)
+No dependencies
+
+implementation - Implementation dependencies for the 'main' feature. (n)
+No dependencies
+
+legacy
+No dependencies
+
+runtimeClasspath - Runtime classpath of source set 'main'.
+No dependencies
+
+runtimeElements - Runtime elements for the 'main' feature. (n)
+No dependencies
+
+runtimeOnly - Runtime-only dependencies for the 'main' feature. (n)
+No dependencies
+
+testAnnotationProcessor - Annotation processors and their dependencies for source set 'test'.
+No dependencies
+
+testCompileClasspath - Compile classpath for source set 'test'.
+No dependencies
+
+testCompileOnly - Compile only dependencies for source set 'test'. (n)
+No dependencies
+
+testImplementation - Implementation only dependencies for source set 'test'. (n)
+No dependencies
+
+testRuntimeClasspath - Runtime classpath of source set 'test'.
+No dependencies
+
+testRuntimeOnly - Runtime only dependencies for source set 'test'. (n)
+No dependencies
+
+error: Calling setCanBeDeclared(true) on configuration ':compileClasspath' is not allowed.  This configuration's role was set upon creation and its usage should not be changed.
+
+error: Dependencies can not be declared against the `compileClasspath` configuration.
+
+error: A dependency was declared on configuration 'implementation' of 'project ':lib'' but no variant with that configuration name exists.
