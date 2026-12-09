@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use roxmltree::Node;
 
 use super::{
-    HKP_PORT, HKP_SCHEME, KEY_LOOKUP, KEY_SERVERS, KEYRING_FILES, MINIMUM_FINGERPRINT, Problem, Trusted,
+    Failure, HKP_PORT, HKP_SCHEME, KEY_LOOKUP, KEY_SERVERS, KEYRING_FILES, MINIMUM_FINGERPRINT, Problem, Trusted,
     VerificationError, children, flag,
     signature::{self, Keyring, Rules},
     trusted,
@@ -15,16 +15,18 @@ pub struct Keys<'d> {
     trusted: Vec<(Trusted<'d>, &'d str)>,
     ignored: Vec<&'d str>,
     keyring: Keyring,
+    down: Vec<&'d str>,
 }
 
-fn keyring(root: &Path, format: Option<&str>) -> PathBuf {
+fn keyring(root: &Path, format: Option<&str>) -> Result<PathBuf, VerificationError> {
     let dir = root.join("gradle");
     let [binary, armored] = KEYRING_FILES;
-    match format.map(str::trim) {
-        Some(format) if format.eq_ignore_ascii_case("armored") => dir.join(armored),
-        Some(format) if format.eq_ignore_ascii_case("binary") => dir.join(binary),
-        _ if dir.join(binary).is_file() => dir.join(binary),
-        _ => dir.join(armored),
+    match format {
+        Some(format) if format.eq_ignore_ascii_case("armored") => Ok(dir.join(armored)),
+        Some(format) if format.eq_ignore_ascii_case("binary") => Ok(dir.join(binary)),
+        Some(format) => Err(VerificationError::KeyringFormat(format.to_uppercase())),
+        None if dir.join(binary).is_file() => Ok(dir.join(binary)),
+        None => Ok(dir.join(armored)),
     }
 }
 
@@ -78,7 +80,8 @@ impl<'d> Keys<'d> {
                 .flat_map(|keys| children(keys, "ignored-key"))
                 .filter_map(|key| key.attribute("id"))
                 .collect(),
-            keyring: Keyring::load(Some(&keyring(root, format))),
+            keyring: Keyring::load(Some(&keyring(root, format)?)),
+            down: Vec::new(),
         })
     }
 
@@ -95,7 +98,7 @@ impl<'d> Keys<'d> {
         (coordinates, file): ((&str, &str, &str), &str),
         artifact: Option<Node<'_, '_>>,
         paths: (&Path, &Path),
-        download: &mut impl FnMut(&str, &str) -> Option<PathBuf>,
+        download: &mut impl FnMut(&str, &str) -> Result<Option<PathBuf>, Failure>,
     ) -> Option<Problem> {
         let declared = |name| artifact.into_iter().flat_map(move |node| children(node, name));
         let trusted = |id: &str| {
@@ -119,11 +122,25 @@ impl<'d> Keys<'d> {
             ignored: &ignored,
         };
         let servers = self.servers.as_deref();
+        let down = &mut self.down;
         let mut lookup = |id: &str| {
             let servers = servers?;
-            let defaults = KEY_SERVERS.as_slice();
-            let listed = if servers.is_empty() { defaults } else { servers };
-            listed.iter().find_map(|server| download(&url(server, id), id))
+            let listed = if servers.is_empty() {
+                KEY_SERVERS.as_slice()
+            } else {
+                servers
+            };
+            for &server in listed {
+                if down.contains(&server) {
+                    continue;
+                }
+                match download(&url(server, id), id) {
+                    Ok(Some(found)) => return Some(found),
+                    Ok(None) => {}
+                    Err(_) => down.push(server),
+                }
+            }
+            None
         };
         signature::verify(paths, &mut self.keyring, &mut lookup, &rules)
     }

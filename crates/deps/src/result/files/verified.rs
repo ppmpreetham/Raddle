@@ -9,8 +9,8 @@ use roxmltree::Document;
 
 use super::super::transform::{Chain, Pending, Selected};
 use super::{
-    Build, ConfigurationId, Coordinates, File, MODULE_SEPARATOR, Metadata, Projects, ResolveError, VERIFICATION_DOCS,
-    VERIFICATION_LENIENT, VERIFICATION_OFF, VERIFICATION_PROPERTY, VerificationError,
+    Build, ConfigurationId, Coordinates, Failure, File, MODULE_SEPARATOR, Metadata, Projects, ResolveError,
+    VERIFICATION_DOCS, VERIFICATION_LENIENT, VERIFICATION_OFF, VERIFICATION_PROPERTY, VerificationError,
     verification::{self, Problem, Verification},
     written::{self, Entry},
 };
@@ -168,7 +168,7 @@ impl<'b, 'r> Sink<'b, 'r> {
         (build, configuration): (&Build, ConfigurationId),
         document: Option<&Document<'_>>,
         signed: impl Fn((&str, &str, &str), &str, usize) -> Option<PathBuf>,
-        mut download: impl FnMut(&str, &str) -> Option<PathBuf>,
+        mut download: impl FnMut(&str, &str) -> Result<Option<PathBuf>, Failure>,
     ) -> Result<Vec<File<'b>>, ResolveError> {
         let kinds = build.properties().writes().verification;
         let mode = build.properties().build_option(VERIFICATION_PROPERTY);
@@ -204,6 +204,16 @@ impl<'b, 'r> Sink<'b, 'r> {
             };
             verification.verify((coordinates, file), (path, signature), &mut download, &mut report);
         }
+        let fatal = failures
+            .iter()
+            .map(|failed| {
+                failures
+                    .iter()
+                    .any(|other| other.same(failed) && other.problem.fails_build())
+            })
+            .collect::<Vec<_>>();
+        let mut fatal = fatal.into_iter();
+        failures.retain(|_| fatal.next().unwrap_or_default());
         if failures.is_empty() || mode == Some(VERIFICATION_LENIENT) {
             return Ok(self.files);
         }

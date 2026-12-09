@@ -280,6 +280,10 @@ const SIGNATURES: &str = indoc! {r#"
     <project><groupId>g</groupId><artifactId>e</artifactId><version>1</version></project>
     --- repo/g/f/1/f-1.pom
     <project><groupId>g</groupId><artifactId>f</artifactId><version>1</version></project>
+    --- repo/g/g/1/g-1.pom
+    <project><groupId>g</groupId><artifactId>g</artifactId><version>1</version></project>
+    --- repo/g/h/1/h-1.pom
+    <project><groupId>g</groupId><artifactId>h</artifactId><version>1</version></project>
     --- repo/g/a/1/a-1.jar.asc
     -----BEGIN PGP SIGNATURE-----
 
@@ -320,7 +324,18 @@ const SIGNATURES: &str = indoc! {r#"
     1sGSQF9kWcI8JWW8qfgSbDM1iT0egAM=
     =Miyj
     -----END PGP SIGNATURE-----
+    --- repo/g/h/1/h-1.jar.asc
+    -----BEGIN PGP SIGNATURE-----
+
+    iHUEABYIAB0WIQTTx0OE2bYkMEurF5KfohfK9b/QeAUCaxkzkgAKCRCfohfK9b/Q
+    eOejAQCLQKlGmRrBIFjMmMvhT4xdlXVFsJBbyX6bT8Nq2VXKJgEAhlmgivn9Kowy
+    6Xmg41fDjw2uXKfl9mtO5XAhVL+OZgM=
+    =GF5I
+    -----END PGP SIGNATURE-----
     --- gradle/verification-keyring.keys
+    pub    7B58E6CB4D5AD05D
+    uid    Raddle One <one@example.invalid>
+
     -----BEGIN PGP PUBLIC KEY BLOCK-----
 
     mDMEaxktwxYJKwYBBAHaRw8BAQdAm1rePjUEUKTFXbHSiAGNMwerNO5K7ua1uFGk
@@ -329,6 +344,19 @@ const SIGNATURES: &str = indoc! {r#"
     AQIeAQIXgAAKCRB7WObLTVrQXd6aAQDIK5vWXq0vlf1lb0uGn0k3pPRUzPQnLiGp
     a954cNebFQD/ZmrMgFSIn2bV41mPXysWqV1S/aRt7UgNTE/RN05NAwg=
     =p0uK
+    -----END PGP PUBLIC KEY BLOCK-----
+
+    pub    E3294D48E4A26456
+    uid    Raddle Two <two@example.invalid>
+
+    -----BEGIN PGP PUBLIC KEY BLOCK-----
+
+    mDMEaxktwxYJKwYBBAHaRw8BAQdAYwoGmW/0lHUdMmStzBeDzDt1rSlSoByOP0Th
+    gC5i1Ti0IFJhZGRsZSBUd28gPHR3b0BleGFtcGxlLmludmFsaWQ+iJAEExYIADgW
+    IQSIAn1q/roVUf845vHjKU1I5KJkVgUCaxktwwIbAwULCQgHAgYVCgkICwIEFgID
+    AQIeAQIXgAAKCRDjKU1I5KJkVhCtAP9fvJfplg+bpjNkYlZ6crd9D2rCXs1BFLee
+    p9KoOsZE9wD/VxbhTHoTRkCdXzjwyFEO1/K20nnE/3PVN/0foEgAsA4=
+    =cJKq
     -----END PGP PUBLIC KEY BLOCK-----
     --- gradle/verification-metadata.xml
     <verification-metadata>
@@ -347,6 +375,9 @@ const SIGNATURES: &str = indoc! {r#"
         <component group="g" name="f" version="1">
           <artifact name="f-1.jar"><ignored-keys><ignored-key id="6bcc9dccfde057d06c31679c7b58e6cb4d5ad05d"/></ignored-keys></artifact>
         </component>
+        <component group="g" name="g" version="1">
+          <artifact name="g-1.jar"><sha256 value="711430f6164e93803d93428bc1fab80f41e213bb197689307de8606d437c3038"/></artifact>
+        </component>
       </components>
     </verification-metadata>
     --- build.toml
@@ -355,29 +386,30 @@ const SIGNATURES: &str = indoc! {r#"
     [configurations.untrusted]
     [configurations.tampered]
     [configurations.unsigned]
-    [configurations.unknown]
+    [configurations.second]
     [configurations.ignored]
+    [configurations.checked]
+    [configurations.unknown]
     [dependencies]
     trusted = ["g:a:1"]
     untrusted = ["g:b:1"]
     tampered = ["g:c:1"]
     unsigned = ["g:d:1"]
-    unknown = ["g:e:1"]
+    second = ["g:e:1"]
     ignored = ["g:f:1"]
+    checked = ["g:g:1"]
+    unknown = ["g:h:1"]
 "#};
 
 #[test]
 fn signature_verification_checks_like_gradle() {
     let dir = unpack(SIGNATURES).expect("fixture unpacks");
-    for (name, content) in [
-        ("a", "a1"),
-        ("b", "b1"),
-        ("c", "c1"),
-        ("d", "d1"),
-        ("e", "e1"),
-        ("f", "f1"),
-    ] {
-        std::fs::write(dir.path().join(format!("repo/g/{name}/1/{name}-1.jar")), content).expect("artifact is written");
+    for name in ["a", "b", "c", "d", "e", "f", "g", "h"] {
+        std::fs::write(
+            dir.path().join(format!("repo/g/{name}/1/{name}-1.jar")),
+            format!("{name}1"),
+        )
+        .expect("artifact is written");
     }
     let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
     let configurations = build.configurations();

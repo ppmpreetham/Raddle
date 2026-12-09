@@ -30,7 +30,7 @@ impl ResolveState<'_> {
         self.repositories.signature(repository, key, locate)
     }
 
-    pub fn key(&self, url: &str, id: &str) -> Option<PathBuf> {
+    pub fn key(&self, url: &str, id: &str) -> Result<Option<PathBuf>, Failure> {
         self.repositories.key(url, id)
     }
 }

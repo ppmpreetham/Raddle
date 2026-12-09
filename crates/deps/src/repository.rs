@@ -247,8 +247,8 @@ impl<'b> Repositories<'b> {
         })
     }
 
-    pub fn key(&self, url: &str, id: &str) -> Option<PathBuf> {
-        self.remote.fetch(url, &[KEY_STORE, id], None).ok().flatten()
+    pub fn key(&self, url: &str, id: &str) -> Result<Option<PathBuf>, Failure> {
+        self.remote.fetch(url, &[KEY_STORE, id], None)
     }
 
     pub fn fetch<'l>(

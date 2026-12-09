@@ -20,7 +20,7 @@ use super::{
         DIGEST_BUFFER, HEX_DIGITS, HEX_UPPER, HKP_PORT, HKP_SCHEME, KEY_LOOKUP, KEY_SERVERS, KEYRING_FILES,
         MINIMUM_FINGERPRINT, VERIFICATION_FILE, VERIFICATION_PGP,
     },
-    error::VerificationError,
+    error::{Failure, VerificationError},
     xml::{children, flag},
 };
 
@@ -43,6 +43,10 @@ impl Problem {
 
     pub const fn fails_signature(self) -> bool {
         matches!(self, Self::Invalid | Self::Corrupt | Self::Signature { .. })
+    }
+
+    pub const fn fails_build(self) -> bool {
+        !matches!(self, Self::Unsigned | Self::IgnoredOnly | Self::Invalid)
     }
 
     const fn is_fatal(self) -> bool {
@@ -150,6 +154,12 @@ fn checked(root: Node<'_, '_>) -> Result<(), VerificationError> {
             required(component, &["group", "name", "version"])?;
             children(component, "artifact").try_for_each(|artifact| {
                 required(artifact, &["name"])?;
+                if let Some(short) = children(artifact, "pgp")
+                    .filter_map(|key| key.attribute("value"))
+                    .find(|key| key.len() < MINIMUM_FINGERPRINT)
+                {
+                    return Err(VerificationError::ShortKey(short.to_owned()));
+                }
                 artifact
                     .children()
                     .filter(|checksum| Kind::parse(checksum.tag_name().name()).is_some())
@@ -201,7 +211,7 @@ impl<'d> Verification<'d> {
         &mut self,
         (coordinates, file): ((&str, &str, &str), &str),
         (path, signature): (&Path, Option<&Path>),
-        download: &mut impl FnMut(&str, &str) -> Option<PathBuf>,
+        download: &mut impl FnMut(&str, &str) -> Result<Option<PathBuf>, Failure>,
         report: &mut impl FnMut(Problem),
     ) {
         if self.trusted.iter().any(|trusted| trusted.matches(coordinates, file)) {

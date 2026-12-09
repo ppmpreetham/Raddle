@@ -217,6 +217,10 @@ pub enum VerificationError {
         "The following trusted GPG IDs are not in a minimum 160-bit fingerprint format (For more on this, please refer to https://docs.gradle.org/current/userguide/securing_dependencies.html#sec:understanding-signature-verification in the Gradle documentation.):\n  - '{0}'"
     )]
     ShortKey(String),
+    #[error(
+        "No enum constant org.gradle.api.internal.artifacts.verification.verifier.DependencyVerificationConfiguration.KeyringFormat.{0}"
+    )]
+    KeyringFormat(String),
     #[error("Generating pgp verification metadata is not supported")]
     Pgp,
     #[error("Unable to write dependency verification metadata")]

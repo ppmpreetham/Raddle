@@ -1,5 +1,5 @@
 use std::{
-    fs::File,
+    fs::{self, File},
     io::BufReader,
     path::{Path, PathBuf},
     str,
@@ -40,11 +40,17 @@ fn issuer(signature: &Signature) -> Option<[u8; 8]> {
 
 pub struct Keyring {
     keys: Vec<SignedPublicKey>,
+    missing: Vec<[u8; 8]>,
 }
+
+const ARMOR: &[u8] = b"-----BEGIN";
 
 impl Keyring {
     pub fn load(path: Option<&Path>) -> Self {
-        let mut keyring = Self { keys: Vec::new() };
+        let mut keyring = Self {
+            keys: Vec::new(),
+            missing: Vec::new(),
+        };
         if let Some(path) = path {
             keyring.add(path);
         }
@@ -52,16 +58,24 @@ impl Keyring {
     }
 
     fn add(&mut self, path: &Path) {
-        let Ok(file) = File::open(path) else {
+        let Ok(bytes) = fs::read(path) else {
             return;
         };
-        if let Ok((keys, _)) = SignedPublicKey::from_reader_many(BufReader::new(file)) {
+        let blocks = (0..bytes.len()).filter(|&start| bytes[start..].starts_with(ARMOR));
+        let mut armored = false;
+        for start in blocks {
+            armored = true;
+            if let Ok((keys, _)) = SignedPublicKey::from_armor_many_buf(&bytes[start..]) {
+                self.keys.extend(keys.filter_map(Result::ok));
+            }
+        }
+        if !armored && let Ok(keys) = SignedPublicKey::from_bytes_many(&bytes[..]) {
             self.keys.extend(keys.filter_map(Result::ok));
         }
     }
 
-    fn find(&self, id: [u8; 8]) -> Option<(&SignedPublicKey, Option<usize>)> {
-        self.keys.iter().find_map(|key| {
+    fn matching(&self, id: [u8; 8]) -> impl Iterator<Item = (&SignedPublicKey, Option<usize>)> {
+        self.keys.iter().filter_map(move |key| {
             if key.primary_key.legacy_key_id().as_ref() == id.as_slice() {
                 return Some((key, None));
             }
@@ -73,14 +87,21 @@ impl Keyring {
     }
 
     fn located(&mut self, id: [u8; 8], download: &mut impl FnMut(&str) -> Option<PathBuf>) -> bool {
-        if self.find(id).is_some() {
+        if self.matching(id).next().is_some() {
             return true;
+        }
+        if self.missing.contains(&id) {
+            return false;
         }
         let mut buffer = [0; 64];
         if let Some(path) = download(upper(&id, &mut buffer)) {
             self.add(&path);
         }
-        self.find(id).is_some()
+        let found = self.matching(id).next().is_some();
+        if !found {
+            self.missing.push(id);
+        }
+        found
     }
 }
 
@@ -105,7 +126,7 @@ pub fn verify(
         return Some(Problem::Corrupt);
     };
     let Ok((signatures, _)) = DetachedSignature::from_reader_many(BufReader::new(reader)) else {
-        return Some(Problem::Corrupt);
+        return Some(Problem::Invalid);
     };
     let mut outcome = 0;
     let mut any = false;
@@ -127,34 +148,33 @@ pub fn verify(
             outcome |= MISSING;
             continue;
         }
-        let Some((key, subkey)) = keyring.find(id) else {
-            continue;
-        };
-        let fingerprint = match subkey {
-            Some(index) => key.public_subkeys[index].key.fingerprint(),
-            None => key.primary_key.fingerprint(),
-        };
-        let mut printed = [0; 64];
-        let fingerprint = upper(fingerprint.as_bytes(), &mut printed);
-        if (rules.ignored)(fingerprint) {
-            outcome |= IGNORED;
-            continue;
-        }
-        let Ok(content) = File::open(file) else {
-            outcome |= FAILED;
-            continue;
-        };
-        let content = BufReader::new(content);
-        let verified = match subkey {
-            Some(index) => signature.verify(&key.public_subkeys[index].key, content),
-            None => signature.verify(&key.primary_key, content),
-        };
-        if verified.is_err() {
-            outcome |= FAILED;
-        } else if (rules.trusted)(fingerprint) || (rules.trusted)(upper(&id, &mut buffer)) {
-            outcome |= TRUSTED;
-        } else {
-            outcome |= UNTRUSTED;
+        for (key, subkey) in keyring.matching(id) {
+            let fingerprint = match subkey {
+                Some(index) => key.public_subkeys[index].key.fingerprint(),
+                None => key.primary_key.fingerprint(),
+            };
+            let mut printed = [0; 64];
+            let fingerprint = upper(fingerprint.as_bytes(), &mut printed);
+            if (rules.ignored)(fingerprint) {
+                outcome |= IGNORED;
+                continue;
+            }
+            let Ok(content) = File::open(file) else {
+                outcome |= FAILED;
+                continue;
+            };
+            let content = BufReader::new(content);
+            let verified = match subkey {
+                Some(index) => signature.verify(&key.public_subkeys[index].key, content),
+                None => signature.verify(&key.primary_key, content),
+            };
+            if verified.is_err() {
+                outcome |= FAILED;
+            } else if (rules.trusted)(fingerprint) || (rules.trusted)(upper(&id, &mut buffer)) {
+                outcome |= TRUSTED;
+            } else {
+                outcome |= UNTRUSTED;
+            }
         }
     }
     if !any {
