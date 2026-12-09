@@ -1,22 +1,24 @@
 mod auth;
+mod content;
+mod listing;
 mod local;
 mod pattern;
 mod remote;
 
 use std::{
     borrow::Cow,
-    fs,
     path::{Path, PathBuf},
 };
 
 use raddle_model::{Build, IvyRepository, ProjectId, Repository};
-use roxmltree::Document;
 
 use super::{
     config::{self, GROUP_SEPARATOR, METADATA_FILE, MODULE_EXTENSION, MODULE_SEPARATOR, PATH_SEPARATOR, POM_EXTENSION},
-    descriptor::VariantFile,
+    descriptor::{self, Attribute, VariantFile},
     error::{self, Failure, Location},
+    version,
 };
+use content::Filters;
 use pattern::Tokens;
 use remote::Remote;
 
@@ -144,16 +146,24 @@ pub fn artifacts(
 
 pub struct Repositories<'b> {
     declared: &'b [Repository],
+    filters: Filters<'b>,
     local: Option<Result<PathBuf, String>>,
     auth: Vec<Option<Result<auth::Header, String>>>,
     remote: Remote,
 }
 
 impl<'b> Repositories<'b> {
-    pub fn new(build: &'b Build, project: ProjectId, declared: &'b [Repository]) -> Self {
+    pub fn new(
+        build: &'b Build,
+        project: ProjectId,
+        declared: &'b [Repository],
+        configuration: (&str, &[Attribute<'_>]),
+    ) -> Self {
         let properties = build.properties();
+        let strategies = build.strategies();
         Self {
             declared,
+            filters: Filters::new(strategies.repository_content(project), configuration),
             local: declared
                 .contains(&Repository::MavenLocal)
                 .then(|| local::location(build)),
@@ -203,6 +213,18 @@ impl<'b> Repositories<'b> {
         (0..self.declared.len()).map(|index| (index, self.root(index)))
     }
 
+    pub fn roots_for(
+        &self,
+        module: (&str, &str),
+        version: Option<&str>,
+    ) -> impl Iterator<Item = (usize, Result<Root<'_>, Failure>)> {
+        (0..self.declared.len()).filter_map(move |index| match self.filters.allows(index, module, version) {
+            Ok(true) => Some((index, self.root(index))),
+            Ok(false) => None,
+            Err(message) => Some((index, Err(Failure::Local(message)))),
+        })
+    }
+
     pub fn fetch<'l>(
         &self,
         repository: usize,
@@ -237,42 +259,5 @@ impl<'b> Repositories<'b> {
             },
         })?;
         Ok(found.ok_or(candidates))
-    }
-
-    pub fn versions(
-        &self,
-        repository: usize,
-        root: Root<'_>,
-        (group, name): (&str, &str),
-        versions: &mut Vec<String>,
-    ) -> Result<Option<Location>, Failure> {
-        if let Root::Ivy(ivy) = root {
-            return pattern::versions(ivy, (group, name), versions, |url| {
-                self.remote.text(url, self.header(repository))
-            });
-        }
-        let Some(location) = module_location(root, group, name, &[METADATA_FILE]) else {
-            return Ok(None);
-        };
-        let text = match &location {
-            Location::Path(path) => fs::read_to_string(path).ok(),
-            Location::Url(url) => self.remote.text(url, self.header(repository))?,
-        };
-        if let Some(text) = text {
-            let Ok(document) = Document::parse(&text) else {
-                return Err(Failure::MavenMetadata { location });
-            };
-            versions.extend(
-                document
-                    .descendants()
-                    .filter(|node| {
-                        node.has_tag_name("version")
-                            && node.parent().is_some_and(|parent| parent.has_tag_name("versions"))
-                    })
-                    .filter_map(|node| node.text())
-                    .map(|text| text.trim().to_owned()),
-            );
-        }
-        Ok(Some(location))
     }
 }

@@ -1,40 +1,61 @@
+use std::{fmt, marker::PhantomData};
+
 use super::{
-    Credentials, DEFAULT_REPOSITORY_NAME, Deserialize, FLAT_DIR_NAME, FsPath, GOOGLE_NAME, GOOGLE_URL,
-    GRADLE_ARTIFACT_PATTERN, GRADLE_IVY_PATTERN, IVY_ARTIFACT_PATTERN, IVY_REPOSITORY_NAME, IvyRepository, IvyRoot,
-    MAVEN_CENTRAL_NAME, MAVEN_CENTRAL_URL, MAVEN_LOCAL_NAME, REMOTE_SCHEMES, Repository,
+    Content, ContentFile, Credentials, DEFAULT_REPOSITORY_NAME, Deserialize, Deserializer, FLAT_DIR_NAME, FsPath,
+    GOOGLE_NAME, GOOGLE_URL, GRADLE_ARTIFACT_PATTERN, GRADLE_IVY_PATTERN, IVY_ARTIFACT_PATTERN, IVY_REPOSITORY_NAME,
+    IvyRepository, IvyRoot, MAVEN_CENTRAL_NAME, MAVEN_CENTRAL_URL, MAVEN_LOCAL_NAME, MapAccess, MapAccessDeserializer,
+    MavenContent, REMOTE_SCHEMES, Repository, Visitor, de,
 };
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub enum RepositoryFile {
-    Maven(MavenFile),
-    Ivy(IvyFile),
+    Maven(UrlOr<MavenTable>),
+    Ivy(UrlOr<IvyTable>),
     MavenLocal,
     MavenCentral,
     Google,
     FlatDir(Vec<String>),
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-pub enum MavenFile {
-    Url(String),
-    Table(MavenTable),
+#[derive(Debug)]
+pub struct UrlOr<T>(T);
+
+struct UrlOrVisitor<T>(PhantomData<T>);
+
+impl<'de, T: Deserialize<'de> + From<String>> Visitor<'de> for UrlOrVisitor<T> {
+    type Value = UrlOr<T>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a repository url or table")
+    }
+
+    fn visit_str<E: de::Error>(self, url: &str) -> Result<Self::Value, E> {
+        Ok(UrlOr(T::from(url.to_owned())))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+        T::deserialize(MapAccessDeserializer::new(map)).map(UrlOr)
+    }
+}
+
+impl<'de, T: Deserialize<'de> + From<String>> Deserialize<'de> for UrlOr<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(UrlOrVisitor(PhantomData))
+    }
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[serde(rename_all = "kebab-case")]
 pub struct MavenTable {
     url: String,
     name: Option<String>,
     credentials: Option<CredentialsFile>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-pub enum IvyFile {
-    Url(String),
-    Table(IvyTable),
+    #[serde(default)]
+    content: ContentFile,
+    #[serde(default)]
+    maven_content: MavenContent,
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
@@ -61,10 +82,39 @@ pub struct IvyTable {
     #[serde(default)]
     m2compatible: bool,
     credentials: Option<CredentialsFile>,
+    #[serde(default)]
+    content: ContentFile,
+}
+
+impl From<String> for MavenTable {
+    fn from(url: String) -> Self {
+        Self {
+            url,
+            name: None,
+            credentials: None,
+            content: ContentFile::default(),
+            maven_content: MavenContent::All,
+        }
+    }
+}
+
+impl From<String> for IvyTable {
+    fn from(url: String) -> Self {
+        Self {
+            url,
+            name: None,
+            layout: IvyLayout::Gradle,
+            artifact_patterns: Vec::new(),
+            ivy_patterns: Vec::new(),
+            m2compatible: false,
+            credentials: None,
+            content: ContentFile::default(),
+        }
+    }
 }
 
 impl IvyTable {
-    fn located(self, dir: &FsPath, name: &str) -> Repository {
+    fn located(self, dir: &FsPath, name: &str) -> (Repository, Content) {
         let (artifacts, ivys, m2compatible) = match self.layout {
             IvyLayout::Gradle => (
                 vec![GRADLE_ARTIFACT_PATTERN.to_owned()],
@@ -88,13 +138,14 @@ impl IvyTable {
         } else {
             IvyRoot::Path(dir.join(self.url))
         };
-        Repository::Ivy(IvyRepository {
+        let repository = Repository::Ivy(IvyRepository {
             root,
             artifact_patterns: artifacts,
             ivy_patterns: ivys,
             m2compatible,
             credentials: self.credentials.map(|credentials| credentials.resolve(name)),
-        })
+        });
+        (repository, self.content.into_content(MavenContent::All))
     }
 }
 
@@ -146,10 +197,10 @@ impl RepositoryFile {
         }
     }
 
-    pub fn located(self, dir: &FsPath, taken: &mut Vec<String>) -> Repository {
+    pub fn located(self, dir: &FsPath, taken: &mut Vec<String>) -> (Repository, Content) {
         let explicit = match &self {
-            Self::Maven(MavenFile::Table(MavenTable { name: Some(name), .. }))
-            | Self::Ivy(IvyFile::Table(IvyTable { name: Some(name), .. })) => Some(name.as_str()),
+            Self::Maven(UrlOr(MavenTable { name: Some(name), .. }))
+            | Self::Ivy(UrlOr(IvyTable { name: Some(name), .. })) => Some(name.as_str()),
             Self::Maven(_) | Self::Ivy(_) | Self::MavenLocal | Self::MavenCentral | Self::Google | Self::FlatDir(_) => {
                 None
             }
@@ -161,32 +212,31 @@ impl RepositoryFile {
         taken.push(name);
         let name = taken.last().map_or(DEFAULT_REPOSITORY_NAME, String::as_str);
         match self {
-            Self::Maven(MavenFile::Url(url)) if REMOTE_SCHEMES.iter().any(|scheme| url.starts_with(scheme)) => {
-                Repository::Remote(url, None)
-            }
-            Self::Maven(MavenFile::Table(MavenTable { url, credentials, .. }))
-                if REMOTE_SCHEMES.iter().any(|scheme| url.starts_with(scheme)) =>
-            {
-                Repository::Remote(url, credentials.map(|credentials| credentials.resolve(name)))
-            }
-            Self::Maven(MavenFile::Url(url) | MavenFile::Table(MavenTable { url, .. })) => {
-                Repository::Maven(dir.join(url))
-            }
-            Self::Ivy(IvyFile::Url(url)) => IvyTable {
+            Self::Maven(UrlOr(MavenTable {
                 url,
-                name: None,
-                layout: IvyLayout::Gradle,
-                artifact_patterns: Vec::new(),
-                ivy_patterns: Vec::new(),
-                m2compatible: false,
-                credentials: None,
+                credentials,
+                content,
+                maven_content,
+                ..
+            })) => {
+                let repository = if REMOTE_SCHEMES.iter().any(|scheme| url.starts_with(scheme)) {
+                    Repository::Remote(url, credentials.map(|credentials| credentials.resolve(name)))
+                } else {
+                    Repository::Maven(dir.join(url))
+                };
+                (repository, content.into_content(maven_content))
             }
-            .located(dir, name),
-            Self::Ivy(IvyFile::Table(table)) => table.located(dir, name),
-            Self::MavenLocal => Repository::MavenLocal,
-            Self::MavenCentral => Repository::Remote(MAVEN_CENTRAL_URL.to_owned(), None),
-            Self::Google => Repository::Remote(GOOGLE_URL.to_owned(), None),
-            Self::FlatDir(dirs) => Repository::FlatDir(dirs.into_iter().map(|path| dir.join(path)).collect()),
+            Self::Ivy(UrlOr(table)) => table.located(dir, name),
+            Self::MavenLocal => (Repository::MavenLocal, Content::default()),
+            Self::MavenCentral => (
+                Repository::Remote(MAVEN_CENTRAL_URL.to_owned(), None),
+                Content::default(),
+            ),
+            Self::Google => (Repository::Remote(GOOGLE_URL.to_owned(), None), Content::default()),
+            Self::FlatDir(dirs) => (
+                Repository::FlatDir(dirs.into_iter().map(|path| dir.join(path)).collect()),
+                Content::default(),
+            ),
         }
     }
 }

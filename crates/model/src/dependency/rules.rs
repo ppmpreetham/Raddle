@@ -116,3 +116,11 @@ pub struct Transform {
     pub to: Vec<(String, AttributeValue)>,
     pub action: TransformAction,
 }
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ArtifactSelection {
+    #[default]
+    Kept,
+    Jar(Option<String>),
+    Without,
+}

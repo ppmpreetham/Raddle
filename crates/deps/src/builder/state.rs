@@ -2,12 +2,12 @@ use std::collections::VecDeque;
 
 use bumpalo::Bump;
 use bumpalo::collections::Vec as ArenaVec;
-use raddle_model::{AttributeValue, Build, ConfigurationId};
+use raddle_model::{Build, ConfigurationId};
 use typed_index_collections::TiVec;
 
 use super::{
     declared::declared_with,
-    descriptor::{Attribute, AttributeValue as DeclaredValue, Dependency, Target},
+    descriptor::{Attribute, Dependency, Target, declared_attribute},
     entities::{
         CapabilityConflicts, ComponentId, ComponentKey, ComponentState, Conflicts, EdgeId, EdgeState, ModuleId,
         ModuleKey, ModuleState, NodeId, NodeState, PlatformState, ROOT, Replacement, Resolved, Reuse, SelectorId,
@@ -47,14 +47,7 @@ impl<'a> ResolveState<'a> {
         let configurations = build.configurations();
         let project = configurations.get(root).project();
         let consumer = ArenaVec::from_iter_in(
-            configurations.get(root).attributes().iter().map(|(name, value)| {
-                let value = match value {
-                    AttributeValue::Flag(flag) => DeclaredValue::Flag(*flag),
-                    AttributeValue::Number(number) => DeclaredValue::Number(*number),
-                    AttributeValue::Text(text) => DeclaredValue::Text(text),
-                };
-                (name.as_str(), value)
-            }),
+            configurations.get(root).attributes().iter().map(declared_attribute),
             arena,
         )
         .into_bump_slice();
@@ -62,7 +55,12 @@ impl<'a> ResolveState<'a> {
             build,
             root,
             arena,
-            repositories: Repositories::new(build, project, configurations.repositories(project)),
+            repositories: Repositories::new(
+                build,
+                project,
+                configurations.repositories(project),
+                (configurations.get(root).name(), consumer),
+            ),
             exclusions: Exclusions::new(arena),
             consumer,
             root_dependencies: declared_with(arena, build, root, locks),

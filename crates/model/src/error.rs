@@ -144,6 +144,8 @@ pub enum ReferenceError {
     ComponentNotation(String),
     #[error("Attribute '{0}' precedence has already been set.")]
     Precedence(String),
+    #[error("Repository with name '{0}' not found.")]
+    Repository(String),
 }
 
 #[derive(Debug, Error)]

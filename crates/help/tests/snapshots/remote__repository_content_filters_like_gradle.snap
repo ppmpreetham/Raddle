@@ -1,0 +1,14 @@
+---
+source: crates/help/tests/remote.rs
+description: "--- settings.toml\nname = \"demo\"\n--- first/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n--- first/g/a/1/a-1.jar\na\n--- first/h/b/1/b-1.pom\n<project><groupId>h</groupId><artifactId>b</artifactId><version>1</version></project>\n--- first/h/b/1/b-1.jar\nb\n--- first/x/c/1/c-1.pom\n<project><groupId>x</groupId><artifactId>c</artifactId><version>1</version></project>\n--- first/x/c/1/c-1.jar\nc\n--- first/s/d/1.0-SNAPSHOT/d-1.0-SNAPSHOT.pom\n<project><groupId>s</groupId><artifactId>d</artifactId><version>1.0-SNAPSHOT</version></project>\n--- first/s/d/1.0-SNAPSHOT/d-1.0-SNAPSHOT.jar\nd\n--- second/x/c/1/c-1.pom\n<project><groupId>x</groupId><artifactId>c</artifactId><version>1</version></project>\n--- second/x/c/1/c-1.jar\nc\n--- third/h/b/1/b-1.pom\n<project><groupId>h</groupId><artifactId>b</artifactId><version>1</version></project>\n--- third/h/b/1/b-1.jar\nb\n--- build.toml\n[[repositories]]\nmaven = { url = \"first\", name = \"first\", maven-content = \"releases-only\", content = { include = { group = [\"g\", \"x\", \"s\"] }, only-for-configurations = [\"grouped\", \"exclusive\", \"snapshot\"] } }\n[[repositories]]\nmaven = { url = \"second\", name = \"second\" }\n[[repositories]]\nmaven = { url = \"third\", name = \"third\" }\n[[exclusive-content]]\nrepositories = [\"second\"]\nfilter = { group = [\"x\"] }\n[configurations.grouped]\n[configurations.exclusive]\n[configurations.snapshot]\n[configurations.skipped]\n[dependencies]\ngrouped = [\"g:a:1\", \"h:b:1\"]\nexclusive = [\"x:c:1\"]\nsnapshot = [\"s:d:1.0-SNAPSHOT\"]\nskipped = [\"g:a:1\"]\n"
+---
+exclusive: <dir>/second/x/c/1/c-1.jar
+grouped: <dir>/first/g/a/1/a-1.jar <dir>/third/h/b/1/b-1.jar
+Could not resolve all files for configuration ':skipped'.
+> Could not find g:a:1.
+Searched in the following locations:
+  - <dir>/third/g/a/1/a-1.pom
+Could not resolve all files for configuration ':snapshot'.
+> Could not find s:d:1.0-SNAPSHOT.
+Searched in the following locations:
+  - <dir>/third/s/d/1.0-SNAPSHOT/d-1.0-SNAPSHOT.pom

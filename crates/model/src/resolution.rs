@@ -7,6 +7,7 @@ use typed_index_collections::TiVec;
 use super::{
     AttributeSchema, AttributeValue, CapabilityRequest, ComponentDetails, ComponentRule, ConfigurationId, Module,
     ModulePattern, PlatformOwner, ProjectId, Transform, VersionConstraint,
+    dependency::{ArtifactSelection, Content, Exclusive},
 };
 
 fn matches(pattern: &ModulePattern, group: &str, name: &str) -> bool {
@@ -73,14 +74,6 @@ pub enum Substitute {
         capabilities: Vec<CapabilityRequest>,
     },
     Project(ProjectId),
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum ArtifactSelection {
-    #[default]
-    Kept,
-    Jar(Option<String>),
-    Without,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -234,6 +227,7 @@ pub struct Strategies {
     pub(crate) jvm_ecosystem: TiVec<ProjectId, bool>,
     pub(crate) schemas: TiVec<ProjectId, AttributeSchema>,
     pub(crate) transforms: TiVec<ProjectId, Vec<Transform>>,
+    pub(crate) contents: TiVec<ProjectId, (Vec<Content>, Vec<Exclusive>)>,
 }
 
 impl Strategies {
@@ -245,6 +239,13 @@ impl Strategies {
     #[must_use]
     pub fn schema(&self, project: ProjectId) -> Option<&AttributeSchema> {
         self.schemas.get(project)
+    }
+
+    #[must_use]
+    pub fn repository_content(&self, project: ProjectId) -> (&[Content], &[Exclusive]) {
+        self.contents
+            .get(project)
+            .map_or((&[], &[]), |(contents, exclusive)| (contents, exclusive))
     }
 
     #[must_use]

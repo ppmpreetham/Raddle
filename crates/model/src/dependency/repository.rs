@@ -1,4 +1,6 @@
-use super::PathBuf;
+use serde::Deserialize;
+
+use super::{AttributeValue, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Credentials {
@@ -30,4 +32,45 @@ pub enum Repository {
     Ivy(IvyRepository),
     MavenLocal,
     FlatDir(Vec<PathBuf>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContentMatch {
+    Simple,
+    SubGroup,
+    Regex,
+    Module,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentSpec {
+    pub kind: ContentMatch,
+    pub group: String,
+    pub module: Option<String>,
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MavenContent {
+    #[default]
+    All,
+    ReleasesOnly,
+    SnapshotsOnly,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Content {
+    pub includes: Vec<ContentSpec>,
+    pub excludes: Vec<ContentSpec>,
+    pub only_for: Option<Vec<String>>,
+    pub not_for: Option<Vec<String>>,
+    pub required: Vec<(String, Vec<AttributeValue>)>,
+    pub maven: MavenContent,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Exclusive {
+    pub repositories: Vec<usize>,
+    pub includes: Vec<ContentSpec>,
 }

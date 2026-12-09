@@ -16,11 +16,13 @@ use typed_index_collections::{TiSlice, TiVec};
 pub(crate) use catalog::normalized;
 pub(crate) use catalog::{Catalog, CatalogVersion, Library};
 pub use module::{CapabilityRequest, Exclude, Module, ModuleDependency};
-pub use repository::{Credentials, IvyRepository, IvyRoot, Repository};
+pub use repository::{
+    Content, ContentMatch, ContentSpec, Credentials, Exclusive, IvyRepository, IvyRoot, MavenContent, Repository,
+};
 pub use rules::{
-    Addition, AttributeRule, AttributeSchema, CapabilityRules, ComponentDetails, ComponentRule, DependencyRules,
-    FileRules, Modification, ModulePattern, Pick, PlatformOwner, RuleDependency, Transform, TransformAction,
-    VariantRule,
+    Addition, ArtifactSelection, AttributeRule, AttributeSchema, CapabilityRules, ComponentDetails, ComponentRule,
+    DependencyRules, FileRules, Modification, ModulePattern, Pick, PlatformOwner, RuleDependency, Transform,
+    TransformAction, VariantRule,
 };
 pub use version::{RichVersion, VersionConstraint};
 

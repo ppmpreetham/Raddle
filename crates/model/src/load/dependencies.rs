@@ -1,5 +1,6 @@
 mod attributes;
 mod component;
+mod content;
 mod repository;
 mod rules;
 mod transform;
@@ -22,9 +23,12 @@ use super::{
         IVY_ARTIFACT_PATTERN, IVY_REPOSITORY_NAME, JVM_PRECEDENCE, MAVEN_CENTRAL_NAME, MAVEN_CENTRAL_URL,
         MAVEN_LOCAL_NAME, MODULE_SEPARATOR, REMOTE_SCHEMES,
     },
-    dependency::{AttributeRule, AttributeSchema, Pick, Transform, TransformAction},
+    dependency::{
+        ArtifactSelection, AttributeRule, AttributeSchema, Content, ContentMatch, ContentSpec, Exclusive, MavenContent,
+        Pick, Transform, TransformAction,
+    },
     name::{Configuration as ConfigurationNoun, Name},
-    resolution::{ArtifactSelection, FailOn, LockMode},
+    resolution::{FailOn, LockMode},
 };
 
 pub use attributes::AttributesSchemaFile;
@@ -32,6 +36,7 @@ pub use component::{
     CapabilityRulesFile, ComponentFile, DependencyRulesFile, FileRuleFile, FilesRulesFile, ModificationFile,
     RuleDependencyFile, RuleDependencyTable, VariantRuleFile,
 };
+pub use content::{ContentFile, ExclusiveFile};
 pub use repository::RepositoryFile;
 pub use rules::{CapabilityChoice, CapabilityRuleFile, SelectorFile, StrategyFile, SubstitutionFile};
 pub use transform::TransformFile;
@@ -62,6 +67,7 @@ pub struct DependencyFile {
     pub locking: LockingFile,
     pub attributes_schema: AttributesSchemaFile,
     pub transforms: Vec<TransformFile>,
+    pub exclusive_content: Vec<ExclusiveFile>,
 }
 
 #[derive(Debug, Default, Deserialize)]

@@ -15,10 +15,10 @@ use super::{
     dependencies::StrategyFile,
     dependencies::{
         AttributesSchemaFile, CatalogEntry, ComponentFile, ConfigurationFile, DependencyFile, DependencyNotation,
-        ModuleFile, TransformFile,
+        ExclusiveFile, ModuleFile, TransformFile,
     },
     dependency::position,
-    dependency::{AttributeSchema, ComponentRule, Transform},
+    dependency::{AttributeSchema, ComponentRule, Content, Exclusive, Transform},
     error::Source,
     file::{Reference, Unresolved},
     resolution::{Locking, Replacement, Strategies},
@@ -102,9 +102,11 @@ pub fn configurations(
     let mut locking = TiVec::<ProjectId, _>::new();
     let mut schemas = TiVec::<ProjectId, _>::new();
     let mut transforms = TiVec::<ProjectId, _>::new();
+    let mut contents = TiVec::<ProjectId, _>::new();
     modules.into_iter().for_each(|project| {
         schemas.push(project.schema);
         transforms.push(project.transforms);
+        contents.push(project.content);
         replacements.push(project.replacements);
         components.push(project.components);
         locking.push(project.locking);
@@ -126,6 +128,7 @@ pub fn configurations(
         jvm_ecosystem: jvm.iter().copied().collect(),
         schemas,
         transforms,
+        contents,
     };
     Ok((configurations, strategies))
 }
@@ -146,16 +149,19 @@ fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>) -> Split 
             locking,
             attributes_schema,
             transforms,
+            exclusive_content,
         } = file;
         let dir = projects.dir(project);
         let mut names = Vec::new();
-        let located = declared
+        let (located, contents) = declared
             .into_iter()
             .map(|repository| repository.located(dir, &mut names))
-            .collect();
+            .unzip();
         repositories.push(ProjectFiles {
             repositories: located,
             names,
+            contents,
+            exclusive: exclusive_content,
             modules,
             components,
             locking: strategy::locking(dir, locking),
@@ -180,6 +186,8 @@ struct ProjectFiles {
     locking: Locking,
     schema: AttributesSchemaFile,
     transforms: Vec<TransformFile>,
+    contents: Vec<Content>,
+    exclusive: Vec<ExclusiveFile>,
 }
 
 type Located = ((Vec<Repository>, Vec<String>), ProjectModules);
@@ -190,6 +198,7 @@ struct ProjectModules {
     locking: Locking,
     schema: AttributeSchema,
     transforms: Vec<Transform>,
+    content: (Vec<Content>, Vec<Exclusive>),
 }
 
 fn project_dependencies(declared: Vec<ProjectFiles>, jvm: &[bool]) -> Result<Vec<Located>, Failure> {
@@ -209,6 +218,17 @@ fn project_dependencies(declared: Vec<ProjectFiles>, jvm: &[bool]) -> Result<Vec
                         reason: ReferenceError::Precedence(attribute.into_inner()),
                     })
                 })?;
+            let exclusive = files
+                .exclusive
+                .into_iter()
+                .map(|file| file.resolved(&files.names))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|name| {
+                    failed(Unresolved {
+                        span: name.span().into(),
+                        reason: ReferenceError::Repository(name.into_inner()),
+                    })
+                })?;
             Ok((
                 (files.repositories, files.names),
                 ProjectModules {
@@ -221,6 +241,7 @@ fn project_dependencies(declared: Vec<ProjectFiles>, jvm: &[bool]) -> Result<Vec
                         .into_iter()
                         .map(TransformFile::into_transform)
                         .collect(),
+                    content: (files.contents, exclusive),
                 },
             ))
         })

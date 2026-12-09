@@ -115,3 +115,81 @@ fn remote_repositories_cache_files_like_gradle() {
         format!("online: {online}\noffline: {offline}\nstored: {stored}\ncold: {cold}\n")
     );
 }
+
+const CONTENT: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- first/g/a/1/a-1.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>
+    --- first/g/a/1/a-1.jar
+    a
+    --- first/h/b/1/b-1.pom
+    <project><groupId>h</groupId><artifactId>b</artifactId><version>1</version></project>
+    --- first/h/b/1/b-1.jar
+    b
+    --- first/x/c/1/c-1.pom
+    <project><groupId>x</groupId><artifactId>c</artifactId><version>1</version></project>
+    --- first/x/c/1/c-1.jar
+    c
+    --- first/s/d/1.0-SNAPSHOT/d-1.0-SNAPSHOT.pom
+    <project><groupId>s</groupId><artifactId>d</artifactId><version>1.0-SNAPSHOT</version></project>
+    --- first/s/d/1.0-SNAPSHOT/d-1.0-SNAPSHOT.jar
+    d
+    --- second/x/c/1/c-1.pom
+    <project><groupId>x</groupId><artifactId>c</artifactId><version>1</version></project>
+    --- second/x/c/1/c-1.jar
+    c
+    --- third/h/b/1/b-1.pom
+    <project><groupId>h</groupId><artifactId>b</artifactId><version>1</version></project>
+    --- third/h/b/1/b-1.jar
+    b
+    --- build.toml
+    [[repositories]]
+    maven = { url = "first", name = "first", maven-content = "releases-only", content = { include = { group = ["g", "x", "s"] }, only-for-configurations = ["grouped", "exclusive", "snapshot"] } }
+    [[repositories]]
+    maven = { url = "second", name = "second" }
+    [[repositories]]
+    maven = { url = "third", name = "third" }
+    [[exclusive-content]]
+    repositories = ["second"]
+    filter = { group = ["x"] }
+    [configurations.grouped]
+    [configurations.exclusive]
+    [configurations.snapshot]
+    [configurations.skipped]
+    [dependencies]
+    grouped = ["g:a:1", "h:b:1"]
+    exclusive = ["x:c:1"]
+    snapshot = ["s:d:1.0-SNAPSHOT"]
+    skipped = ["g:a:1"]
+"#};
+
+#[test]
+fn repository_content_filters_like_gradle() {
+    let dir = unpack(CONTENT).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let root = dunce::canonicalize(dir.path()).expect("fixture dir exists");
+    let configurations = build.configurations();
+    let files = configurations
+        .of(Projects::ROOT)
+        .map(|id| match raddle_deps::files(&build, id) {
+            Ok(files) => {
+                let names = files
+                    .iter()
+                    .filter_map(|file| match file {
+                        raddle_deps::File::Path(path) => Some(path.display().to_string()),
+                        raddle_deps::File::Pattern(..) => None,
+                    })
+                    .collect::<Vec<_>>();
+                format!("{}: {}", configurations.get(id).name(), names.join(" "))
+            }
+            Err(error) => std::iter::successors(std::error::Error::source(&error), |&cause| cause.source())
+                .fold(error.to_string(), |message, cause| format!("{message}\n> {cause}")),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace(&*root.to_string_lossy(), "<dir>")
+        .replace(&*dir.path().to_string_lossy(), "<dir>")
+        .replace('\\', "/");
+    assert_fixture_snapshot!(CONTENT, format!("{files}\n"));
+}

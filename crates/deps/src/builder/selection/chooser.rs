@@ -149,7 +149,7 @@ impl<'a> ResolveState<'a> {
         let notation = || format!("{coordinates}{MODULE_SEPARATOR}{requested}");
         let mut versions: Vec<String> = Vec::new();
         let mut locations = Vec::new();
-        for (index, root) in self.repositories.roots() {
+        for (index, root) in self.repositories.roots_for((coordinates.group, coordinates.name), None) {
             let Ok(root) = root else {
                 continue;
             };

@@ -47,7 +47,7 @@ fn locate<'a>(
 ) -> Result<&'a Metadata<'a>, Failure> {
     let Coordinates { group, name } = module;
     let mut locations = Vec::new();
-    for (index, root) in repositories.roots() {
+    for (index, root) in repositories.roots_for((group, name), Some(version)) {
         let root = root?;
         if let Some(candidates) = repository::ivy_descriptors(root, group, name, version) {
             for candidate in &candidates {
