@@ -96,6 +96,12 @@ missing_const_for_fn = "warn"
 derive_partial_eq_without_eq = "warn"
 cast_possible_wrap = "allow"
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "fat"
 codegen-units = 1
