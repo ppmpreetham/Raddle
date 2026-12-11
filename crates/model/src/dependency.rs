@@ -146,14 +146,11 @@ impl Configurations {
         attributed.chain(legacy)
     }
 
-    #[must_use]
-    pub fn is_declarable_by_extension(&self, id: ConfigurationId) -> bool {
-        self.hierarchy(id)
-            .into_iter()
-            .any(|id| self.declared[id].usage.declarable)
+    pub fn hierarchy(&self, id: ConfigurationId) -> impl Iterator<Item = &Configuration> {
+        self.hierarchy_ids(id).into_iter().map(|id| &self.declared[id])
     }
 
-    fn hierarchy(&self, id: ConfigurationId) -> Vec<ConfigurationId> {
+    fn hierarchy_ids(&self, id: ConfigurationId) -> Vec<ConfigurationId> {
         let mut seen = FixedBitSet::with_capacity(self.declared.len());
         let mut pending = vec![id];
         let mut hierarchy = Vec::new();
@@ -168,7 +165,7 @@ impl Configurations {
 
     pub fn dependencies(&self, id: ConfigurationId) -> impl Iterator<Item = Declared<'_>> {
         let mut seen: Vec<&Dependency> = Vec::new();
-        self.hierarchy(id)
+        self.hierarchy_ids(id)
             .into_iter()
             .flat_map(|configuration| self.dependencies.get(configuration))
             .filter(move |dependency| {
@@ -222,7 +219,7 @@ impl Configurations {
     }
 
     pub fn artifacts(&self, id: ConfigurationId) -> impl Iterator<Item = TaskId> {
-        self.hierarchy(id)
+        self.hierarchy_ids(id)
             .into_iter()
             .flat_map(|part| self.artifacts.get(part).iter().copied())
     }

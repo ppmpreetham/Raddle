@@ -1,7 +1,7 @@
 use std::fmt::{self, Write};
 
 use raddle_deps::{Arena, EdgeId, ROOT};
-use raddle_model::{Build, ConfigurationId, ProjectId};
+use raddle_model::{Build, Configuration, ConfigurationId, ProjectId};
 use raddle_plan::NameMatcher;
 use raddle_text::{capitalized, forest, heading};
 
@@ -28,7 +28,7 @@ pub fn report(
     let selected = match configuration {
         None => configurations
             .of(project)
-            .filter(|&id| configurations.is_declarable_by_extension(id))
+            .filter(|&id| configurations.hierarchy(id).any(Configuration::is_declarable))
             .collect::<Vec<_>>(),
         Some(name) => {
             let candidates = configurations.of(project).map(|id| (configurations.get(id).name(), id));

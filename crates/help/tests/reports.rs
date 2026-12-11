@@ -745,3 +745,40 @@ fn configuration_roles_follow_gradle() {
     .join("\n");
     assert_fixture_snapshot!(ROLES, out);
 }
+
+const CONFIGURATION_EXCLUDES: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/a/1/a-1.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version>
+      <dependencies>
+        <dependency><groupId>g</groupId><artifactId>b</artifactId><version>1</version></dependency>
+        <dependency><groupId>g</groupId><artifactId>c</artifactId><version>1</version></dependency>
+      </dependencies>
+    </project>
+    --- repo/g/b/1/b-1.pom
+    <project><groupId>g</groupId><artifactId>b</artifactId><version>1</version></project>
+    --- repo/g/c/1/c-1.pom
+    <project><groupId>g</groupId><artifactId>c</artifactId><version>1</version></project>
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.base]
+    exclude = [{ group = "g", module = "b" }]
+    [configurations.child]
+    extends-from = ["base"]
+    exclude = [{ module = "c" }]
+    [dependencies]
+    base = ["g:a:1"]
+"#};
+
+#[test]
+fn configuration_excludes_apply_to_the_whole_graph_like_gradle() {
+    let dir = unpack(CONFIGURATION_EXCLUDES).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let report = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::Dependencies { configuration: None },
+    );
+    assert_fixture_snapshot!(CONFIGURATION_EXCLUDES, report);
+}

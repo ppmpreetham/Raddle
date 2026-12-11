@@ -2,7 +2,7 @@ use std::fmt;
 
 use typed_index_collections::TiSlice;
 
-use super::{AttributeValue, ConfigurationId, ProjectId, Projects};
+use super::{AttributeValue, ConfigurationId, Exclude, ProjectId, Projects};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Usage {
@@ -20,12 +20,18 @@ pub struct Configuration {
     pub(crate) usage: Usage,
     pub(crate) attributes: Vec<(String, AttributeValue)>,
     pub(crate) consistent: Option<ConfigurationId>,
+    pub(crate) excludes: Vec<Exclude>,
 }
 
 impl Configuration {
     #[must_use]
     pub fn display<'a>(&'a self, projects: &'a Projects) -> impl fmt::Display {
         fmt::from_fn(move |f| write!(f, "configuration '{}'", projects.path(self.project).child(&self.name)))
+    }
+
+    #[must_use]
+    pub fn excludes(&self) -> &[Exclude] {
+        &self.excludes
     }
 
     #[must_use]

@@ -16,7 +16,7 @@ impl<'a> ResolveState<'a> {
         let state = &self.nodes[node];
         let incoming = (state.incoming.len(), state.incoming_hash);
         if incoming.0 == 0 {
-            return ExcludeSpec::NOTHING;
+            return self.own_exclusions(node).unwrap_or(ExcludeSpec::NOTHING);
         }
         if let Some(cached) = state.filter.filter(|_| state.previous_incoming == incoming) {
             return cached;
@@ -30,17 +30,18 @@ impl<'a> ResolveState<'a> {
             Some(intersection.map_or(exclusions, |known| self.exclusions.all_of(known, exclusions)))
         });
         let edges = edge_exclusions.unwrap_or(ExcludeSpec::NOTHING);
-        let result = match self.node_excludes(node) {
-            [] => edges,
-            excludes => {
-                let own = self.exclusions.exclude_any(excludes);
-                self.exclusions.any_of(edges, own)
-            }
-        };
+        let result = self
+            .own_exclusions(node)
+            .map_or(edges, |own| self.exclusions.any_of(edges, own));
         let state = &mut self.nodes[node];
         state.previous_incoming = incoming;
         state.filter = Some(result);
         result
+    }
+
+    fn own_exclusions(&mut self, node: NodeId) -> Option<ExcludeSpec<'a>> {
+        let excludes = self.node_excludes(node);
+        (!excludes.is_empty()).then(|| self.exclusions.exclude_any(excludes))
     }
 
     pub fn visit_outgoing_dependencies(&mut self, node: NodeId, discovered: &mut Vec<EdgeId>) {

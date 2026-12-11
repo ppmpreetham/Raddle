@@ -1,5 +1,5 @@
 use bumpalo::{Bump, collections::Vec as ArenaVec};
-use raddle_model::{Build, ConfigurationId, Declared, Exclude as DeclaredExclude, Module};
+use raddle_model::{Build, Configuration, ConfigurationId, Declared, Exclude as DeclaredExclude, Module};
 
 use super::{
     descriptor::{Artifact, Dependency, Exclude, Options, Target, Variant, declared_attribute, selectors},
@@ -114,4 +114,23 @@ pub fn project_variants<'a>(arena: &'a Bump, build: &'a Build) -> &'a [ProjectVa
         }));
         (ids, &*variants)
     }))
+}
+
+pub fn configuration_excludes<'a>(arena: &'a Bump, build: &'a Build) -> &'a [&'a [Exclude<'a>]] {
+    let configurations = build.configurations();
+    let excludes = build
+        .projects()
+        .ids()
+        .flat_map(|project| configurations.of(project))
+        .map(|id| {
+            ArenaVec::from_iter_in(
+                configurations
+                    .hierarchy(id)
+                    .flat_map(Configuration::excludes)
+                    .map(Exclude::from),
+                arena,
+            )
+            .into_bump_slice()
+        });
+    ArenaVec::from_iter_in(excludes, arena).into_bump_slice()
 }

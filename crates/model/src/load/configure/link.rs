@@ -91,6 +91,7 @@ pub fn configuration(
         resolution_strategy,
         attributes,
         resolve_consistently_with,
+        exclude,
         ..
     } = file;
     let configuration = Configuration {
@@ -101,6 +102,7 @@ pub fn configuration(
         usage,
         attributes: attributes.into_iter().collect(),
         consistent: None,
+        excludes: exclude,
     };
     Ok((
         configuration,

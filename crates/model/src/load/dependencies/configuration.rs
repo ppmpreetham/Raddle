@@ -5,7 +5,7 @@ use serde::Deserialize;
 use toml::Spanned;
 
 use super::{
-    AttributeValue, ConfigurationNoun, Name, StrategyFile, Usage,
+    AttributeValue, ConfigurationNoun, Exclude, Name, StrategyFile, Usage,
     config::{COMPILE_CLASSPATH, RUNTIME_CLASSPATH, TEST_COMPILE_CLASSPATH, TEST_RUNTIME_CLASSPATH},
 };
 
@@ -89,6 +89,8 @@ pub struct ConfigurationFile {
     #[serde(default)]
     pub attributes: IndexMap<String, AttributeValue>,
     pub resolve_consistently_with: Option<Spanned<String>>,
+    #[serde(default)]
+    pub exclude: Vec<Exclude>,
 }
 
 impl ConfigurationFile {
@@ -105,6 +107,7 @@ impl ConfigurationFile {
             resolution_strategy,
             attributes,
             resolve_consistently_with,
+            exclude,
         } = configuration;
         self.description = description.or(self.description);
         self.extends_from.extend(extends_from);
@@ -117,6 +120,7 @@ impl ConfigurationFile {
         self.resolution_strategy = resolution_strategy.or(self.resolution_strategy);
         self.attributes.extend(attributes);
         self.resolve_consistently_with = resolve_consistently_with.or(self.resolve_consistently_with);
+        self.exclude.extend(exclude);
         self
     }
 
