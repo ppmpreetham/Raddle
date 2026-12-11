@@ -58,13 +58,16 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 attributes: arena.alloc_slice_fill_iter(attributes.iter().map(declared_attribute)),
                 capabilities: selectors(arena, capabilities),
             }),
-            Declared::Project(project, configuration) => Some(Dependency {
+            Declared::Project(project, configuration, reason) => Some(Dependency {
                 target: Target::Project(project),
                 configuration,
                 artifact: None,
                 transitive: true,
                 constraint: false,
-                options: Options::default(),
+                options: Options {
+                    reason,
+                    ..Options::default()
+                },
                 excludes: &[],
                 attributes: &[],
                 capabilities: &[],

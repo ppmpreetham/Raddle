@@ -262,7 +262,7 @@ fn build_dependencies(configurations: &Configurations, id: ConfigurationId) -> V
         }
         seen.push(next);
         configurations.dependencies(next).for_each(|dependency| {
-            if let dependency::Declared::Project(project, target) = dependency {
+            if let dependency::Declared::Project(project, target, _) = dependency {
                 let targets = target.map_or_else(
                     || Either::Right(configurations.variants(project)),
                     |target| Either::Left(iter::once(target)),

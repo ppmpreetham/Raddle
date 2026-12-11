@@ -24,11 +24,12 @@ impl Scope<'_> {
             DependencyNotation::Catalog {
                 entry: CatalogEntry::Library,
                 alias,
+                reason,
                 ..
             } => self
                 .catalog
                 .find_library(alias.get_ref())
-                .map(Dependency::LibraryConstraint)
+                .map(|library| Dependency::LibraryConstraint(library, reason))
                 .ok_or_else(|| unresolved(&alias, ReferenceError::Library(alias.get_ref().to_owned()))),
             DependencyNotation::Catalog { .. } | DependencyNotation::Project { .. } | DependencyNotation::Files(_) => {
                 Err(unresolved(key, ReferenceError::Constraint))
@@ -51,9 +52,14 @@ impl Scope<'_> {
                 alias,
                 transitive,
                 excludes,
+                reason,
             } => {
                 let name = alias.get_ref();
-                let options = Options { transitive, excludes };
+                let options = Options {
+                    transitive,
+                    excludes,
+                    reason,
+                };
                 let dependency = match entry {
                     CatalogEntry::Library => self
                         .catalog
@@ -70,7 +76,11 @@ impl Scope<'_> {
                 };
                 add(dependency.ok_or_else(|| unresolved(&alias, reason()))?);
             }
-            DependencyNotation::Project { project, configuration } => {
+            DependencyNotation::Project {
+                project,
+                configuration,
+                reason,
+            } => {
                 let path = Path::parse(project.get_ref()).ok_or_else(|| unresolved(&project, ReferenceError::Empty))?;
                 let path = self.projects.path(self.project).absolute(path);
                 let owner = self
@@ -95,7 +105,7 @@ impl Scope<'_> {
                         }
                     })
                     .transpose()?;
-                add(Dependency::Project(owner, target));
+                add(Dependency::Project(owner, target, reason));
             }
         }
         Ok(())

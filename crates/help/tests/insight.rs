@@ -487,3 +487,40 @@ fn java_consistent_resolution_uses_compile_classpath_versions_like_gradle() {
         load(missing.path(), StartParameter::default()).map_or_else(|error| error.to_string(), |_| String::new());
     assert_fixture_snapshot!(JAVA_CONSISTENCY, format!("{out}\n## without java\n{error}\n"));
 }
+
+const REASONS: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["lib"]
+    --- gradle/libs.versions.toml
+    [libraries]
+    a = "g:a:1"
+    b = "g:b:1"
+    --- repo/g/a/1/a-1.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>
+    --- repo/g/b/1/b-1.pom
+    <project><groupId>g</groupId><artifactId>b</artifactId><version>1</version></project>
+    --- lib/build.toml
+    [configurations.default]
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.runtime]
+    [dependencies]
+    runtime = [
+      { library = "a", because = "the catalog pins it" },
+      { project = ":lib", because = "shared code" },
+      { files = ["a.jar"], because = "local" },
+    ]
+    [constraints]
+    runtime = [{ library = "b", because = "aligned with a" }]
+"#};
+
+#[test]
+fn because_applies_to_library_project_and_constraint_dependencies_like_gradle() {
+    let dir = unpack(REASONS).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let out = [("g:a"), (":lib")]
+        .map(|dependency| insight(&build, Some("runtime"), Some(dependency), false))
+        .join("\n");
+    assert_fixture_snapshot!(REASONS, out);
+}

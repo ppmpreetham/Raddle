@@ -36,6 +36,7 @@ use super::{ConfigurationId, FilePattern, NotationError, ProjectId, Projects, Ta
 pub(crate) struct Options {
     pub(crate) transitive: Option<bool>,
     pub(crate) excludes: Vec<Exclude>,
+    pub(crate) reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +53,7 @@ pub enum Declared<'a> {
         capabilities: &'a [CapabilityRequest],
         reason: Option<&'a str>,
     },
-    Project(ProjectId, Option<ConfigurationId>),
+    Project(ProjectId, Option<ConfigurationId>, Option<&'a str>),
     Files(&'a [FilePattern]),
     Constraint {
         module: &'a Module,
@@ -66,10 +67,10 @@ pub(crate) enum Dependency {
     Module(ModuleDependency),
     Library { library: usize, options: Options },
     Bundle { bundle: usize, options: Options },
-    Project(ProjectId, Option<ConfigurationId>),
+    Project(ProjectId, Option<ConfigurationId>, Option<String>),
     Files(Vec<FilePattern>),
     Constraint(Module, VersionConstraint, Option<String>),
-    LibraryConstraint(usize),
+    LibraryConstraint(usize, Option<String>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -181,8 +182,8 @@ impl Configurations {
     fn declared<'a>(&'a self, dependency: &'a Dependency) -> impl Iterator<Item = Declared<'a>> {
         let (members, options): (&[usize], _) = match dependency {
             Dependency::Module(module) => return Either::Left(iter::once(module.declared())),
-            Dependency::Project(project, target) => {
-                return Either::Left(iter::once(Declared::Project(*project, *target)));
+            Dependency::Project(project, target, reason) => {
+                return Either::Left(iter::once(Declared::Project(*project, *target, reason.as_deref())));
             }
             Dependency::Files(patterns) => return Either::Left(iter::once(Declared::Files(patterns))),
             Dependency::Constraint(module, version, reason) => {
@@ -192,12 +193,12 @@ impl Configurations {
                     reason: reason.as_deref(),
                 }));
             }
-            Dependency::LibraryConstraint(library) => {
+            Dependency::LibraryConstraint(library, reason) => {
                 let (module, version) = self.catalog.library(*library);
                 return Either::Left(iter::once(Declared::Constraint {
                     module,
                     version,
-                    reason: None,
+                    reason: reason.as_deref(),
                 }));
             }
             Dependency::Library { library, options } => (slice::from_ref(library), options),
@@ -215,7 +216,7 @@ impl Configurations {
                 excludes: &options.excludes,
                 attributes: &[],
                 capabilities: &[],
-                reason: None,
+                reason: options.reason.as_deref(),
             }
         }))
     }

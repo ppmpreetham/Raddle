@@ -1,0 +1,21 @@
+---
+source: crates/help/tests/insight.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"lib\"]\n--- gradle/libs.versions.toml\n[libraries]\na = \"g:a:1\"\nb = \"g:b:1\"\n--- repo/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n--- repo/g/b/1/b-1.pom\n<project><groupId>g</groupId><artifactId>b</artifactId><version>1</version></project>\n--- lib/build.toml\n[configurations.default]\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.runtime]\n[dependencies]\nruntime = [\n  { library = \"a\", because = \"the catalog pins it\" },\n  { project = \":lib\", because = \"shared code\" },\n  { files = [\"a.jar\"], because = \"local\" },\n]\n[constraints]\nruntime = [{ library = \"b\", because = \"aligned with a\" }]\n"
+---
+g:a:1
+  Variant runtime:
+
+   Selection reasons:
+      - Was requested: the catalog pins it
+
+g:a:1
+\--- runtime
+
+project ':lib'
+  Variant default:
+
+   Selection reasons:
+      - Was requested: shared code
+
+project :lib
+\--- runtime

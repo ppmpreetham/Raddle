@@ -93,10 +93,12 @@ pub enum DependencyNotation {
         alias: Spanned<String>,
         transitive: Option<bool>,
         excludes: Vec<Exclude>,
+        reason: Option<String>,
     },
     Project {
         project: Spanned<String>,
         configuration: Option<Spanned<String>>,
+        reason: Option<String>,
     },
     Files(Vec<String>),
 }
@@ -137,7 +139,7 @@ pub enum NotationProblem {
     Options,
     #[error("Only a 'module' dependency declares a rich 'version', 'changing' or 'endorse-strict-versions'.")]
     Version,
-    #[error("Only a 'module' dependency declares 'attributes', 'capabilities', 'features' or 'because'.")]
+    #[error("Only a 'module' dependency declares 'attributes', 'capabilities' or 'features'.")]
     Requested,
     #[error(transparent)]
     Module(#[from] NotationError),
@@ -174,8 +176,7 @@ impl TryFrom<DependencyTable> for DependencyNotation {
             features,
             because,
         } = table;
-        let requesting =
-            !attributes.is_empty() || !capabilities.is_empty() || !features.is_empty() || because.is_some();
+        let requesting = !attributes.is_empty() || !capabilities.is_empty() || !features.is_empty();
         if requesting && module.is_none() {
             return Err(NotationProblem::Requested);
         }
@@ -219,9 +220,14 @@ impl TryFrom<DependencyTable> for DependencyNotation {
                 alias,
                 transitive,
                 excludes: exclude,
+                reason: because,
             },
             (None, None, Some(project), None) if configurable => {
-                return Ok(Self::Project { project, configuration });
+                return Ok(Self::Project {
+                    project,
+                    configuration,
+                    reason: because,
+                });
             }
             (None, None, None, Some(files)) if configurable => Self::Files(files),
             (None, None, Some(_), None) | (None, None, None, Some(_)) => {
