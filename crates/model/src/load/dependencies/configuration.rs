@@ -1,8 +1,51 @@
+use std::collections::BTreeMap;
+
 use indexmap::IndexMap;
 use serde::Deserialize;
 use toml::Spanned;
 
-use super::{AttributeValue, StrategyFile, Usage};
+use super::{
+    AttributeValue, ConfigurationNoun, Name, StrategyFile, Usage,
+    config::{COMPILE_CLASSPATH, RUNTIME_CLASSPATH, TEST_COMPILE_CLASSPATH, TEST_RUNTIME_CLASSPATH},
+};
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Consistency {
+    UseCompileClasspathVersions,
+    UseRuntimeClasspathVersions,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct JavaFile {
+    pub consistent_resolution: Option<Consistency>,
+}
+
+impl Consistency {
+    const fn links(self) -> [(&'static str, &'static str); 3] {
+        match self {
+            Self::UseCompileClasspathVersions => [
+                (RUNTIME_CLASSPATH, COMPILE_CLASSPATH),
+                (TEST_RUNTIME_CLASSPATH, TEST_COMPILE_CLASSPATH),
+                (TEST_COMPILE_CLASSPATH, COMPILE_CLASSPATH),
+            ],
+            Self::UseRuntimeClasspathVersions => [
+                (COMPILE_CLASSPATH, RUNTIME_CLASSPATH),
+                (TEST_COMPILE_CLASSPATH, TEST_RUNTIME_CLASSPATH),
+                (TEST_RUNTIME_CLASSPATH, RUNTIME_CLASSPATH),
+            ],
+        }
+    }
+
+    pub(crate) fn apply(self, configurations: &mut BTreeMap<Name<ConfigurationNoun>, ConfigurationFile>) {
+        self.links().into_iter().for_each(|(name, source)| {
+            if let Some((_, file)) = configurations.iter_mut().find(|(known, _)| known.as_str() == name) {
+                file.consistent_with(source);
+            }
+        });
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -75,6 +118,10 @@ impl ConfigurationFile {
         self.attributes.extend(attributes);
         self.resolve_consistently_with = resolve_consistently_with.or(self.resolve_consistently_with);
         self
+    }
+
+    fn consistent_with(&mut self, source: &str) {
+        self.resolve_consistently_with = Some(Spanned::new(0..0, source.to_owned()));
     }
 
     pub(crate) fn usage(&self) -> Result<Usage, (&'static str, bool)> {

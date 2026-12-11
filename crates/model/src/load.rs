@@ -31,7 +31,8 @@ use super::{
     ModuleDependency, NotationError, Path, ProjectId, Projects, Properties, Property, ReferenceError, Relation,
     Repository, StartParameter, TaskId, TaskSpec, Tasks, action,
     config::{
-        self, BUILD_FILE, CATALOG_FILE, DEFAULT_STATUS, DESCRIPTION, GROUP, INTEGRATION_STATUS, SETTINGS_FILE, VERSION,
+        self, BUILD_FILE, CATALOG_FILE, DEFAULT_STATUS, DESCRIPTION, GROUP, INTEGRATION_STATUS, JAVA_EXTENSION,
+        SETTINGS_FILE, VERSION,
     },
     dependency::{self, Catalog, CatalogVersion, Dependency, Library, Options, RichVersion, VersionConstraint},
     error::{self, Source},
@@ -170,6 +171,7 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
         attributes_schema,
         transforms,
         exclusive_content,
+        java,
     } = file;
     let plugins = plugins.into_iter().try_fold(Vec::new(), |mut applied, id| {
         let Ok(plugin) = id.get_ref().parse::<Plugin>() else {
@@ -184,8 +186,22 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
     });
     match plugins {
         Ok(plugins) => {
-            let (tasks, configurations) = apply::apply(&plugins, tasks, configurations)
+            let (tasks, mut configurations) = apply::apply(&plugins, tasks, configurations)
                 .map_err(|name| LoadError::from(LoadErrorKind::DuplicateTask(Cow::Owned(name.into_string()))))?;
+            if let Some(java) = java {
+                if !plugins.contains(&Plugin::Java) {
+                    let span = java.span().into();
+                    return Err(LoadErrorKind::UnresolvedReference {
+                        name: JAVA_EXTENSION,
+                        src: source,
+                        span,
+                    }
+                    .into());
+                }
+                if let Some(consistency) = java.into_inner().consistent_resolution {
+                    consistency.apply(&mut configurations);
+                }
+            }
             let dependencies = DependencyFile {
                 repositories,
                 configurations,

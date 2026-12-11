@@ -68,6 +68,15 @@ pub enum LoadErrorKind {
         property: TaskProperty,
         task_type: TaskType,
     },
+    #[error("Unresolved reference: {name}")]
+    #[diagnostic(code(raddle::unresolved_reference))]
+    UnresolvedReference {
+        name: &'static str,
+        #[source_code]
+        src: Source,
+        #[label("not available without its plugin")]
+        span: SourceSpan,
+    },
     #[error("Plugin with id '{id}' not found.")]
     #[diagnostic(code(raddle::unknown_plugin))]
     UnknownPlugin {

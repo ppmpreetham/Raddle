@@ -18,7 +18,7 @@ use toml::Spanned;
 
 use super::{
     AttributeValue, CapabilityRequest, Credentials, Exclude, IvyRepository, IvyRoot, Module, ModuleDependency,
-    NotationError, Repository, RichVersion,
+    NotationError, Repository, RichVersion, config,
     config::{
         DEFAULT_REPOSITORY_NAME, FLAT_DIR_NAME, GOOGLE_NAME, GOOGLE_URL, GRADLE_ARTIFACT_PATTERN, GRADLE_IVY_PATTERN,
         IVY_ARTIFACT_PATTERN, IVY_REPOSITORY_NAME, JVM_PRECEDENCE, MAVEN_CENTRAL_NAME, MAVEN_CENTRAL_URL,
@@ -37,7 +37,7 @@ pub use component::{
     CapabilityRulesFile, ComponentFile, DependencyRulesFile, FileRuleFile, FilesRulesFile, ModificationFile,
     RuleDependencyFile, RuleDependencyTable, VariantRuleFile,
 };
-pub use configuration::ConfigurationFile;
+pub use configuration::{ConfigurationFile, JavaFile};
 pub use content::{ContentFile, ExclusiveFile};
 pub use repository::RepositoryFile;
 pub use rules::{

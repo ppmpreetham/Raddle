@@ -19,8 +19,8 @@ use super::{
     action::{Action, Command, Compile, FilePattern, FileSource},
     config,
     dependencies::{
-        AttributesSchemaFile, ComponentFile, ConfigurationFile, DependencyNotation, ExclusiveFile, LockingFile,
-        ModuleFile, RepositoryFile, TransformFile,
+        AttributesSchemaFile, ComponentFile, ConfigurationFile, DependencyNotation, ExclusiveFile, JavaFile,
+        LockingFile, ModuleFile, RepositoryFile, TransformFile,
     },
     error::MissingValue,
     name::{Configuration as ConfigurationNoun, Include, Name, Project, Task, TaskProperty, TaskType},
@@ -78,6 +78,7 @@ pub struct BuildFile {
     pub transforms: Vec<TransformFile>,
     #[serde(default)]
     pub exclusive_content: Vec<ExclusiveFile>,
+    pub java: Option<Spanned<JavaFile>>,
 }
 
 pub trait Resolve {

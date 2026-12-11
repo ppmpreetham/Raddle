@@ -442,3 +442,48 @@ fn project_variants_are_selected_by_attributes_like_gradle() {
     );
     assert_fixture_snapshot!(PROJECT_VARIANTS, format!("{out}\n## all variants\n{all}"));
 }
+
+const JAVA_CONSISTENCY: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/a/1/a-1.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>
+    --- repo/g/a/2/a-2.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>2</version></project>
+    --- build.toml
+    plugins = ["java"]
+    repositories = [{ maven = "repo" }]
+    [java]
+    consistent-resolution = "use-compile-classpath-versions"
+    [dependencies]
+    implementation = ["g:a:1"]
+    runtimeOnly = ["g:a:2"]
+    testImplementation = ["g:a:2"]
+"#};
+
+const JAVA_MISSING: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- build.toml
+    plugins = ["base"]
+    [java]
+    consistent-resolution = "use-runtime-classpath-versions"
+"#};
+
+#[test]
+fn java_consistent_resolution_uses_compile_classpath_versions_like_gradle() {
+    let dir = unpack(JAVA_CONSISTENCY).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let out = ["runtimeClasspath", "testCompileClasspath", "testRuntimeClasspath"]
+        .map(|configuration| {
+            format!(
+                "## {configuration}\n{}",
+                insight(&build, Some(configuration), Some("g:a"), false)
+            )
+        })
+        .join("\n");
+    let missing = unpack(JAVA_MISSING).expect("fixture unpacks");
+    let error =
+        load(missing.path(), StartParameter::default()).map_or_else(|error| error.to_string(), |_| String::new());
+    assert_fixture_snapshot!(JAVA_CONSISTENCY, format!("{out}\n## without java\n{error}\n"));
+}
