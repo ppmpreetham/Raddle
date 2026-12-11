@@ -67,7 +67,6 @@ pub(crate) const DEPENDENCY_PATH: &str = "Dependency path";
 pub(crate) const CONSTRAINT_PATH: &str = "Constraint path";
 pub(crate) const PATH_ARROW: &str = " --> ";
 pub(crate) const RUNTIME_VARIANT: &str = "runtime";
-pub(crate) const DEFAULT_CONFIGURATION: &str = "default";
 pub(crate) const MODULE_EXTENSION: &str = "module";
 pub(crate) const FORMAT_VERSION: &str = "1.1";
 pub(crate) const GRADLE_METADATA_MARKERS: [&str; 2] = [

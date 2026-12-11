@@ -1,0 +1,118 @@
+---
+source: crates/help/tests/insight.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"app\", \"lib\"]\n--- lib/build.toml\nplugins = [\"java\"]\n[configurations.docs]\nrole = \"consumable\"\nattributes = { \"org.gradle.usage\" = \"java-runtime\", \"org.gradle.category\" = \"documentation\" }\n--- app/build.toml\nplugins = [\"java\"]\n[configurations.native]\nattributes = { \"org.gradle.usage\" = \"native-link\" }\n[configurations.anything]\n[dependencies]\nimplementation = [{ project = \":lib\" }]\nnative = [{ project = \":lib\" }]\nanything = [{ project = \":lib\" }]\n"
+---
+## compileClasspath
+project ':lib'
+  Variant apiElements:
+    | Attribute Name                 | Provided | Requested    |
+    |--------------------------------|----------|--------------|
+    | org.gradle.category            | library  | library      |
+    | org.gradle.dependency.bundling | external | external     |
+    | org.gradle.libraryelements     | jar      | classes      |
+    | org.gradle.usage               | java-api | java-api     |
+    | org.gradle.jvm.environment     |          | standard-jvm |
+
+project :lib
+\--- compileClasspath
+
+## runtimeClasspath
+project ':lib'
+  Variant runtimeElements:
+    | Attribute Name                 | Provided     | Requested    |
+    |--------------------------------|--------------|--------------|
+    | org.gradle.category            | library      | library      |
+    | org.gradle.dependency.bundling | external     | external     |
+    | org.gradle.libraryelements     | jar          | jar          |
+    | org.gradle.usage               | java-runtime | java-runtime |
+    | org.gradle.jvm.environment     |              | standard-jvm |
+
+project :lib
+\--- runtimeClasspath
+
+## native
+project :lib FAILED
+   Failures:
+      - Could not resolve project :lib.
+          - No matching variant of project ':lib' was found. The consumer was configured to find attribute 'org.gradle.usage' with value 'native-link' but:
+              - Variant 'apiElements':
+                  - Incompatible because this component declares attribute 'org.gradle.usage' with value 'java-api' and the consumer needed attribute 'org.gradle.usage' with value 'native-link'
+              - Variant 'docs':
+                  - Incompatible because this component declares attribute 'org.gradle.usage' with value 'java-runtime' and the consumer needed attribute 'org.gradle.usage' with value 'native-link'
+              - Variant 'runtimeElements':
+                  - Incompatible because this component declares attribute 'org.gradle.usage' with value 'java-runtime' and the consumer needed attribute 'org.gradle.usage' with value 'native-link'
+
+project :lib FAILED
+\--- native
+
+## anything
+project ':lib'
+  Variant runtimeElements:
+    | Attribute Name                 | Provided     | Requested |
+    |--------------------------------|--------------|-----------|
+    | org.gradle.category            | library      |           |
+    | org.gradle.dependency.bundling | external     |           |
+    | org.gradle.libraryelements     | jar          |           |
+    | org.gradle.usage               | java-runtime |           |
+
+project :lib
+\--- anything
+
+## all variants
+project ':lib'
+-------------------
+Selected Variant(s)
+-------------------
+
+  Variant apiElements:
+    | Attribute Name                 | Provided | Requested    |
+    |--------------------------------|----------|--------------|
+    | org.gradle.category            | library  | library      |
+    | org.gradle.dependency.bundling | external | external     |
+    | org.gradle.libraryelements     | jar      | classes      |
+    | org.gradle.usage               | java-api | java-api     |
+    | org.gradle.jvm.environment     |          | standard-jvm |
+
+---------------------
+Unselected Variant(s)
+---------------------
+
+  Variant archives:
+    | Attribute Name                 | Provided | Requested    |
+    |--------------------------------|----------|--------------|
+    | org.gradle.category            |          | library      |
+    | org.gradle.dependency.bundling |          | external     |
+    | org.gradle.jvm.environment     |          | standard-jvm |
+    | org.gradle.libraryelements     |          | classes      |
+    | org.gradle.usage               |          | java-api     |
+
+  Variant default:
+    | Attribute Name                 | Provided | Requested    |
+    |--------------------------------|----------|--------------|
+    | org.gradle.category            |          | library      |
+    | org.gradle.dependency.bundling |          | external     |
+    | org.gradle.jvm.environment     |          | standard-jvm |
+    | org.gradle.libraryelements     |          | classes      |
+    | org.gradle.usage               |          | java-api     |
+
+  Variant docs:
+    | Attribute Name                 | Provided      | Requested    |
+    |--------------------------------|---------------|--------------|
+    | org.gradle.category            | documentation | library      |
+    | org.gradle.usage               | java-runtime  | java-api     |
+    | org.gradle.dependency.bundling |               | external     |
+    | org.gradle.jvm.environment     |               | standard-jvm |
+    | org.gradle.libraryelements     |               | classes      |
+
+  Variant runtimeElements:
+    | Attribute Name                 | Provided     | Requested    |
+    |--------------------------------|--------------|--------------|
+    | org.gradle.category            | library      | library      |
+    | org.gradle.dependency.bundling | external     | external     |
+    | org.gradle.libraryelements     | jar          | classes      |
+    | org.gradle.usage               | java-runtime | java-api     |
+    | org.gradle.jvm.environment     |              | standard-jvm |
+
+
+project :lib
+\--- compileClasspath

@@ -7,7 +7,7 @@ use typed_index_collections::TiVec;
 
 use super::{
     config::{GROUP_PROPERTY, GROUP_SEPARATOR, PROJECT_VERSION, VERSION_PROPERTY},
-    declared::declared_with,
+    declared::{ProjectVariants, declared_with, project_variants},
     descriptor::{Attribute, CapabilitySelector, Coordinates, Dependency, Target, declared_attribute},
     entities::{
         CapabilityConflicts, ComponentId, ComponentKey, ComponentState, Conflicts, EdgeId, EdgeState, ModuleId,
@@ -46,6 +46,7 @@ pub struct ResolveState<'a> {
     pub(super) forced_platforms: bool,
     pub(super) order: Vec<NodeId>,
     pub(super) projects: &'a [ComponentKey<'a>],
+    pub(super) variants: &'a [ProjectVariants<'a>],
 }
 
 impl<'a> ResolveState<'a> {
@@ -81,6 +82,7 @@ impl<'a> ResolveState<'a> {
             forced_platforms: false,
             order: Vec::new(),
             projects: projects(build, arena),
+            variants: project_variants(arena, build),
         }
     }
 

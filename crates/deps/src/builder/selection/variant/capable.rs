@@ -3,7 +3,7 @@ use std::{
     iter,
 };
 
-use super::{Capability, CapabilitySelector, Coordinates, Metadata};
+use super::{Capability, CapabilitySelector, Coordinates, Variant};
 
 fn named(capability: &Capability<'_>) -> impl Iterator<Item = u8> + Clone {
     capability.name.bytes().chain(capability.appendix.bytes())
@@ -103,7 +103,7 @@ impl fmt::Display for Described<'_> {
 }
 
 pub fn no_variant_with_capabilities(
-    metadata: &Metadata<'_>,
+    variants: &[Variant<'_>],
     selectors: &[CapabilitySelector<'_>],
     module: Coordinates<'_>,
     version: &str,
@@ -126,7 +126,7 @@ pub fn no_variant_with_capabilities(
         version: Some(version),
         appendix: "",
     };
-    let mut variants = metadata.variants.iter().collect::<Vec<_>>();
+    let mut variants = variants.iter().collect::<Vec<_>>();
     variants.sort_by_key(|variant| variant.name);
     variants.iter().for_each(|variant| {
         let described = Described {

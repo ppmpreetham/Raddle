@@ -1,6 +1,6 @@
 use super::{
-    Catalog, CatalogEntry, Configuration, ConfigurationId, DEFAULT_CONFIGURATION, Dependency, DependencyNotation,
-    FilePattern, Options, Path, ProjectId, Projects, Reference, ReferenceError, TiSlice, Unresolved, position,
+    Catalog, CatalogEntry, Configuration, ConfigurationId, Dependency, DependencyNotation, FilePattern, Options, Path,
+    ProjectId, Projects, Reference, ReferenceError, TiSlice, Unresolved, position,
 };
 
 pub struct Scope<'a> {
@@ -77,22 +77,25 @@ impl Scope<'_> {
                     .projects
                     .find(&path)
                     .ok_or_else(|| unresolved(&project, ReferenceError::Project(path)))?;
-                let reference = configuration.as_ref().unwrap_or(&project);
-                let name = configuration
-                    .as_ref()
-                    .map_or(DEFAULT_CONFIGURATION, |configuration| configuration.get_ref());
-                let target = position(self.configurations, owner, name)
-                    .ok_or_else(|| unresolved(reference, ReferenceError::Configuration(name.to_owned())))?;
-                if !self.configurations[target].is_consumable() {
-                    return Err(unresolved(
-                        reference,
-                        ReferenceError::Unconsumable {
-                            name: name.to_owned(),
-                            project: self.projects.display(owner).to_string(),
-                        },
-                    ));
-                }
-                add(Dependency::Project(target));
+                let target = configuration
+                    .map(|reference| {
+                        let name = reference.get_ref();
+                        let target = position(self.configurations, owner, name)
+                            .ok_or_else(|| unresolved(&reference, ReferenceError::Configuration(name.to_owned())))?;
+                        if self.configurations[target].is_consumable() {
+                            Ok(target)
+                        } else {
+                            Err(unresolved(
+                                &reference,
+                                ReferenceError::Unconsumable {
+                                    name: name.to_owned(),
+                                    project: self.projects.display(owner).to_string(),
+                                },
+                            ))
+                        }
+                    })
+                    .transpose()?;
+                add(Dependency::Project(owner, target));
             }
         }
         Ok(())

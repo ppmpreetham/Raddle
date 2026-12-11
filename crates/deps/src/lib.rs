@@ -88,8 +88,7 @@ pub fn declared(build: &Build, configuration: ConfigurationId) -> impl Iterator<
                 Declared::Module { module, version, .. } | Declared::Constraint { module, version, .. } => {
                     write!(f, "{module}{MODULE_SEPARATOR}{version}")
                 }
-                Declared::Project(target) => {
-                    let project = build.configurations().get(target).project();
+                Declared::Project(project, _) => {
                     write!(f, "project {}", build.projects().path(project))
                 }
                 Declared::Files(_) => Ok(()),

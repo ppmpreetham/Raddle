@@ -13,7 +13,6 @@ use scope::Scope;
 use super::{
     Catalog, Configuration, ConfigurationId, Configurations, Dependency, FilePattern, LoadError, LoadErrorKind,
     Options, Path, ProjectId, Projects, ReferenceError, Repository,
-    config::DEFAULT_CONFIGURATION,
     dependencies::StrategyFile,
     dependencies::{
         AttributesSchemaFile, CatalogEntry, ComponentFile, ConfigurationFile, DependencyFile, DependencyNotation,

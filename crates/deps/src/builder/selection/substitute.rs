@@ -2,7 +2,7 @@ use raddle_model::{ArtifactSelection, ComponentRequest, PlatformCategory, RuleTa
 use smallvec::SmallVec;
 
 use super::{
-    config::{CATEGORY_ATTRIBUTE, DEFAULT_CONFIGURATION, ENFORCED_PLATFORM, JAR_EXTENSION, REGULAR_PLATFORM},
+    config::{CATEGORY_ATTRIBUTE, ENFORCED_PLATFORM, JAR_EXTENSION, REGULAR_PLATFORM},
     descriptor::{Artifact, Attribute, AttributeValue, Dependency, Target, declared_attribute, selectors},
     entities::Rule,
     state::{Converted, ResolveState},
@@ -45,15 +45,9 @@ impl<'a> ResolveState<'a> {
         let Some(target) = ruled.map_or(target, |(ruled, _)| Some(ruled)) else {
             return (dependency, false, Rule::Unruled);
         };
-        let configuration = match target {
-            Target::Project(project) => {
-                let configurations = self.build.configurations();
-                configurations
-                    .of(project)
-                    .find(|&id| configurations.get(id).name() == DEFAULT_CONFIGURATION)
-            }
-            Target::Module { .. } => None,
-        };
+        let configuration = (target == dependency.target)
+            .then_some(dependency.configuration)
+            .flatten();
         let (attributes, capabilities, artifact) = match substituted {
             None => (dependency.attributes, dependency.capabilities, dependency.artifact),
             Some((_, substitution, _)) if matches!(substitution.target, Substitute::Project(_)) => {

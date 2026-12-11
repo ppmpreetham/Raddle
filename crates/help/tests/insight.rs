@@ -385,3 +385,60 @@ fn all_variants_list_unselected_variants_like_gradle() {
     );
     assert_fixture_snapshot!(ALL_VARIANTS, report);
 }
+
+const PROJECT_VARIANTS: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["app", "lib"]
+    --- lib/build.toml
+    plugins = ["java"]
+    [configurations.docs]
+    role = "consumable"
+    attributes = { "org.gradle.usage" = "java-runtime", "org.gradle.category" = "documentation" }
+    --- app/build.toml
+    plugins = ["java"]
+    [configurations.native]
+    attributes = { "org.gradle.usage" = "native-link" }
+    [configurations.anything]
+    [dependencies]
+    implementation = [{ project = ":lib" }]
+    native = [{ project = ":lib" }]
+    anything = [{ project = ":lib" }]
+"#};
+
+#[test]
+fn project_variants_are_selected_by_attributes_like_gradle() {
+    let dir = unpack(PROJECT_VARIANTS).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let app = build
+        .projects()
+        .ids()
+        .find(|&id| build.projects().path(id).to_string() == ":app")
+        .expect("app exists");
+    let out = ["compileClasspath", "runtimeClasspath", "native", "anything"]
+        .map(|configuration| {
+            let text = raddle_help::render(
+                &build,
+                app,
+                &Invocation::DependencyInsight {
+                    configuration: Some(configuration),
+                    dependency: Some(":lib"),
+                    single_path: false,
+                    all_variants: false,
+                },
+            );
+            format!("## {configuration}\n{text}")
+        })
+        .join("\n");
+    let all = raddle_help::render(
+        &build,
+        app,
+        &Invocation::DependencyInsight {
+            configuration: Some("compileClasspath"),
+            dependency: Some(":lib"),
+            single_path: false,
+            all_variants: true,
+        },
+    );
+    assert_fixture_snapshot!(PROJECT_VARIANTS, format!("{out}\n## all variants\n{all}"));
+}

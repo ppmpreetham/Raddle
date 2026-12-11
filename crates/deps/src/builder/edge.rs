@@ -1,5 +1,4 @@
 use super::{
-    config::DEFAULT_CONFIGURATION,
     entities::{ComponentId, ComponentKey, EdgeId, ModuleId, NodeId, ROOT, Resolved, Variant},
     exclude::ExcludeSpec,
     state::ResolveState,
@@ -89,7 +88,7 @@ impl<'a> ResolveState<'a> {
                 return;
             }
             Resolved::Module(metadata) if !metadata.variants.is_empty() => {
-                match self.select_variant(edge, target, metadata) {
+                match self.select_variant(edge, target, metadata.variants) {
                     Ok(index) => Variant::Module(index),
                     Err(reason) => {
                         self.fail_edge(edge, reason);
@@ -102,13 +101,17 @@ impl<'a> ResolveState<'a> {
             Resolved::Project => match (self.edges[edge].dependency.configuration, self.components[target].key) {
                 (Some(configuration), _) => Variant::Configuration(configuration),
                 (None, ComponentKey::Project { project, .. }) => {
-                    let configurations = self.build.configurations();
-                    match configurations
-                        .of(project)
-                        .find(|&id| configurations.get(id).name() == DEFAULT_CONFIGURATION)
-                    {
-                        Some(configuration) => Variant::Configuration(configuration),
-                        None => return,
+                    let (ids, variants) = self.variants[usize::from(project)];
+                    let selected = match variants {
+                        [legacy] if legacy.attributes.is_empty() => Ok(0),
+                        _ => self.select_variant(edge, target, variants),
+                    };
+                    match selected {
+                        Ok(index) => Variant::Configuration(ids[index]),
+                        Err(reason) => {
+                            self.fail_edge(edge, reason);
+                            return;
+                        }
                     }
                 }
                 (None, ComponentKey::Module { .. }) => return,

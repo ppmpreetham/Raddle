@@ -98,11 +98,42 @@ impl<'a> ResolveState<'a> {
     }
 
     pub fn component_variants(&self, component: ComponentId) -> impl Iterator<Item = (&'a str, &'a [Attribute<'a>])> {
-        let variants = match self.components[component].resolved {
-            Resolved::Module(metadata) => metadata.variants,
-            Resolved::Pending | Resolved::Project | Resolved::Virtual | Resolved::Failed(_) => &[],
+        let (variants, project) = match (self.components[component].resolved, self.components[component].key) {
+            (Resolved::Module(metadata), _) => (metadata.variants, None),
+            (Resolved::Project, ComponentKey::Project { project, .. }) => {
+                let variants = self.variants[usize::from(project)].1;
+                let attributed = variants.first().is_some_and(|variant| !variant.attributes.is_empty());
+                (variants, attributed.then_some(project))
+            }
+            (Resolved::Pending | Resolved::Project | Resolved::Virtual | Resolved::Failed(_), _) => (&[][..], None),
         };
-        variants.iter().map(|variant| (variant.name, variant.attributes))
+        let configurations = self.build.configurations();
+        let unattributed = project.into_iter().flat_map(move |project| {
+            configurations
+                .of(project)
+                .map(|id| configurations.get(id))
+                .filter(|configuration| configuration.is_consumable() && configuration.attributes().is_empty())
+                .map(|configuration| (configuration.name(), &[][..]))
+        });
+        variants
+            .iter()
+            .map(|variant| (variant.name, variant.attributes))
+            .chain(unattributed)
+    }
+
+    pub fn variant_attributes(&self, node: NodeId) -> &'a [Attribute<'a>] {
+        let state = &self.nodes[node];
+        match (state.variant, self.components[state.component].resolved) {
+            (Variant::Module(index), Resolved::Module(metadata)) => metadata.variants[index].attributes,
+            (Variant::Configuration(configuration), _) => {
+                let project = self.build.configurations().get(configuration).project();
+                let (ids, variants) = self.variants[usize::from(project)];
+                ids.iter()
+                    .position(|&id| id == configuration)
+                    .map_or(&[], |index| variants[index].attributes)
+            }
+            _ => &[],
+        }
     }
 
     pub fn variant_name(&self, node: NodeId) -> &str {

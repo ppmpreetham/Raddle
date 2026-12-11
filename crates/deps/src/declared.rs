@@ -2,7 +2,7 @@ use bumpalo::{Bump, collections::Vec as ArenaVec};
 use raddle_model::{Build, ConfigurationId, Declared, Exclude as DeclaredExclude, Module};
 
 use super::{
-    descriptor::{Artifact, Dependency, Exclude, Options, Target, declared_attribute, selectors},
+    descriptor::{Artifact, Dependency, Exclude, Options, Target, Variant, declared_attribute, selectors},
     version::Requested,
 };
 
@@ -58,9 +58,9 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 attributes: arena.alloc_slice_fill_iter(attributes.iter().map(declared_attribute)),
                 capabilities: selectors(arena, capabilities),
             }),
-            Declared::Project(target) => Some(Dependency {
-                target: Target::Project(configurations.get(target).project()),
-                configuration: Some(target),
+            Declared::Project(project, configuration) => Some(Dependency {
+                target: Target::Project(project),
+                configuration,
                 artifact: None,
                 transitive: true,
                 constraint: false,
@@ -90,4 +90,25 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
             Declared::Files(_) => None,
         });
     ArenaVec::from_iter_in(dependencies, arena).into_bump_slice()
+}
+
+pub type ProjectVariants<'a> = (&'a [ConfigurationId], &'a [Variant<'a>]);
+
+pub fn project_variants<'a>(arena: &'a Bump, build: &'a Build) -> &'a [ProjectVariants<'a>] {
+    let configurations = build.configurations();
+    arena.alloc_slice_fill_iter(build.projects().ids().map(|project| {
+        let ids = ArenaVec::from_iter_in(configurations.variants(project), arena).into_bump_slice();
+        let variants = arena.alloc_slice_fill_iter(ids.iter().map(|&id| {
+            let configuration = configurations.get(id);
+            Variant {
+                name: configuration.name(),
+                attributes: arena.alloc_slice_fill_iter(configuration.attributes().iter().map(declared_attribute)),
+                dependencies: &[],
+                files: &[],
+                capabilities: &[],
+                ivy: None,
+            }
+        }));
+        (ids, &*variants)
+    }))
 }

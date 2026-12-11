@@ -1,7 +1,7 @@
 use std::{
     borrow::Cow,
     collections::{BTreeMap, btree_map::Entry},
-    mem,
+    iter, mem,
 };
 
 use enum_map::EnumMap;
@@ -262,11 +262,17 @@ fn build_dependencies(configurations: &Configurations, id: ConfigurationId) -> V
         }
         seen.push(next);
         configurations.dependencies(next).for_each(|dependency| {
-            if let dependency::Declared::Project(target) = dependency {
-                tasks.extend(configurations.artifacts(target));
-                if configurations.get(target).is_transitive() {
-                    pending.push(target);
-                }
+            if let dependency::Declared::Project(project, target) = dependency {
+                let targets = target.map_or_else(
+                    || Either::Right(configurations.variants(project)),
+                    |target| Either::Left(iter::once(target)),
+                );
+                targets.for_each(|target| {
+                    tasks.extend(configurations.artifacts(target));
+                    if configurations.get(target).is_transitive() {
+                        pending.push(target);
+                    }
+                });
             }
         });
     }

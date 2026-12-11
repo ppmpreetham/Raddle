@@ -276,16 +276,6 @@ impl<'a> ResolveState<'a> {
             .filter(|node| self.order.contains(node))
     }
 
-    pub fn variant_attributes(&self, node: NodeId) -> &'a [Attribute<'a>] {
-        match (
-            self.nodes[node].variant,
-            self.components[self.nodes[node].component].resolved,
-        ) {
-            (Variant::Module(index), Resolved::Module(metadata)) => metadata.variants[index].attributes,
-            _ => &[],
-        }
-    }
-
     pub fn failure_message(&self, edge: EdgeId) -> Option<&Failure> {
         self.failure(edge).map(|failure| &self.failures[failure])
     }

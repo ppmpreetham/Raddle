@@ -1,20 +1,23 @@
 mod catalog;
+mod configuration;
 mod module;
 mod repository;
 mod rules;
 mod version;
 
-use std::{fmt, iter, path::PathBuf, slice};
+use std::{iter, path::PathBuf, slice};
 
 use itertools::Either;
 use serde::Deserialize;
 
 use fixedbitset::FixedBitSet;
 use raddle_rows::Rows;
-use typed_index_collections::{TiSlice, TiVec};
+use typed_index_collections::TiVec;
 
 pub(crate) use catalog::normalized;
 pub(crate) use catalog::{Catalog, CatalogVersion, Library};
+pub(crate) use configuration::position;
+pub use configuration::{Configuration, Usage};
 pub use module::{CapabilityRequest, Exclude, Module, ModuleDependency};
 pub use repository::{
     Content, ContentMatch, ContentSpec, Credentials, Exclusive, IvyRepository, IvyRoot, MavenContent, MetadataSource,
@@ -49,7 +52,7 @@ pub enum Declared<'a> {
         capabilities: &'a [CapabilityRequest],
         reason: Option<&'a str>,
     },
-    Project(ConfigurationId),
+    Project(ProjectId, Option<ConfigurationId>),
     Files(&'a [FilePattern]),
     Constraint {
         module: &'a Module,
@@ -63,7 +66,7 @@ pub(crate) enum Dependency {
     Module(ModuleDependency),
     Library { library: usize, options: Options },
     Bundle { bundle: usize, options: Options },
-    Project(ConfigurationId),
+    Project(ProjectId, Option<ConfigurationId>),
     Files(Vec<FilePattern>),
     Constraint(Module, VersionConstraint, Option<String>),
     LibraryConstraint(usize),
@@ -75,24 +78,6 @@ pub enum AttributeValue {
     Flag(bool),
     Number(i64),
     Text(String),
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct Usage {
-    pub(crate) resolvable: bool,
-    pub(crate) consumable: bool,
-    pub(crate) declarable: bool,
-}
-
-#[derive(Debug)]
-pub struct Configuration {
-    pub(crate) project: ProjectId,
-    pub(crate) name: String,
-    pub(crate) description: Option<String>,
-    pub(crate) transitive: bool,
-    pub(crate) usage: Usage,
-    pub(crate) attributes: Vec<(String, AttributeValue)>,
-    pub(crate) consistent: Option<ConfigurationId>,
 }
 
 #[derive(Debug)]
@@ -143,6 +128,23 @@ impl Configurations {
         &self.declared[id]
     }
 
+    pub fn variants(&self, project: ProjectId) -> impl Iterator<Item = ConfigurationId> {
+        let mut attributed = self
+            .of(project)
+            .filter(|&id| self.declared[id].usage.consumable && !self.declared[id].attributes.is_empty())
+            .peekable();
+        let legacy = attributed
+            .peek()
+            .is_none()
+            .then(|| {
+                self.of(project).find(|&id| {
+                    self.declared[id].name == config::DEFAULT_CONFIGURATION && self.declared[id].usage.consumable
+                })
+            })
+            .flatten();
+        attributed.chain(legacy)
+    }
+
     #[must_use]
     pub fn is_declarable_by_extension(&self, id: ConfigurationId) -> bool {
         self.hierarchy(id)
@@ -179,7 +181,9 @@ impl Configurations {
     fn declared<'a>(&'a self, dependency: &'a Dependency) -> impl Iterator<Item = Declared<'a>> {
         let (members, options): (&[usize], _) = match dependency {
             Dependency::Module(module) => return Either::Left(iter::once(module.declared())),
-            Dependency::Project(target) => return Either::Left(iter::once(Declared::Project(*target))),
+            Dependency::Project(project, target) => {
+                return Either::Left(iter::once(Declared::Project(*project, *target)));
+            }
             Dependency::Files(patterns) => return Either::Left(iter::once(Declared::Files(patterns))),
             Dependency::Constraint(module, version, reason) => {
                 return Either::Left(iter::once(Declared::Constraint {
@@ -231,68 +235,4 @@ impl Configurations {
     pub fn repository_names(&self, project: ProjectId) -> &[String] {
         self.repository_names.get(project)
     }
-}
-
-impl Configuration {
-    #[must_use]
-    pub fn display<'a>(&'a self, projects: &'a Projects) -> impl fmt::Display {
-        fmt::from_fn(move |f| write!(f, "configuration '{}'", projects.path(self.project).child(&self.name)))
-    }
-
-    #[must_use]
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    #[must_use]
-    pub fn description(&self) -> Option<&str> {
-        self.description.as_deref()
-    }
-
-    #[must_use]
-    pub const fn project(&self) -> ProjectId {
-        self.project
-    }
-
-    #[must_use]
-    pub const fn is_transitive(&self) -> bool {
-        self.transitive
-    }
-
-    #[must_use]
-    pub const fn is_resolvable(&self) -> bool {
-        self.usage.resolvable
-    }
-
-    #[must_use]
-    pub const fn is_consumable(&self) -> bool {
-        self.usage.consumable
-    }
-
-    #[must_use]
-    pub const fn is_declarable(&self) -> bool {
-        self.usage.declarable
-    }
-
-    #[must_use]
-    pub const fn consistent_with(&self) -> Option<ConfigurationId> {
-        self.consistent
-    }
-
-    #[must_use]
-    pub fn attributes(&self) -> &[(String, AttributeValue)] {
-        &self.attributes
-    }
-}
-
-pub(crate) fn position(
-    configurations: &TiSlice<ConfigurationId, Configuration>,
-    project: ProjectId,
-    name: &str,
-) -> Option<ConfigurationId> {
-    configurations
-        .raw
-        .binary_search_by(|configuration| (configuration.project, configuration.name.as_str()).cmp(&(project, name)))
-        .ok()
-        .map(ConfigurationId::from)
 }
