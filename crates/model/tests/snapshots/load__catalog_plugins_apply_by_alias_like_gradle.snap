@@ -1,0 +1,15 @@
+---
+source: crates/model/tests/load.rs
+description: "--- settings.toml\nname = \"demo\"\n--- gradle/libs.versions.toml\n[plugins]\nbroken = \"java\"\n--- build.toml\n"
+---
+[{ alias = "java" }]
+applied java: true
+[{ alias = "pinned" }]
+error: Plugin 'java' is a core Gradle plugin, which cannot be specified with a version number. Such plugins are versioned as part of Gradle. Please remove the version number from the declaration.
+[{ alias = "referenced" }]
+error: Plugin 'java' is a core Gradle plugin, which cannot be specified with a version number. Such plugins are versioned as part of Gradle. Please remove the version number from the declaration.
+[{ alias = "custom" }]
+error: Plugin with id 'org.example.custom' not found.
+[{ alias = "missing" }]
+error: Unresolved reference: missing
+error: Invalid catalog definition: In version catalog libs, on alias 'broken' notation 'java' is not a valid plugin notation.

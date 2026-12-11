@@ -71,10 +71,21 @@ pub enum LoadErrorKind {
     #[error("Unresolved reference: {name}")]
     #[diagnostic(code(raddle::unresolved_reference))]
     UnresolvedReference {
-        name: &'static str,
+        name: String,
         #[source_code]
         src: Source,
         #[label("not available without its plugin")]
+        span: SourceSpan,
+    },
+    #[error(
+        "Plugin '{id}' is a core Gradle plugin, which cannot be specified with a version number. Such plugins are versioned as part of Gradle. Please remove the version number from the declaration."
+    )]
+    #[diagnostic(code(raddle::core_plugin_version))]
+    CorePluginVersion {
+        id: String,
+        #[source_code]
+        src: Source,
+        #[label("requested here")]
         span: SourceSpan,
     },
     #[error("Plugin with id '{id}' not found.")]
@@ -204,6 +215,14 @@ pub enum CatalogError {
         "Invalid catalog definition: In version catalog libs, on alias '{alias}' module '{module}' is not a valid module notation."
     )]
     ModuleNotation { alias: String, module: String },
+    #[error(
+        "Invalid catalog definition: In version catalog libs, on alias '{alias}' notation '{notation}' is not a valid plugin notation."
+    )]
+    PluginNotation { alias: String, notation: String },
+    #[error(
+        "Invalid catalog definition: Alias definition '{alias}' is invalid: Id for plugin alias '{alias}' wasn't set."
+    )]
+    PluginId { alias: String },
     #[error(
         "Invalid catalog definition: In version catalog libs, a bundle with name '{bundle}' declares a dependency on '{library}' which doesn't exist."
     )]

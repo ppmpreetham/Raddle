@@ -24,6 +24,7 @@ use super::{
     },
     error::MissingValue,
     name::{Configuration as ConfigurationNoun, Include, Name, Project, Task, TaskProperty, TaskType},
+    plugin::PluginRequest,
     task::Implementation,
 };
 
@@ -50,7 +51,7 @@ pub struct SettingsFile {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct BuildFile {
     #[serde(default)]
-    pub plugins: Vec<Spanned<String>>,
+    pub plugins: Vec<Spanned<PluginRequest>>,
     pub group: Option<String>,
     pub version: Option<String>,
     pub description: Option<String>,

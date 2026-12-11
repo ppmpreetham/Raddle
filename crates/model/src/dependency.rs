@@ -15,7 +15,7 @@ use raddle_rows::Rows;
 use typed_index_collections::TiVec;
 
 pub(crate) use catalog::normalized;
-pub(crate) use catalog::{Catalog, CatalogVersion, Library};
+pub(crate) use catalog::{Catalog, CatalogPlugin, CatalogVersion, Library};
 pub(crate) use configuration::position;
 pub use configuration::{Configuration, Usage};
 pub use module::{CapabilityRequest, Exclude, Module, ModuleDependency};

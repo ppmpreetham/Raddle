@@ -34,7 +34,9 @@ use super::{
         self, BUILD_FILE, CATALOG_FILE, DEFAULT_STATUS, DESCRIPTION, GROUP, INTEGRATION_STATUS, JAVA_EXTENSION,
         SETTINGS_FILE, VERSION,
     },
-    dependency::{self, Catalog, CatalogVersion, Dependency, Library, Options, RichVersion, VersionConstraint},
+    dependency::{
+        self, Catalog, CatalogPlugin, CatalogVersion, Dependency, Library, Options, RichVersion, VersionConstraint,
+    },
     error::{self, Source},
     name::{self, Name, Project},
     project, resolution, task,
@@ -53,6 +55,7 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         }
         .into());
     };
+    let catalog = catalog(&layout.dirs()[Projects::ROOT])?;
     let Declarations {
         default_tasks,
         assigned,
@@ -60,7 +63,7 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         mut sources,
         tasks,
         dependencies,
-    } = documents(layout.dirs())?;
+    } = documents(layout.dirs(), &catalog)?;
     let rules = plugins
         .iter()
         .map(|plugins| plugins.iter().flat_map(|plugin| plugin.rules()).copied().collect())
@@ -79,7 +82,6 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         })
         .collect();
     let projects = layout.into_projects(default_tasks, rules, status);
-    let catalog = catalog(projects.dir(Projects::ROOT))?;
     let declared = resolve::declare(&projects, tasks, &plugins)?;
     let jvm = plugins
         .iter()
@@ -128,9 +130,12 @@ struct Declarations {
     dependencies: TiVec<ProjectId, DependencyFile>,
 }
 
-fn documents(dirs: &TiSlice<ProjectId, PathBuf>) -> Result<Declarations, LoadError> {
+fn documents(dirs: &TiSlice<ProjectId, PathBuf>, catalog: &Catalog) -> Result<Declarations, LoadError> {
     dirs.iter()
-        .map(|dir| read::<BuildFile>(&dir.join(BUILD_FILE)).and_then(|file| file.map(declaration).transpose()))
+        .map(|dir| {
+            read::<BuildFile>(&dir.join(BUILD_FILE))
+                .and_then(|file| file.map(|file| declaration(file, catalog)).transpose())
+        })
         .process_results(|declarations| {
             declarations.fold(Declarations::default(), |mut all, declaration| {
                 let ((default_tasks, assigned), plugins, source, tasks, dependencies) = declaration.unwrap_or_default();
@@ -153,7 +158,7 @@ type Declaration = (
     DependencyFile,
 );
 
-fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadError> {
+fn declaration((source, file): (Source, BuildFile), catalog: &Catalog) -> Result<Declaration, LoadError> {
     let BuildFile {
         plugins,
         group,
@@ -173,10 +178,8 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
         exclusive_content,
         java,
     } = file;
-    let plugins = plugins.into_iter().try_fold(Vec::new(), |mut applied, id| {
-        let Ok(plugin) = id.get_ref().parse::<Plugin>() else {
-            return Err(id);
-        };
+    let plugins = plugins.into_iter().try_fold(Vec::new(), |mut applied, request| {
+        let plugin = plugin::requested(request, catalog)?;
         plugin.applied().iter().for_each(|&plugin| {
             if !applied.contains(&plugin) {
                 applied.push(plugin);
@@ -192,7 +195,7 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
                 if !plugins.contains(&Plugin::Java) {
                     let span = java.span().into();
                     return Err(LoadErrorKind::UnresolvedReference {
-                        name: JAVA_EXTENSION,
+                        name: JAVA_EXTENSION.to_owned(),
                         src: source,
                         span,
                     }
@@ -220,15 +223,7 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
                 .collect();
             Ok(((default_tasks, assigned), plugins, Some(source), tasks, dependencies))
         }
-        Err(id) => {
-            let span = id.span().into();
-            Err(LoadErrorKind::UnknownPlugin {
-                id: id.into_inner(),
-                src: source,
-                span,
-            }
-            .into())
-        }
+        Err((rejected, span)) => Err(rejected.into_error(source, span).into()),
     }
 }
 

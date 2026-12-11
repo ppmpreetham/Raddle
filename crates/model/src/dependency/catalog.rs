@@ -15,11 +15,18 @@ pub(crate) struct Library {
     pub(crate) version: CatalogVersion,
 }
 
+#[derive(Debug)]
+pub(crate) struct CatalogPlugin {
+    pub(crate) id: String,
+    pub(crate) versioned: bool,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Catalog {
     pub(crate) versions: Vec<VersionConstraint>,
     pub(crate) libraries: Vec<(String, Library)>,
     pub(crate) bundles: Vec<(String, Vec<usize>)>,
+    pub(crate) plugins: Vec<(String, CatalogPlugin)>,
 }
 
 impl Catalog {
@@ -42,6 +49,10 @@ impl Catalog {
 
     pub(crate) fn find_bundle(&self, alias: &str) -> Option<usize> {
         position(&self.bundles, alias)
+    }
+
+    pub(crate) fn plugin(&self, alias: &str) -> Option<&CatalogPlugin> {
+        position(&self.plugins, alias).map(|id| &self.plugins[id].1)
     }
 }
 

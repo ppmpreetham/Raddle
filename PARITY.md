@@ -39,7 +39,7 @@
 - consistent resolution is declared with `resolve-consistently-with` on a configuration and the java plugin's `consistentResolution` with `[java] consistent-resolution`; the `java` table holds no other extension settings, and the source configuration is resolved again for every configuration that names it
 - a version conflict failure leaves out gradle's suggestion to run `dependencyInsight`
 - a module whose selection keeps changing stops after 50 changes without gradle's warning
-- version catalog `[plugins]` are ignored
+- version catalog `[plugins]` are applied with `{ alias = "name" }` entries in `plugins` instead of `alias(libs.plugins.name)`; only raddle's built-in plugins exist, so an alias of any other plugin id fails as not found, and catalog `[metadata]` is ignored
 - a task whose name starts with `-` can't be selected after `--`: the plan still reads it as an unknown option
 - file hashes are reused when length and modified time match; gradle's virtual file system also invalidates through file watching, so an edit that keeps both is missed here
 - a timeout kills the whole process tree; gradle interrupts the worker thread of in-process work

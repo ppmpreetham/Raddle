@@ -346,3 +346,51 @@ fn dependency_declarations_are_validated_like_gradle() {
     let out = fixtures.map(|fixture| render(fixture, "")).join("\n");
     assert_fixture_snapshot!(fixtures.join("\n"), out);
 }
+
+#[test]
+fn catalog_plugins_apply_by_alias_like_gradle() {
+    let catalog = indoc! {r#"
+        [versions]
+        java = "1.0"
+        [plugins]
+        java = { id = "java" }
+        pinned = "java:1.0"
+        referenced = { id = "java", version.ref = "java" }
+        custom = { id = "org.example.custom", version = "2.0" }
+    "#};
+    let fixture = |plugins: &str| {
+        format!(
+            "--- settings.toml\nname = \"demo\"\n--- gradle/libs.versions.toml\n{catalog}--- build.toml\nplugins = {plugins}\n"
+        )
+    };
+    let out = [
+        r#"[{ alias = "java" }]"#,
+        r#"[{ alias = "pinned" }]"#,
+        r#"[{ alias = "referenced" }]"#,
+        r#"[{ alias = "custom" }]"#,
+        r#"[{ alias = "missing" }]"#,
+    ]
+    .map(|plugins| {
+        let fixture = fixture(plugins);
+        let dir = unpack(&fixture).expect("fixture unpacks");
+        let outcome = match load(dir.path(), StartParameter::default()) {
+            Ok((build, _)) => {
+                let tasks = build.tasks();
+                let java = tasks.ids().any(|task| tasks.path(task).to_string() == ":compileJava");
+                format!("applied java: {java}")
+            }
+            Err(error) => format!("error: {error}"),
+        };
+        format!("{plugins}\n{outcome}\n")
+    })
+    .concat();
+    let invalid = indoc! {r#"
+        --- settings.toml
+        name = "demo"
+        --- gradle/libs.versions.toml
+        [plugins]
+        broken = "java"
+        --- build.toml
+    "#};
+    assert_fixture_snapshot!(invalid, format!("{out}{}\n", render(invalid, "")));
+}
