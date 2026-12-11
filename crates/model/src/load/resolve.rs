@@ -10,6 +10,7 @@ use strum::IntoEnumIterator;
 use typed_index_collections::{TiSlice, TiVec};
 
 mod context;
+mod lifecycle;
 
 use context::Context;
 
@@ -130,13 +131,21 @@ impl Declared {
                     }
                 };
                 relations[Relation::DependsOn].extend(wired(&spec, configurations));
-                relations.values_mut().for_each(|related| {
-                    related.sort_unstable();
-                    related.dedup();
-                });
                 Ok::<_, LoadError>((spec, relations))
             })
             .process_results(|specs| specs.unzip())?;
+        lifecycle::link(
+            (projects, configurations),
+            |owner, name| task(projects, &project, &path, owner, name).ok(),
+            &mut relations,
+        );
+        relations
+            .iter_mut()
+            .flat_map(|related| related.values_mut())
+            .for_each(|related| {
+                related.sort_unstable();
+                related.dedup();
+            });
         let relations = EnumMap::from_fn(|relation| {
             relations
                 .iter_mut()

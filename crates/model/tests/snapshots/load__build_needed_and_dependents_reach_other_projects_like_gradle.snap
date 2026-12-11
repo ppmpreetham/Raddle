@@ -1,0 +1,10 @@
+---
+source: crates/model/tests/load.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"app\", \"lib\", \"core\"]\n--- app/build.toml\nplugins = [\"java\"]\n[dependencies]\nimplementation = [{ project = \":lib\" }]\n--- lib/build.toml\nplugins = [\"java\"]\n[dependencies]\ntestImplementation = [{ project = \":core\" }]\n--- core/build.toml\nplugins = [\"java\"]\n"
+---
+:app:buildDependents -> :app:build
+:app:buildNeeded -> :app:build, :lib:buildNeeded
+:core:buildDependents -> :core:build, :lib:buildDependents
+:core:buildNeeded -> :core:build
+:lib:buildDependents -> :app:buildDependents, :lib:build
+:lib:buildNeeded -> :core:buildNeeded, :lib:build

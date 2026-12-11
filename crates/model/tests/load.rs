@@ -396,3 +396,43 @@ fn catalog_plugins_apply_by_alias_like_gradle() {
     "#};
     assert_fixture_snapshot!(invalid, format!("{out}{}\n", render(invalid, "")));
 }
+
+#[test]
+fn build_needed_and_dependents_reach_other_projects_like_gradle() {
+    let fixture = indoc! {r#"
+        --- settings.toml
+        name = "demo"
+        include = ["app", "lib", "core"]
+        --- app/build.toml
+        plugins = ["java"]
+        [dependencies]
+        implementation = [{ project = ":lib" }]
+        --- lib/build.toml
+        plugins = ["java"]
+        [dependencies]
+        testImplementation = [{ project = ":core" }]
+        --- core/build.toml
+        plugins = ["java"]
+    "#};
+    let dir = unpack(fixture).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let tasks = build.tasks();
+    let out = tasks
+        .ids()
+        .filter(|&task| {
+            let path = tasks.path(task).to_string();
+            path.ends_with(":buildNeeded") || path.ends_with(":buildDependents")
+        })
+        .map(|task| {
+            let related = tasks
+                .related(task, Relation::DependsOn)
+                .iter()
+                .map(|&other| tasks.path(other).to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{} -> {related}", tasks.path(task))
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_fixture_snapshot!(fixture, format!("{out}\n"));
+}
