@@ -72,16 +72,8 @@ pub fn configurations(
                     .chain(constraints.into_iter().map(|entry| (true, entry)))
                     .try_for_each(|(constraint, (key, notations))| {
                         let configuration = local(&configurations, project, &key)?;
-                        if !configurations[configuration].is_declarable() {
-                            let name = key.get_ref().to_owned();
-                            return Err(Unresolved {
-                                span: key.span().into(),
-                                reason: if constraint {
-                                    ReferenceError::UnconstrainedConfiguration(name)
-                                } else {
-                                    ReferenceError::Undeclarable(name)
-                                },
-                            });
+                        if !notations.is_empty() {
+                            link::declarable(&configurations[configuration], &key, constraint)?;
                         }
                         notations.into_iter().try_for_each(|notation| {
                             if constraint {

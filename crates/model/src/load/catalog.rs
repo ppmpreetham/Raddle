@@ -99,7 +99,7 @@ impl TryFrom<CatalogFile> for Catalog {
         libraries.sort_by(|(left, _), (right, _)| left.cmp(right));
         let mut plugins = plugins
             .into_iter()
-            .map(|(alias, file)| Ok((normalized(&alias), plugin(&alias, file, &names)?)))
+            .map(|(alias, file)| Ok((normalized(&alias), plugin(&alias, file, (&names, &versions))?)))
             .collect::<Result<Vec<_>, CatalogError>>()?;
         plugins.sort_by(|(left, _), (right, _)| left.cmp(right));
         let mut catalog = Self {
@@ -186,7 +186,11 @@ fn library(alias: &str, file: LibraryFile, names: &[String]) -> Result<Library, 
     })
 }
 
-fn plugin(alias: &str, file: PluginFile, names: &[String]) -> Result<CatalogPlugin, CatalogError> {
+fn plugin(
+    alias: &str,
+    file: PluginFile,
+    (names, versions): (&[String], &[VersionConstraint]),
+) -> Result<CatalogPlugin, CatalogError> {
     let (id, version) = match file {
         PluginFile::Notation(notation) => {
             let Some([id, version]) = parts(&notation) else {
@@ -195,10 +199,10 @@ fn plugin(alias: &str, file: PluginFile, names: &[String]) -> Result<CatalogPlug
                     notation,
                 });
             };
-            plain(alias, version.to_owned())?;
+            let versioned = required(&plain(alias, version.to_owned())?);
             return Ok(CatalogPlugin {
                 id: id.to_owned(),
-                versioned: true,
+                versioned,
             });
         }
         PluginFile::Table { id, version } => (id, version),
@@ -206,20 +210,25 @@ fn plugin(alias: &str, file: PluginFile, names: &[String]) -> Result<CatalogPlug
     let versioned = match version {
         None => false,
         Some(VersionFile::Plain(version)) if version.is_empty() => false,
-        Some(VersionFile::Plain(version)) => plain(alias, version).map(|_| true)?,
+        Some(VersionFile::Plain(version)) => required(&plain(alias, version)?),
         Some(VersionFile::Reference { reference }) => {
             let reference = normalized(&reference);
-            names
+            let index = names
                 .binary_search(&reference)
                 .map_err(|_| CatalogError::Version(reference))?;
-            true
+            required(&versions[index])
         }
-        Some(VersionFile::Rich(_)) => true,
+        Some(VersionFile::Rich(rich)) => required(&VersionConstraint::default().configured(&rich)),
     };
     let id = id.ok_or_else(|| CatalogError::PluginId {
         alias: alias.to_owned(),
     })?;
     Ok(CatalogPlugin { id, versioned })
+}
+
+fn required(constraint: &VersionConstraint) -> bool {
+    let (required, _, strict, _) = constraint.parts();
+    !required.is_empty() || !strict.is_empty()
 }
 
 fn parts<const N: usize>(text: &str) -> Option<[&str; N]> {

@@ -83,6 +83,19 @@ impl<'a> ResolveState<'a> {
         Schema::new(strategies.has_jvm_ecosystem(project), strategies.schema(project))
     }
 
+    fn target_schema(&self, target: ComponentId) -> Schema<'a> {
+        let project = self.build.configurations().get(self.root).project();
+        let strategies = self.build.strategies();
+        let producer = match self.components[target].key {
+            ComponentKey::Project { project, .. } => strategies.has_jvm_ecosystem(project),
+            ComponentKey::Module { .. } => false,
+        };
+        Schema::new(
+            strategies.has_jvm_ecosystem(project) || producer,
+            strategies.schema(project),
+        )
+    }
+
     pub fn select_variant(
         &self,
         edge: EdgeId,
@@ -92,6 +105,9 @@ impl<'a> ResolveState<'a> {
         let (ComponentKey::Module { module, version } | ComponentKey::Project { module, version, .. }) =
             self.components[target].key;
         let requested = self.requested_attributes(edge);
+        if variants.is_empty() {
+            return Err(self.no_matching_variant(variants, requested, target));
+        }
         let selectors = self.edges[edge].dependency.capabilities;
         let capable = |index: &usize, lenient| {
             provides(
@@ -105,13 +121,19 @@ impl<'a> ResolveState<'a> {
             .filter(|index| capable(index, true))
             .collect::<SmallVec<[usize; 8]>>();
         if providing.is_empty() {
-            return Err(no_variant_with_capabilities(variants, selectors, module, version));
+            let display = self.component_display(target);
+            return Err(no_variant_with_capabilities(
+                variants,
+                selectors,
+                (module, version),
+                display,
+            ));
         }
         let attributes = providing
             .iter()
             .map(|&index| variants[index].attributes)
             .collect::<SmallVec<[&[Attribute<'_>]; 8]>>();
-        let schema = self.schema();
+        let schema = self.target_schema(target);
         let mut found = matches(schema, &attributes, requested);
         found.iter_mut().for_each(|index| *index = providing[*index]);
         if found.len() > 1 {
@@ -140,8 +162,9 @@ impl<'a> ResolveState<'a> {
         target: ComponentId,
     ) -> String {
         let attributes = variants.iter().map(|variant| variant.attributes);
+        let schema = self.target_schema(target);
         let target = self.component_display(target);
-        if let Some((wanted, minimum)) = self.schema().jvm_too_new(attributes, requested) {
+        if let Some((wanted, minimum)) = schema.jvm_too_new(attributes, requested) {
             return format!(
                 "Dependency resolution is looking for a library compatible with JVM runtime version {wanted}, but '{target}' is only compatible with JVM runtime version {minimum} or newer."
             );
@@ -183,6 +206,7 @@ impl<'a> ResolveState<'a> {
     ) -> String {
         let (ComponentKey::Module { module, version } | ComponentKey::Project { module, version, .. }) =
             self.components[target].key;
+        let schema = self.target_schema(target);
         let target = self.component_display(target);
         let mut tree = Tree(String::new());
         let mut names = ambiguous.iter().map(|&index| &variants[index]).collect::<Vec<_>>();
@@ -242,7 +266,7 @@ impl<'a> ResolveState<'a> {
         debug_assert!(
             names
                 .iter()
-                .all(|variant| is_matching(self.schema(), variant.attributes, requested))
+                .all(|variant| is_matching(schema, variant.attributes, requested))
         );
         tree.0
     }

@@ -524,3 +524,40 @@ fn because_applies_to_library_project_and_constraint_dependencies_like_gradle() 
         .join("\n");
     assert_fixture_snapshot!(REASONS, out);
 }
+
+const PROJECT_FALLBACKS: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["java", "legacy", "bare"]
+    --- java/build.toml
+    plugins = ["java"]
+    --- legacy/build.toml
+    plugins = ["base"]
+    --- bare/build.toml
+    [configurations.internal]
+    can-be-consumed = false
+    --- build.toml
+    [configurations.plain]
+    [dependencies]
+    plain = [{ project = ":java" }, { project = ":legacy" }, { project = ":bare" }]
+"#};
+
+#[test]
+fn project_variant_fallbacks_follow_gradle() {
+    let dir = unpack(PROJECT_FALLBACKS).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let render = |dependency, all_variants| {
+        raddle_help::render(
+            &build,
+            Projects::ROOT,
+            &Invocation::DependencyInsight {
+                configuration: Some("plain"),
+                dependency: Some(dependency),
+                single_path: false,
+                all_variants,
+            },
+        )
+    };
+    let out = [render(":java", false), render(":legacy", true), render(":bare", false)].join("\n");
+    assert_fixture_snapshot!(PROJECT_FALLBACKS, out);
+}

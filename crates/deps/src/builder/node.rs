@@ -15,9 +15,6 @@ impl<'a> ResolveState<'a> {
     pub fn module_resolution_filter(&mut self, node: NodeId) -> ExcludeSpec<'a> {
         let state = &self.nodes[node];
         let incoming = (state.incoming.len(), state.incoming_hash);
-        if incoming.0 == 0 {
-            return self.own_exclusions(node).unwrap_or(ExcludeSpec::NOTHING);
-        }
         if let Some(cached) = state.filter.filter(|_| state.previous_incoming == incoming) {
             return cached;
         }

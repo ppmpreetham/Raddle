@@ -74,7 +74,7 @@ pub enum LoadErrorKind {
         name: String,
         #[source_code]
         src: Source,
-        #[label("not available without its plugin")]
+        #[label("not found")]
         span: SourceSpan,
     },
     #[error(

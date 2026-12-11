@@ -357,6 +357,7 @@ fn catalog_plugins_apply_by_alias_like_gradle() {
         pinned = "java:1.0"
         referenced = { id = "java", version.ref = "java" }
         custom = { id = "org.example.custom", version = "2.0" }
+        preferred = { id = "java", version = { prefer = "1.0" } }
     "#};
     let fixture = |plugins: &str| {
         format!(
@@ -368,6 +369,7 @@ fn catalog_plugins_apply_by_alias_like_gradle() {
         r#"[{ alias = "pinned" }]"#,
         r#"[{ alias = "referenced" }]"#,
         r#"[{ alias = "custom" }]"#,
+        r#"[{ alias = "preferred" }]"#,
         r#"[{ alias = "missing" }]"#,
     ]
     .map(|plugins| {

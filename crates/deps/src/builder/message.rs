@@ -103,7 +103,7 @@ impl<'a> ResolveState<'a> {
             (Resolved::Project, ComponentKey::Project { project, .. }) => {
                 let variants = self.variants[usize::from(project)].1;
                 let attributed = variants.first().is_some_and(|variant| !variant.attributes.is_empty());
-                (variants, attributed.then_some(project))
+                (if attributed { variants } else { &[][..] }, Some(project))
             }
             (Resolved::Pending | Resolved::Project | Resolved::Virtual | Resolved::Failed(_), _) => (&[][..], None),
         };

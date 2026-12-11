@@ -45,9 +45,6 @@ impl<'a> ResolveState<'a> {
         let Some(target) = ruled.map_or(target, |(ruled, _)| Some(ruled)) else {
             return (dependency, false, Rule::Unruled);
         };
-        let configuration = (target == dependency.target)
-            .then_some(dependency.configuration)
-            .flatten();
         let (attributes, capabilities, artifact) = match substituted {
             None => (dependency.attributes, dependency.capabilities, dependency.artifact),
             Some((_, substitution, _)) if matches!(substitution.target, Substitute::Project(_)) => {
@@ -72,7 +69,6 @@ impl<'a> ResolveState<'a> {
         };
         let substituted = self.arena.alloc(Dependency {
             target,
-            configuration,
             artifact,
             attributes,
             capabilities,

@@ -126,3 +126,18 @@ pub fn local(
         span: reference.span().into(),
     })
 }
+
+pub fn declarable(configuration: &Configuration, key: &Reference, constraint: bool) -> Result<(), Unresolved> {
+    if configuration.is_declarable() {
+        return Ok(());
+    }
+    let name = key.get_ref().to_owned();
+    Err(Unresolved {
+        span: key.span().into(),
+        reason: if constraint {
+            ReferenceError::UnconstrainedConfiguration(name)
+        } else {
+            ReferenceError::Undeclarable(name)
+        },
+    })
+}

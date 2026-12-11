@@ -105,10 +105,10 @@ impl fmt::Display for Described<'_> {
 pub fn no_variant_with_capabilities(
     variants: &[Variant<'_>],
     selectors: &[CapabilitySelector<'_>],
-    module: Coordinates<'_>,
-    version: &str,
+    (module, version): (Coordinates<'_>, &str),
+    target: impl fmt::Display,
 ) -> String {
-    let mut out = format!("Unable to find a variant of '{module}:{version}' with the requested ");
+    let mut out = format!("Unable to find a variant of '{target}' with the requested ");
     if let [only] = selectors {
         write!(out, "capability: {only}").ok();
     } else {

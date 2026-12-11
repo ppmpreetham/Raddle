@@ -10,6 +10,8 @@ error: Plugin 'java' is a core Gradle plugin, which cannot be specified with a v
 error: Plugin 'java' is a core Gradle plugin, which cannot be specified with a version number. Such plugins are versioned as part of Gradle. Please remove the version number from the declaration.
 [{ alias = "custom" }]
 error: Plugin with id 'org.example.custom' not found.
+[{ alias = "preferred" }]
+applied java: true
 [{ alias = "missing" }]
 error: Unresolved reference: missing
 error: Invalid catalog definition: In version catalog libs, on alias 'broken' notation 'java' is not a valid plugin notation.
