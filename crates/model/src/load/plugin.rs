@@ -5,9 +5,32 @@ use toml::Spanned;
 
 use super::{
     Catalog, CatalogPlugin, LoadErrorKind,
-    config::{BUILD_RULE_DESCRIPTION, CLEAN_RULE_DESCRIPTION},
+    config::{BUILD_RULE_DESCRIPTION, CLEAN_RULE_DESCRIPTION, DISTS_DIRECTORY, JAR_EXTENSION, LIBS_DIRECTORY},
     error::Source,
 };
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct BaseFile {
+    archives_name: Option<String>,
+    libs_directory: Option<String>,
+    dists_directory: Option<String>,
+}
+
+impl BaseFile {
+    pub(crate) fn archive(&self, (name, version): (&str, Option<&str>), extension: &str, java: bool) -> String {
+        let directory = if java && extension == JAR_EXTENSION {
+            self.libs_directory.as_deref().unwrap_or(LIBS_DIRECTORY)
+        } else {
+            self.dists_directory.as_deref().unwrap_or(DISTS_DIRECTORY)
+        };
+        let name = self.archives_name.as_deref().unwrap_or(name);
+        match version {
+            Some(version) => format!("{directory}/{name}-{version}.{extension}"),
+            None => format!("{directory}/{name}.{extension}"),
+        }
+    }
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]

@@ -8,7 +8,7 @@ use serde::Deserialize;
 use super::{
     Action, Command, Compile, FileNotation, FilePattern, FileSource, Implementation, MissingValue, Reference,
     ReferenceError, Relation, Relations, Resolve, TaskFile, TaskProperty, TaskSpec, TaskType,
-    config::{JAR_EXTENSION, LIBS_DIRECTORY},
+    config::{JAR_EXTENSION, ZIP_EXTENSION},
     extended,
 };
 
@@ -138,23 +138,20 @@ impl TypedProperties {
                     into: FilePattern::path(into),
                 }),
             }),
-            TaskType::Zip => Some(match archive {
+            TaskType::Zip => Some(match archive.or_else(|| resolver.archive(ZIP_EXTENSION)) {
                 None => missing(TaskProperty::Archive),
                 Some(archive) => action(Action::Zip {
                     from,
                     archive: FilePattern::path(archive),
                 }),
             }),
-            TaskType::Jar => Some(action(Action::Jar {
-                from,
-                archive: FilePattern::path(archive.unwrap_or_else(|| {
-                    let name = resolver.archives_name();
-                    match resolver.archive_version() {
-                        Some(version) => format!("{LIBS_DIRECTORY}/{name}-{version}.{JAR_EXTENSION}"),
-                        None => format!("{LIBS_DIRECTORY}/{name}.{JAR_EXTENSION}"),
-                    }
-                })),
-            })),
+            TaskType::Jar => Some(match archive.or_else(|| resolver.archive(JAR_EXTENSION)) {
+                None => missing(TaskProperty::Archive),
+                Some(archive) => action(Action::Jar {
+                    from,
+                    archive: FilePattern::path(archive),
+                }),
+            }),
             TaskType::JavaCompile => Some(match (classpath, destination_directory) {
                 (None, _) => missing(TaskProperty::Classpath),
                 (_, None) => missing(TaskProperty::DestinationDirectory),

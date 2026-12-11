@@ -864,3 +864,69 @@ fn report_tasks_fail_on_invalid_input_like_gradle() {
     ];
     assert_fixture_snapshot!(REPORTS, out.join("\n"));
 }
+
+const BASE_ARCHIVES: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["plain", "named"]
+    --- plain/build.toml
+    plugins = ["base"]
+    [tasks.dist]
+    type = "Zip"
+    from = ["src"]
+    [tasks.bundle]
+    type = "Jar"
+    from = ["src"]
+    --- plain/src/a.txt
+    a
+    --- named/build.toml
+    plugins = ["base"]
+    version = "1.0"
+    [base]
+    archives-name = "custom"
+    dists-directory = "out/dists"
+    [tasks.dist]
+    type = "Zip"
+    from = ["src"]
+    --- named/src/a.txt
+    a
+"#};
+
+#[test]
+fn base_plugin_archive_conventions_like_gradle() {
+    let dir = unpack(BASE_ARCHIVES).expect("fixture unpacks");
+    let built = summary(dir.path(), &["dist", "bundle"], OPTIONS);
+    let archives = WalkDir::new(dir.path())
+        .sort_by_file_name()
+        .into_iter()
+        .flatten()
+        .filter(|entry| {
+            entry
+                .path()
+                .extension()
+                .is_some_and(|extension| extension == "zip" || extension == "jar")
+        })
+        .filter_map(|entry| {
+            Some(
+                entry
+                    .path()
+                    .strip_prefix(dir.path())
+                    .ok()?
+                    .to_string_lossy()
+                    .replace(MAIN_SEPARATOR, "/"),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let missing = indoc! {r#"
+        --- settings.toml
+        name = "demo"
+        --- build.toml
+        [base]
+        archives-name = "x"
+    "#};
+    let missing = unpack(missing).expect("fixture unpacks");
+    let error =
+        load(missing.path(), StartParameter::default()).map_or_else(|error| error.to_string(), |_| String::new());
+    assert_fixture_snapshot!(BASE_ARCHIVES, format!("{built}\n{archives}\n{error}\n"));
+}

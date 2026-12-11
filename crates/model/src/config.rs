@@ -66,3 +66,6 @@ pub(crate) const RUNTIME_CLASSPATH: &str = "runtimeClasspath";
 pub(crate) const TEST_COMPILE_CLASSPATH: &str = "testCompileClasspath";
 pub(crate) const TEST_RUNTIME_CLASSPATH: &str = "testRuntimeClasspath";
 pub(crate) const JAVA_EXTENSION: &str = "java";
+pub(crate) const DISTS_DIRECTORY: &str = "build/distributions";
+pub(crate) const ZIP_EXTENSION: &str = "zip";
+pub(crate) const BASE_EXTENSION: &str = "base";

@@ -1,7 +1,7 @@
 use typed_index_collections::TiSlice;
 
 use super::{
-    ConfigurationId, Configurations, Path, ProjectId, Projects, Properties, ReferenceError, TaskId,
+    BaseFile, ConfigurationId, Configurations, Path, ProjectId, Projects, Properties, ReferenceError, TaskId,
     config::{DEFAULT_VERSION, VERSION},
     file::{Reference, Resolve, Unresolved},
     located_reference, task,
@@ -14,6 +14,7 @@ pub struct Context<'a> {
     pub path: &'a TiSlice<TaskId, Path>,
     pub configurations: &'a Configurations,
     pub owner: ProjectId,
+    pub archives: Option<&'a (BaseFile, bool)>,
 }
 
 impl Resolve for Context<'_> {
@@ -24,14 +25,13 @@ impl Resolve for Context<'_> {
         )
     }
 
-    fn archives_name(&self) -> &str {
-        self.projects.name(self.owner)
-    }
-
-    fn archive_version(&self) -> Option<&str> {
-        self.properties
+    fn archive(&self, extension: &str) -> Option<String> {
+        let (base, java) = self.archives?;
+        let version = self
+            .properties
             .get(self.owner, VERSION)
-            .filter(|&version| version != DEFAULT_VERSION)
+            .filter(|&version| version != DEFAULT_VERSION);
+        Some(base.archive((self.projects.name(self.owner), version), extension, *java))
     }
 
     fn configuration(&self, reference: &Reference) -> Result<ConfigurationId, Unresolved> {

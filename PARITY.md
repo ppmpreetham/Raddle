@@ -59,7 +59,7 @@
 - the duplicate entry and missing value failures leave out gradle's links to its documentation
 - only `Exec`, `Delete`, `Copy`, `Zip`, `Jar` and `JavaCompile` exist among gradle's task types
 - plugins are built in and applied by id; gradle resolves plugins from the plugin portal, included builds and the classpath
-- the `base` plugin leaves out the `archivesName`, `libsDirectory` and `distsDirectory` conventions and the `base` extension
+- the `base` extension is a `[base]` table with `archives-name`, `libs-directory` and `dists-directory`, and archive tasks take one `archive` path instead of gradle's destination directory, base name, version, classifier and extension properties
 - `clean<TaskName>` rule tasks exist for every task of a project with the `base` plugin, hidden from reports and abbreviations; gradle creates them on demand
 - the `build<ConfigurationName>` rule is listed in the tasks report but creates no tasks
 - a wired input takes every output of the task; gradle can wire one output property or a mapped provider
@@ -71,7 +71,7 @@
 - `buildNeeded` and `buildDependents` depend only on `build`: they do not reach the projects in `testRuntimeClasspath` or the projects depending on this one, and print no deprecation warning
 - configuration roles are declared with `role` (`consumable`, `resolvable`, `dependency-scope` or `resolvable-dependency-scope`) instead of `configurations.consumable(..)` and the like; gradle's deprecated and migrating roles are not modelled, so `archives` is plainly consumable and declaring artifacts on it prints no deprecation warning, and a project dependency on a missing or non-consumable configuration fails when the build loads instead of during resolution; a project dependency selected by attributes makes the consuming task depend on the artifacts of every candidate variant, where gradle builds only the selected variant's
 - the jar skips the source tree's own `META-INF/` directory entry after writing its own; gradle may write the directory entry twice
-- `processResources` and `processTestResources` are `Copy` tasks where gradle has `ProcessResources`, and jar names have no classifier or `archivesName` override
+- `processResources` and `processTestResources` are `Copy` tasks where gradle has `ProcessResources`, and jar names have no classifier
 # P1
 
 - the output pump zero-fills its 8 KiB buffer before every read, and drops the pooled buffer at end of stream instead of recycling it

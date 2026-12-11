@@ -24,7 +24,7 @@ use super::{
     },
     error::MissingValue,
     name::{Configuration as ConfigurationNoun, Include, Name, Project, Task, TaskProperty, TaskType},
-    plugin::PluginRequest,
+    plugin::{BaseFile, PluginRequest},
     task::Implementation,
 };
 
@@ -80,6 +80,7 @@ pub struct BuildFile {
     #[serde(default)]
     pub exclusive_content: Vec<ExclusiveFile>,
     pub java: Option<Spanned<JavaFile>>,
+    pub base: Option<Spanned<BaseFile>>,
 }
 
 pub trait Resolve {
@@ -87,9 +88,7 @@ pub trait Resolve {
 
     fn configuration(&self, reference: &Reference) -> Result<ConfigurationId, Unresolved>;
 
-    fn archives_name(&self) -> &str;
-
-    fn archive_version(&self) -> Option<&str>;
+    fn archive(&self, extension: &str) -> Option<String>;
 }
 
 #[derive(Debug)]

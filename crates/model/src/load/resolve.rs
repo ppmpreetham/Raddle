@@ -20,6 +20,7 @@ use super::{
     config, dependency,
     error::Source,
     file::{self, Invalid, Reference, Relations, TaskFile, UnknownProperty, Unresolved},
+    plugin::BaseFile,
 };
 
 type Column<T> = TiVec<TaskId, T>;
@@ -38,12 +39,14 @@ pub struct Declared {
     path: Column<Path>,
     drafts: Column<Draft>,
     files: Vec<TaskFile>,
+    archives: TiVec<ProjectId, Option<(BaseFile, bool)>>,
 }
 
 pub fn declare(
     projects: &Projects,
     tasks: TiVec<ProjectId, TaskFiles>,
     plugins: &TiSlice<ProjectId, Vec<Plugin>>,
+    bases: TiVec<ProjectId, Option<BaseFile>>,
 ) -> Result<Declared, LoadError> {
     let mut first = 0;
     let mut files = Vec::new();
@@ -63,11 +66,16 @@ pub fn declare(
                 })
                 .multiunzip()
         })?;
+    let archives = bases
+        .into_iter_enumerated()
+        .map(|(id, base)| base.map(|base| (base, plugins[id].contains(&Plugin::Java))))
+        .collect();
     Ok(Declared {
         project,
         path,
         drafts,
         files,
+        archives,
     })
 }
 
@@ -90,6 +98,7 @@ impl Declared {
             path,
             drafts,
             files,
+            archives,
         } = self;
         let mut files = files.into_iter();
         let (spec, mut relations): (Column<_>, Column<Relations>) = drafts
@@ -103,6 +112,7 @@ impl Declared {
                     path: &path,
                     configurations,
                     owner,
+                    archives: archives[owner].as_ref(),
                 };
                 let (spec, mut relations) = match draft {
                     Draft::Builtin(builtin) => {
