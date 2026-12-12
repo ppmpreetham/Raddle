@@ -231,3 +231,4 @@ pub(crate) const SNAPSHOT_TAG: &str = "snapshot";
 pub(crate) const TIMESTAMP_TAG: &str = "timestamp";
 pub(crate) const BUILD_NUMBER_TAG: &str = "buildNumber";
 pub(crate) const NULL_TEXT: &str = "null";
+pub(crate) const VERSIONING_TAG: &str = "versioning";

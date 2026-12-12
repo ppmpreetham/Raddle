@@ -136,17 +136,23 @@ pub fn latest<'v, T: Copy>(
         return Some(only);
     }
     matches.sort_by(|(left, _), (right, _)| compare(right, left));
+    let (mut snapshot, mut unqualified) = (false, None);
     for &(version, item) in &matches {
         if base(version) == version {
-            return Some(item);
+            if !snapshot {
+                return Some(item);
+            }
+            unqualified = unqualified.or(Some(item));
         }
-        match classify(item) {
-            Status::Release => return Some(item),
-            Status::Snapshot => break,
-            Status::Other => {}
+        if !snapshot {
+            match classify(item) {
+                Status::Release => return Some(item),
+                Status::Snapshot => snapshot = true,
+                Status::Other => {}
+            }
         }
     }
-    matches.first().map(|&(_, item)| item)
+    unqualified.or_else(|| matches.first().map(|&(_, item)| item))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -210,6 +216,7 @@ mod tests {
         assert_eq!(pick(&["1.0-rc1", "1.0"]), Some("1.0"));
         assert_eq!(pick(&["1.0-SNAPSHOT", "1.0-rc1"]), Some("1.0-SNAPSHOT"));
         assert_eq!(pick(&["1.0-SNAPSHOT", "1.0-sp1"]), Some("1.0-sp1"));
+        assert_eq!(pick(&["1.0-SNAPSHOT", "1.0"]), Some("1.0"));
         assert_eq!(pick(&["2.0-beta", "1.9"]), Some("2.0-beta"));
         assert_eq!(base("1.0-rc1"), "1.0");
         assert_eq!(base("1.0rc"), "1.0");

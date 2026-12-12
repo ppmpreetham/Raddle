@@ -25,7 +25,7 @@ use super::{
         SNAPSHOT_SUFFIX,
     },
     descriptor::{self, Coordinates, Dependency, Descriptor, Metadata, Options, Target},
-    error::{self, Failure},
+    error::{self, Broken, Failure},
     repository::{self, Repositories, Root},
     version::{self, Requested},
 };
@@ -40,6 +40,20 @@ pub fn located<'a>(
         let notation = || format!("{module}{MODULE_SEPARATOR}{version}");
         failure.offline_version(notation).resolving(notation)
     })
+}
+
+fn sourced(declared: &[MetadataSource], root: Root<'_>, source: MetadataSource) -> bool {
+    if declared.is_empty() {
+        matches!(
+            (source, root),
+            (
+                MetadataSource::Descriptor,
+                Root::Maven(_) | Root::Remote(_) | Root::Ivy(_)
+            ) | (MetadataSource::Artifact, Root::Flat(_))
+        )
+    } else {
+        declared.contains(&source)
+    }
 }
 
 fn snapshot<'a>(arena: &'a Bump, metadata: &'a Metadata<'a>, unique: Option<&'a str>) -> &'a Metadata<'a> {
@@ -63,22 +77,10 @@ fn locate<'a>(
     let mut locations = Vec::new();
     for (index, root) in repositories.roots_for((group, name), Some(version)) {
         let root = root?;
-        let unique = repositories.snapshot((index, root), (group, name, version), arena)?;
+        let unique = repositories.snapshot((index, root), (group, name, version), (arena, &mut locations))?;
         let file = unique.unwrap_or(version);
         let declared = repositories.sources(index);
-        let has = |source| {
-            if declared.is_empty() {
-                matches!(
-                    (source, root),
-                    (
-                        MetadataSource::Descriptor,
-                        Root::Maven(_) | Root::Remote(_) | Root::Ivy(_)
-                    ) | (MetadataSource::Artifact, Root::Flat(_))
-                )
-            } else {
-                declared.contains(&source)
-            }
-        };
+        let has = |source| sourced(declared, root, source);
         if has(MetadataSource::GradleMetadata)
             && let Some(location) = repository::module(root, group, name, file)
         {
@@ -113,7 +115,7 @@ fn locate<'a>(
             {
                 let redirect = !has(MetadataSource::IgnoreRedirection);
                 return redirect
-                    .then(|| redirected(repositories, root, arena, (index, module, version), &path))
+                    .then(|| redirected(repositories, root, arena, (index, module, (version, file)), &path))
                     .flatten()
                     .unwrap_or_else(|| maven::pom(repositories, arena, index, path.into_owned(), 0))
                     .map(|metadata| snapshot(arena, metadata, unique));
@@ -133,7 +135,7 @@ fn locate<'a>(
             return Ok(arena.alloc(Metadata {
                 repository: index,
                 changing: version.ends_with(SNAPSHOT_SUFFIX),
-                status: maven::maven_status(version),
+                status: maven::maven_status(if unique.is_some() { SNAPSHOT_SUFFIX } else { version }),
                 status_scheme: &DEFAULT_STATUS_SCHEME,
                 packaging: JAR_EXTENSION,
                 dependencies: &[],
@@ -159,7 +161,7 @@ fn redirected<'a>(
     repositories: &Repositories<'_>,
     root: Root<'_>,
     arena: &'a Bump,
-    (repository, module, version): (usize, Coordinates<'_>, &str),
+    (repository, module, (version, file)): (usize, Coordinates<'_>, (&str, &str)),
     pom: &Path,
 ) -> Option<Result<&'a Metadata<'a>, Failure>> {
     let text = fs::read_to_string(pom).ok()?;
@@ -171,7 +173,7 @@ fn redirected<'a>(
     if !marked {
         return None;
     }
-    let location = repository::module(root, module.group, module.name, version)?;
+    let location = repository::module(root, module.group, module.name, file)?;
     let path = match repositories.fetch(repository, &location, (module.group, module.name, version)) {
         Ok(path) => path?,
         Err(failure) => return Some(Err(failure)),
@@ -211,9 +213,11 @@ fn module_metadata<'a>(
                 variants,
             })
         })
-        .map_err(|message| Failure::ModuleMetadata {
-            path: path.to_path_buf(),
-            message,
+        .map_err(|message| {
+            Failure::Broken(Broken::ModuleMetadata {
+                path: path.to_path_buf(),
+                message,
+            })
         })
 }
 

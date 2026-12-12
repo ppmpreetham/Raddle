@@ -82,6 +82,20 @@ pub struct Reason(pub String);
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum Failure {
+    #[error(transparent)]
+    Broken(Broken),
+    #[error("Could not resolve {selector}.")]
+    Resolving {
+        selector: String,
+        #[source]
+        cause: Repository,
+    },
+    #[error("Could not resolve {selector}.")]
+    Unlisted {
+        selector: String,
+        #[source]
+        cause: Listing,
+    },
     #[error("{0}")]
     Local(String),
     #[error(
@@ -115,26 +129,6 @@ pub enum Failure {
         #[source]
         reason: Reason,
     },
-    #[error("Could not resolve {selector}.")]
-    Wrapped {
-        selector: String,
-        #[source]
-        cause: Box<Self>,
-    },
-    #[error("Failed to list versions for {module}.")]
-    Listing {
-        module: String,
-        #[source]
-        cause: Box<Self>,
-    },
-    #[error("Could not parse POM {}: its relocations or imports never end.", .path.display())]
-    Cycle { path: PathBuf },
-    #[error("Could not get resource '{url}'.")]
-    Resource {
-        url: String,
-        #[source]
-        reason: Reason,
-    },
     #[error("No cached version available for offline mode")]
     Offline,
     #[error("Could not download {file} ({notation}): No cached version available for offline mode")]
@@ -147,14 +141,6 @@ pub enum Failure {
         #[source]
         reason: Reason,
     },
-    #[error("Unable to load Maven meta-data from {location}.")]
-    MavenMetadata { location: Location },
-    #[error("Could not parse module metadata {}: {message}", .path.display())]
-    ModuleMetadata { path: PathBuf, message: String },
-    #[error("Could not parse Ivy file {}: {message}", .path.display())]
-    IvyFile { path: PathBuf, message: String },
-    #[error("Could not parse POM {}: {message}", .path.display())]
-    Pom { path: PathBuf, message: String },
     #[error("Could not find {file} ({notation}).{}", Locations(.locations))]
     Artifact {
         file: String,
@@ -191,22 +177,28 @@ impl Failure {
     }
 
     #[must_use]
-    pub fn resolving(self, selector: impl FnOnce() -> String) -> Self {
+    pub fn resolving(self, selector: impl Fn() -> String) -> Self {
         match self {
-            Self::Resource { .. } | Self::MavenMetadata { .. } | Self::Listing { .. } => Self::Wrapped {
+            Self::Broken(cause) => Self::Resolving {
                 selector: selector(),
-                cause: Box::new(self),
+                cause: Repository {
+                    selector: selector(),
+                    cause,
+                },
             },
             other => other,
         }
     }
 
     #[must_use]
-    pub fn listing(self, module: impl FnOnce() -> String) -> Self {
+    pub fn listing(self, module: impl FnOnce() -> String, selector: impl FnOnce() -> String) -> Self {
         match self {
-            Self::Resource { .. } | Self::MavenMetadata { .. } => Self::Listing {
-                module: module(),
-                cause: Box::new(self),
+            Self::Broken(cause) => Self::Unlisted {
+                selector: selector(),
+                cause: Listing {
+                    module: module(),
+                    cause,
+                },
             },
             other => other,
         }
@@ -288,4 +280,40 @@ pub enum IvyError<'d> {
     },
     #[error("missing info element")]
     Info,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum Broken {
+    #[error("Could not parse POM {}: its relocations or imports never end.", .path.display())]
+    Cycle { path: PathBuf },
+    #[error("Unable to load Maven meta-data from {location}.")]
+    MavenMetadata { location: Location },
+    #[error("Could not parse module metadata {}: {message}", .path.display())]
+    ModuleMetadata { path: PathBuf, message: String },
+    #[error("Could not parse Ivy file {}: {message}", .path.display())]
+    IvyFile { path: PathBuf, message: String },
+    #[error("Could not parse POM {}: {message}", .path.display())]
+    Pom { path: PathBuf, message: String },
+    #[error("Could not get resource '{url}'.")]
+    Resource {
+        url: String,
+        #[source]
+        reason: Reason,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("Could not resolve {selector}.")]
+pub struct Repository {
+    selector: String,
+    #[source]
+    cause: Broken,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("Failed to list versions for {module}.")]
+pub struct Listing {
+    module: String,
+    #[source]
+    cause: Broken,
 }

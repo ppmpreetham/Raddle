@@ -6,6 +6,7 @@ use raddle_model::{
 use super::{
     config::SNAPSHOT_SUFFIX,
     descriptor::{Attribute, AttributeValue},
+    locator::unique,
     version::Selector,
 };
 
@@ -38,18 +39,7 @@ fn matches(spec: &ContentSpec, inclusive: bool, (group, name): (&str, &str), ver
 }
 
 fn is_snapshot(version: &str) -> bool {
-    let timestamped = version.rsplit_once('-').is_some_and(|(rest, build)| {
-        !build.is_empty()
-            && build.bytes().all(|byte| byte.is_ascii_digit())
-            && rest.rsplit_once('-').is_some_and(|(base, stamp)| {
-                let bytes = stamp.as_bytes();
-                !base.is_empty()
-                    && bytes.len() == 15
-                    && bytes[8] == b'.'
-                    && bytes[..8].iter().chain(&bytes[9..]).all(u8::is_ascii_digit)
-            })
-    });
-    version.ends_with(SNAPSHOT_SUFFIX) || timestamped
+    version.ends_with(SNAPSHOT_SUFFIX) || unique(version).is_some()
 }
 
 fn same(declared: &DeclaredValue, value: AttributeValue<'_>) -> bool {

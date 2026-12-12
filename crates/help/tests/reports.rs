@@ -926,13 +926,32 @@ const UNIQUE_SNAPSHOTS: &str = indoc! {r#"
     <project><groupId>g</groupId><artifactId>lib</artifactId><version>1.0-SNAPSHOT</version></project>
     --- repo/g/lib/1.0-SNAPSHOT/lib-1.0-20240101.120000-3.jar
     jar
+    --- repo/g/mod/2.0-SNAPSHOT/maven-metadata.xml
+    <metadata>
+      <versioning><snapshot><timestamp>20240202.010101</timestamp><buildNumber>7</buildNumber></snapshot></versioning>
+    </metadata>
+    --- repo/g/mod/2.0-SNAPSHOT/mod-2.0-20240202.010101-7.pom
+    <project>
+      <!-- do_not_remove: published-with-gradle-metadata -->
+      <groupId>g</groupId><artifactId>mod</artifactId><version>2.0-SNAPSHOT</version>
+    </project>
+    --- repo/g/mod/2.0-SNAPSHOT/mod-2.0-20240202.010101-7.module
+    {
+      "formatVersion": "1.1",
+      "component": { "group": "g", "module": "mod", "version": "2.0-SNAPSHOT" },
+      "variants": [{ "name": "runtime", "files": [{ "name": "mod-module.jar", "url": "mod-module.jar" }] }]
+    }
+    --- repo/g/mod/2.0-SNAPSHOT/mod-module.jar
+    jar
     --- build.toml
     repositories = [{ maven = "repo" }]
     [configurations.floating]
     [configurations.pinned]
+    [configurations.redirected]
     [dependencies]
     floating = ["g:lib:1.0-SNAPSHOT"]
     pinned = ["g:lib:1.0-20240101.120000-3"]
+    redirected = ["g:mod:2.0-SNAPSHOT"]
 "#};
 
 #[test]

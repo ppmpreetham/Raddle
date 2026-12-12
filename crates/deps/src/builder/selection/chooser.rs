@@ -227,8 +227,7 @@ impl<'a> ResolveState<'a> {
                     .map_err(|failure| {
                         failure
                             .offline_listing(notation)
-                            .listing(|| coordinates.to_string())
-                            .resolving(notation)
+                            .listing(|| coordinates.to_string(), notation)
                     })?,
             );
         }

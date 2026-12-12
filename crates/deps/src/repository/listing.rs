@@ -1,39 +1,28 @@
-use std::{borrow::Cow, fs};
+use std::fs;
 
 use bumpalo::{Bump, collections::Vec as ArenaVec};
 use roxmltree::Document;
 
 use super::{
-    Failure, Location, METADATA_FILE, Repositories, Root,
-    config::{BUILD_NUMBER_TAG, JAR_SUFFIX, NULL_TEXT, REVISION_TOKEN, SNAPSHOT_SUFFIX, SNAPSHOT_TAG, TIMESTAMP_TAG},
+    Broken, Failure, Location, METADATA_FILE, Repositories, Root,
+    config::{
+        BUILD_NUMBER_TAG, JAR_SUFFIX, NULL_TEXT, REVISION_TOKEN, SNAPSHOT_SUFFIX, SNAPSHOT_TAG, TIMESTAMP_TAG,
+        VERSIONING_TAG,
+    },
+    locator::unique,
     module_location, pattern,
 };
-
-pub fn directory(version: &str) -> Cow<'_, str> {
-    unique(version).map_or(Cow::Borrowed(version), |base| {
-        Cow::Owned(format!("{base}{SNAPSHOT_SUFFIX}"))
-    })
-}
-
-fn unique(version: &str) -> Option<&str> {
-    let digits = |text: &str, count: Option<usize>| {
-        !text.is_empty()
-            && count.is_none_or(|count| text.len() == count)
-            && text.bytes().all(|byte| byte.is_ascii_digit())
-    };
-    let (rest, build) = version.rsplit_once('-')?;
-    let (base, stamp) = rest.rsplit_once('-')?;
-    let (date, time) = stamp.split_once('.')?;
-    (!base.is_empty() && digits(date, Some(8)) && digits(time, Some(6)) && digits(build, None)).then_some(base)
-}
 
 impl Repositories<'_> {
     pub fn snapshot<'a>(
         &self,
         (repository, root): (usize, Root<'_>),
         (group, name, version): (&str, &str, &str),
-        arena: &'a Bump,
+        (arena, attempted): (&'a Bump, &mut Vec<Location>),
     ) -> Result<Option<&'a str>, Failure> {
+        if unique(version).is_some() && !matches!(root, Root::Flat(_) | Root::Ivy(_)) {
+            return Ok(Some(arena.alloc_str(version)));
+        }
         let Some(base) = version.strip_suffix(SNAPSHOT_SUFFIX) else {
             return Ok(None);
         };
@@ -45,19 +34,22 @@ impl Repositories<'_> {
             Location::Url(url) => self.remote.text(url, self.header(repository))?,
         };
         let Some(text) = text else {
+            attempted.push(location);
             return Ok(None);
         };
         let Ok(document) = Document::parse(&text) else {
-            return Err(Failure::MavenMetadata { location });
+            return Err(Failure::Broken(Broken::MavenMetadata { location }));
         };
+        attempted.push(location);
         let field = |tag: &str| {
             document
-                .descendants()
-                .find(|node| {
-                    node.has_tag_name(tag) && node.parent().is_some_and(|parent| parent.has_tag_name(SNAPSHOT_TAG))
-                })
-                .and_then(|node| node.text())
-                .map(str::trim)
+                .root_element()
+                .children()
+                .filter(|node| node.has_tag_name(VERSIONING_TAG))
+                .flat_map(|node| node.children().filter(|node| node.has_tag_name(SNAPSHOT_TAG)))
+                .flat_map(|node| node.children().filter(move |node| node.has_tag_name(tag)))
+                .filter_map(|node| node.text())
+                .next_back()
         };
         Ok(field(TIMESTAMP_TAG).map(|stamp| {
             let build = field(BUILD_NUMBER_TAG).unwrap_or(NULL_TEXT);
@@ -106,7 +98,7 @@ impl Repositories<'_> {
         };
         if let Some(text) = text {
             let Ok(document) = Document::parse(&text) else {
-                return Err(Failure::MavenMetadata { location });
+                return Err(Failure::Broken(Broken::MavenMetadata { location }));
             };
             let arena = versions.bump();
             let listed = document

@@ -22,7 +22,7 @@ use super::{
         METADATA_EXTENSIONS, MISSING_MARKER, MISSING_STORE, NETWORK_TIMEOUT, NOT_FOUND, PART_SUFFIX, SNAPSHOT_SUFFIX,
         TEMPORARY_STORE,
     },
-    error::{Failure, Reason},
+    error::{Broken, Failure, Reason},
     store::{cached, file_name, hex, is_fresh, modified, segment, within},
 };
 
@@ -268,8 +268,8 @@ impl Remote {
 }
 
 fn resource(url: &str, reason: String) -> Failure {
-    Failure::Resource {
+    Failure::Broken(Broken::Resource {
         url: url.to_owned(),
         reason: Reason(reason),
-    }
+    })
 }

@@ -217,9 +217,8 @@ impl<'a> ResolveState<'a> {
         match (self.resolve_component(candidate), self.components[candidate].key) {
             (Resolved::Module(metadata), _) if metadata.status == RELEASE_STATUS => Status::Release,
             (Resolved::Module(metadata), _)
-                if version.ends_with(SNAPSHOT_SUFFIX)
-                    && !metadata.descriptors.is_empty()
-                    && metadata.variants.iter().all(|variant| variant.ivy.is_none()) =>
+                if (metadata.snapshot.is_some() || version.ends_with(SNAPSHOT_SUFFIX))
+                    && self.repositories.is_maven(metadata.repository) =>
             {
                 Status::Snapshot
             }

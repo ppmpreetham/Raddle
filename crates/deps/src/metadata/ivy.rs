@@ -15,7 +15,7 @@ use read::{Configurations, IvyDependency};
 use variant::Module;
 
 use super::{
-    Failure, Repositories, config,
+    Broken, Failure, Repositories, config,
     config::{IVY_DESCRIPTOR, IVY_EXTENSION, PARENT_DEPTH},
     described, descriptor,
     descriptor::Metadata,
@@ -134,9 +134,11 @@ pub fn read<'a>(
     (index, path): (usize, &Path),
     (group, name, version): (&str, &str, &str),
 ) -> Result<&'a Metadata<'a>, Failure> {
-    let failed = |message: String| Failure::IvyFile {
-        path: path.to_path_buf(),
-        message,
+    let failed = |message: String| {
+        Failure::Broken(Broken::IvyFile {
+            path: path.to_path_buf(),
+            message,
+        })
     };
     let scratch = Bump::new();
     let text = read_in(arena, path).map_err(|error| failed(error.to_string()))?;

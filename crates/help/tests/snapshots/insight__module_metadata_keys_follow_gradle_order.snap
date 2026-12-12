@@ -27,14 +27,20 @@ g:a:1
 A web-based, searchable dependency report is available by adding the --scan option.
 
 Could not resolve all files for configuration ':runtime'.
- > Could not parse module metadata <dir>/repo/g/a/1/a-1.module: Module metadata should contain a 'formatVersion' value.
+ > Could not resolve g:a:1.
    Required by:
        root project 'demo'
+    > Could not resolve g:a:1.
+       > Could not parse module metadata <dir>/repo/g/a/1/a-1.module: Module metadata should contain a 'formatVersion' value.
 Could not resolve all files for configuration ':runtime'.
- > Could not parse module metadata <dir>/repo/g/a/1/a-1.module: The 'formatVersion' value should be the first value in a module metadata. Found 'component' instead.
+ > Could not resolve g:a:1.
    Required by:
        root project 'demo'
+    > Could not resolve g:a:1.
+       > Could not parse module metadata <dir>/repo/g/a/1/a-1.module: The 'formatVersion' value should be the first value in a module metadata. Found 'component' instead.
 Could not resolve all files for configuration ':runtime'.
- > Could not parse module metadata <dir>/repo/g/a/1/a-1.module: The 'formatVersion' value should have a string value.
+ > Could not resolve g:a:1.
    Required by:
        root project 'demo'
+    > Could not resolve g:a:1.
+       > Could not parse module metadata <dir>/repo/g/a/1/a-1.module: The 'formatVersion' value should have a string value.
