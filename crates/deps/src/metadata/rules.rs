@@ -261,6 +261,7 @@ fn rewrite<'a>(
         relocated: metadata.relocated,
         descriptors: metadata.descriptors,
         attributes: merged(arena, metadata.attributes, component.attributes.iter().copied()),
+        snapshot: metadata.snapshot,
         variants,
     }))
 }

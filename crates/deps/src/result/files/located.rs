@@ -99,12 +99,13 @@ fn module_file<'r>(
     let extension = artifact.and_then(|artifact| artifact.extension);
     let optional = artifact.is_none() && metadata.packaging == POM_EXTENSION;
     let key = (module.group, module.name, version);
+    let file = metadata.snapshot.unwrap_or(version);
     let locate = |root: Root<'_>| {
         repository::artifacts(
             root,
             module.group,
             module.name,
-            version,
+            file,
             classifier,
             extension.unwrap_or(JAR_EXTENSION),
         )
@@ -114,7 +115,7 @@ fn module_file<'r>(
         Ok((path, _)) => {
             let (separator, classifier) = classifier.map_or(("", ""), |classifier| ("-", classifier));
             let extension = extension.unwrap_or(JAR_EXTENSION);
-            let name = bumpalo::format!(in resolution.arena(), "{}-{}{}{}.{}", module.name, version, separator, classifier, extension);
+            let name = bumpalo::format!(in resolution.arena(), "{}-{}{}{}.{}", module.name, file, separator, classifier, extension);
             let signature = signing
                 .then(|| resolution.signature(metadata.repository, key, locate))
                 .flatten();

@@ -243,6 +243,7 @@ pub struct Metadata<'a> {
     pub relocated: bool,
     pub descriptors: &'a [Descriptor<'a>],
     pub attributes: &'a [Attribute<'a>],
+    pub snapshot: Option<&'a str>,
     pub variants: &'a [Variant<'a>],
 }
 

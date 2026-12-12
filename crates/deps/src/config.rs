@@ -227,3 +227,7 @@ pub(crate) const AVAILABLE_AT: &str = "available-at";
 pub(crate) const STATUS_PROPERTY: &str = "status";
 pub(crate) const JAR_SUFFIX: &str = ".jar";
 pub(crate) const REVISION_TOKEN: &str = "[revision]";
+pub(crate) const SNAPSHOT_TAG: &str = "snapshot";
+pub(crate) const TIMESTAMP_TAG: &str = "timestamp";
+pub(crate) const BUILD_NUMBER_TAG: &str = "buildNumber";
+pub(crate) const NULL_TEXT: &str = "null";

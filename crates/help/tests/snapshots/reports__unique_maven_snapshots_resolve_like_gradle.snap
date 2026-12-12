@@ -1,0 +1,6 @@
+---
+source: crates/help/tests/reports.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/lib/1.0-SNAPSHOT/maven-metadata.xml\n<metadata>\n  <groupId>g</groupId><artifactId>lib</artifactId><version>1.0-SNAPSHOT</version>\n  <versioning><snapshot><timestamp>20240101.120000</timestamp><buildNumber>3</buildNumber></snapshot></versioning>\n</metadata>\n--- repo/g/lib/1.0-SNAPSHOT/lib-1.0-20240101.120000-3.pom\n<project><groupId>g</groupId><artifactId>lib</artifactId><version>1.0-SNAPSHOT</version></project>\n--- repo/g/lib/1.0-SNAPSHOT/lib-1.0-20240101.120000-3.jar\njar\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.floating]\n[configurations.pinned]\n[dependencies]\nfloating = [\"g:lib:1.0-SNAPSHOT\"]\npinned = [\"g:lib:1.0-20240101.120000-3\"]\n"
+---
+floating: lib-1.0-20240101.120000-3.jar
+pinned: lib-1.0-20240101.120000-3.jar

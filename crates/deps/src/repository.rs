@@ -6,6 +6,8 @@ mod pattern;
 mod remote;
 mod store;
 
+use listing::directory;
+
 use std::{
     borrow::Cow,
     path::{Path, PathBuf},
@@ -65,12 +67,12 @@ fn module_location(root: Root<'_>, group: &str, name: &str, file: &[&str]) -> Op
 
 pub fn pom(root: Root<'_>, group: &str, name: &str, version: &str) -> Option<Location> {
     let file = file_name(name, Some(version), None, POM_EXTENSION);
-    module_location(root, group, name, &[version, &file])
+    module_location(root, group, name, &[&directory(version), &file])
 }
 
 pub fn module(root: Root<'_>, group: &str, name: &str, version: &str) -> Option<Location> {
     let file = file_name(name, Some(version), None, MODULE_EXTENSION);
-    module_location(root, group, name, &[version, &file])
+    module_location(root, group, name, &[&directory(version), &file])
 }
 
 pub fn variant_file(root: Root<'_>, group: &str, name: &str, version: &str, file: &VariantFile<'_>) -> Vec<Location> {
@@ -98,7 +100,7 @@ pub fn variant_file(root: Root<'_>, group: &str, name: &str, version: &str, file
             },
             file.url,
         ),
-        _ => module_location(root, group, name, &[version, file.url])
+        _ => module_location(root, group, name, &[&directory(version), file.url])
             .into_iter()
             .collect(),
     }
@@ -141,7 +143,7 @@ pub fn artifacts(
         ),
         Root::Maven(_) | Root::Remote(_) => {
             let file = file_name(name, Some(version), classifier, extension);
-            module_location(root, group, name, &[version, &file])
+            module_location(root, group, name, &[&directory(version), &file])
                 .into_iter()
                 .collect()
         }

@@ -913,3 +913,51 @@ fn flat_dir_repositories_list_versions_like_gradle() {
     );
     assert_fixture_snapshot!(FLAT_VERSIONS, report);
 }
+
+const UNIQUE_SNAPSHOTS: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/lib/1.0-SNAPSHOT/maven-metadata.xml
+    <metadata>
+      <groupId>g</groupId><artifactId>lib</artifactId><version>1.0-SNAPSHOT</version>
+      <versioning><snapshot><timestamp>20240101.120000</timestamp><buildNumber>3</buildNumber></snapshot></versioning>
+    </metadata>
+    --- repo/g/lib/1.0-SNAPSHOT/lib-1.0-20240101.120000-3.pom
+    <project><groupId>g</groupId><artifactId>lib</artifactId><version>1.0-SNAPSHOT</version></project>
+    --- repo/g/lib/1.0-SNAPSHOT/lib-1.0-20240101.120000-3.jar
+    jar
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.floating]
+    [configurations.pinned]
+    [dependencies]
+    floating = ["g:lib:1.0-SNAPSHOT"]
+    pinned = ["g:lib:1.0-20240101.120000-3"]
+"#};
+
+#[test]
+fn unique_maven_snapshots_resolve_like_gradle() {
+    let dir = unpack(UNIQUE_SNAPSHOTS).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let configurations = build.configurations();
+    let out = configurations
+        .of(Projects::ROOT)
+        .map(|id| match raddle_deps::files(&build, id) {
+            Ok(files) => {
+                let names = files
+                    .iter()
+                    .filter_map(|file| match file {
+                        raddle_deps::File::Path(path) => {
+                            path.file_name().map(|name| name.to_string_lossy().into_owned())
+                        }
+                        raddle_deps::File::Pattern(..) => None,
+                    })
+                    .collect::<Vec<_>>();
+                format!("{}: {}", configurations.get(id).name(), names.join(" "))
+            }
+            Err(error) => error.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_fixture_snapshot!(UNIQUE_SNAPSHOTS, format!("{out}\n"));
+}

@@ -40,6 +40,16 @@ pub fn located<'a>(
         .map_err(|failure| failure.offline_version(|| format!("{module}{MODULE_SEPARATOR}{version}")))
 }
 
+fn snapshot<'a>(arena: &'a Bump, metadata: &'a Metadata<'a>, unique: Option<&'a str>) -> &'a Metadata<'a> {
+    match unique {
+        Some(_) => arena.alloc(Metadata {
+            snapshot: unique,
+            ..*metadata
+        }),
+        None => metadata,
+    }
+}
+
 fn locate<'a>(
     repositories: &Repositories<'_>,
     arena: &'a Bump,
@@ -51,6 +61,8 @@ fn locate<'a>(
     let mut locations = Vec::new();
     for (index, root) in repositories.roots_for((group, name), Some(version)) {
         let root = root?;
+        let unique = repositories.snapshot((index, root), (group, name, version), arena)?;
+        let file = unique.unwrap_or(version);
         let declared = repositories.sources(index);
         let has = |source| {
             if declared.is_empty() {
@@ -66,13 +78,14 @@ fn locate<'a>(
             }
         };
         if has(MetadataSource::GradleMetadata)
-            && let Some(location) = repository::module(root, group, name, version)
+            && let Some(location) = repository::module(root, group, name, file)
         {
             if let Some(path) = repositories
                 .fetch(index, &location, (group, name, version))?
                 .filter(|_| !rejected)
             {
-                return module_metadata(arena, (index, module, version), &path);
+                return module_metadata(arena, (index, module, version), &path)
+                    .map(|metadata| snapshot(arena, metadata, unique));
             }
             locations.push(location);
         }
@@ -91,7 +104,7 @@ fn locate<'a>(
                 }
             }
             locations.extend(candidates);
-        } else if let Some(location) = repository::pom(root, group, name, version) {
+        } else if let Some(location) = repository::pom(root, group, name, file) {
             if let Some(path) = repositories
                 .fetch(index, &location, (group, name, version))?
                 .filter(|_| !rejected)
@@ -100,14 +113,15 @@ fn locate<'a>(
                 return redirect
                     .then(|| redirected(repositories, root, arena, (index, module, version), &path))
                     .flatten()
-                    .unwrap_or_else(|| maven::pom(repositories, arena, index, path.into_owned(), 0));
+                    .unwrap_or_else(|| maven::pom(repositories, arena, index, path.into_owned(), 0))
+                    .map(|metadata| snapshot(arena, metadata, unique));
             }
             locations.push(location);
         }
         if !has(MetadataSource::Artifact) {
             continue;
         }
-        let candidates = repository::artifacts(root, group, name, version, None, JAR_EXTENSION);
+        let candidates = repository::artifacts(root, group, name, file, None, JAR_EXTENSION);
         let found = candidates.iter().try_fold(false, |found, candidate| {
             Ok::<_, Failure>(
                 found || repositories.fetch(index, candidate, (group, name, version))?.is_some() && !rejected,
@@ -127,6 +141,7 @@ fn locate<'a>(
                 relocated: false,
                 descriptors: &[],
                 attributes: &[],
+                snapshot: unique,
                 variants: &[],
             }));
         }
@@ -190,6 +205,7 @@ fn module_metadata<'a>(
                 relocated: false,
                 descriptors,
                 attributes,
+                snapshot: None,
                 variants,
             })
         })

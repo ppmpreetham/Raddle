@@ -62,6 +62,7 @@ pub fn pom<'a>(
                 descriptors: ArenaVec::from_iter_in(descriptors.iter().chain(relocated.descriptors).copied(), arena)
                     .into_bump_slice(),
                 attributes: relocated.attributes,
+                snapshot: None,
                 variants: relocated.variants,
             }));
         }
@@ -95,6 +96,7 @@ pub fn pom<'a>(
             relocated: true,
             descriptors,
             attributes: &[],
+            snapshot: None,
             variants: &[],
         }));
     }
@@ -117,6 +119,7 @@ pub fn pom<'a>(
         relocated: false,
         descriptors,
         attributes: &[],
+        snapshot: None,
         variants: &[],
     }))
 }

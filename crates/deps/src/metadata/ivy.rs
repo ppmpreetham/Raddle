@@ -123,6 +123,7 @@ fn parse<'a, 'd>(
         relocated: false,
         descriptors: &[],
         attributes: &[],
+        snapshot: None,
         variants: ArenaVec::from_iter_in(variants, arena).into_bump_slice(),
     }))
 }
