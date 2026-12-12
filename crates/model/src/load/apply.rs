@@ -1,12 +1,13 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::Range};
 
 use serde::Deserialize;
+use toml::Spanned;
 
 use super::{
     Feature, Plugin,
-    config::CLEAN_RULE_PREFIX,
+    config::{APPLICATION_EXTENSION, CLEAN_RULE_PREFIX},
     dependencies::ConfigurationFile,
-    file::TaskFile,
+    file::{ApplicationFile, TaskFile},
     name::{Configuration, Name, Task},
 };
 
@@ -59,6 +60,21 @@ pub fn apply(
     merge(&mut configured, configurations, ConfigurationFile::configure);
     merge(&mut applied, tasks, TaskFile::configure);
     Ok((applied, configured))
+}
+
+pub fn application(
+    extension: Option<Spanned<ApplicationFile>>,
+    plugins: &[Plugin],
+    (tasks, project): (&mut TaskFiles, &str),
+) -> Result<(), (&'static str, Range<usize>)> {
+    match (extension, plugins.contains(&Plugin::Application)) {
+        (Some(extension), false) => Err((APPLICATION_EXTENSION, extension.span())),
+        (extension, true) => {
+            extension.map_or_default(Spanned::into_inner).configure(tasks, project);
+            Ok(())
+        }
+        (None, false) => Ok(()),
+    }
 }
 
 fn merge<K: Ord, V>(into: &mut BTreeMap<K, V>, values: BTreeMap<K, V>, configure: impl Fn(V, V) -> V) {

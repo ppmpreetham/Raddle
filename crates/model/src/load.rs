@@ -32,9 +32,9 @@ use toml::Spanned;
 use super::{
     Action, AttributeValue, Build, Builtin, CapabilityRequest, CatalogError, Command, Compatibility, Compile,
     Configuration, ConfigurationId, Configurations, Credentials, Exclude, FilePattern, FileSource, IvyRepository,
-    IvyRoot, JavaVersion, Javadoc, LoadError, LoadErrorKind, Module, ModuleDependency, NotationError, Path, ProjectId,
-    Projects, Properties, Property, ReferenceError, Relation, Repository, Scope, StartParameter, TaskId, TaskSpec,
-    Tasks,
+    IvyRoot, JavaVersion, Javadoc, Launch, LoadError, LoadErrorKind, Module, ModuleDependency, NotationError, Path,
+    ProjectId, Projects, Properties, Property, ReferenceError, Relation, Repository, Scope, StartParameter,
+    StartScripts, TaskId, TaskSpec, Tasks,
     config::{
         self, BASE_EXTENSION, BUILD_FILE, CATALOG_FILE, DESCRIPTION, GROUP, JAVA_EXTENSION, SETTINGS_FILE, VERSION,
     },
@@ -207,7 +207,7 @@ fn declaration(
             let java = java.map_or_default(Spanned::into_inner);
             let features = (&plugins[..], java.features());
             let (mut tasks, mut configurations) = apply::apply(features, tasks, configurations).map_err(duplicate)?;
-            if let Err((missing, span)) = plugin::application(application, &plugins, (&mut tasks, name)) {
+            if let Err((missing, span)) = apply::application(application, &plugins, (&mut tasks, name)) {
                 return Err(extension(missing, span, source));
             }
             if let Some(consistency) = java.consistent_resolution {

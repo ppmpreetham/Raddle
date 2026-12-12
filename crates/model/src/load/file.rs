@@ -3,7 +3,8 @@ mod notation;
 mod split;
 
 pub use application::ApplicationFile;
-pub use split::{Invalid, UnknownProperty, Unresolved, split};
+pub use notation::Unresolved;
+pub use split::{Invalid, UnknownProperty, split};
 
 use application::Launching;
 use notation::FileNotation;

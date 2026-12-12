@@ -27,23 +27,26 @@ impl ApplicationFile {
             executable_dir,
         } = self;
         if let Some(run) = tasks.get_mut(RUN_TASK) {
-            run.main_class = run.main_class.take().or_else(|| main_class.as_deref().map(str::to_owned));
-            run.jvm_args = run.jvm_args.take().or_else(|| Some(application_default_jvm_args.to_vec()));
+            run.convene(Launching {
+                main_class: main_class.as_deref().map(String::from),
+                jvm_args: Some(Vec::from(application_default_jvm_args.as_slice())),
+                ..Launching::default()
+            });
         }
         if let Some(scripts) = tasks.get_mut(START_SCRIPTS_TASK) {
-            scripts.main_class = scripts.main_class.take().or(main_class);
-            scripts.application_name = scripts
-                .application_name
-                .take()
-                .or_else(|| Some(application_name.unwrap_or_else(|| project.to_owned())));
-            scripts.executable_dir = scripts.executable_dir.take().or(executable_dir);
-            scripts.default_jvm_opts = scripts.default_jvm_opts.take().or(Some(application_default_jvm_args));
+            scripts.convene(Launching {
+                main_class,
+                application_name: Some(application_name.unwrap_or_else(|| project.to_owned())),
+                executable_dir,
+                default_jvm_opts: Some(application_default_jvm_args),
+                ..Launching::default()
+            });
         }
     }
 }
 
 impl TaskFile {
-    pub(super) fn launching(&mut self) -> Launching {
+    pub(super) const fn launching(&mut self) -> Launching {
         Launching {
             main_class: self.main_class.take(),
             jvm_args: self.jvm_args.take(),
@@ -54,8 +57,28 @@ impl TaskFile {
             output_directory: self.output_directory.take(),
         }
     }
+
+    fn convene(&mut self, conventions: Launching) {
+        let Launching {
+            main_class,
+            jvm_args,
+            args,
+            application_name,
+            executable_dir,
+            default_jvm_opts,
+            output_directory,
+        } = conventions;
+        self.main_class = self.main_class.take().or(main_class);
+        self.jvm_args = self.jvm_args.take().or(jvm_args);
+        self.args = self.args.take().or(args);
+        self.application_name = self.application_name.take().or(application_name);
+        self.executable_dir = self.executable_dir.take().or(executable_dir);
+        self.default_jvm_opts = self.default_jvm_opts.take().or(default_jvm_opts);
+        self.output_directory = self.output_directory.take().or(output_directory);
+    }
 }
 
+#[derive(Default)]
 pub struct Launching {
     pub main_class: Option<String>,
     pub jvm_args: Option<Vec<String>>,

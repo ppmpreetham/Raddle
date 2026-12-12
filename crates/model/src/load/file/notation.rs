@@ -1,11 +1,18 @@
 use std::{fmt, marker::PhantomData};
 
+use miette::SourceSpan;
 use serde::{
     Deserialize, Deserializer,
     de::{self, MapAccess, Visitor, value::MapAccessDeserializer},
 };
 
-use super::{FilePattern, FileSource, Reference, Resolve, Unresolved};
+use super::{FilePattern, FileSource, Reference, ReferenceError, Resolve};
+
+#[derive(Debug)]
+pub struct Unresolved {
+    pub reason: ReferenceError,
+    pub span: SourceSpan,
+}
 
 #[derive(Debug)]
 pub enum FileNotation<T> {

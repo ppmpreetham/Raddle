@@ -1,5 +1,3 @@
-use std::ops::Range;
-
 use itertools::Itertools;
 use miette::SourceSpan;
 use serde::Deserialize;
@@ -8,13 +6,11 @@ use toml::Spanned;
 
 use super::{
     Catalog, CatalogPlugin, LoadErrorKind,
-    apply::TaskFiles,
     config::{
-        APPLICATION_EXTENSION, ARCHIVE_NAME_SEPARATOR, BUILD_RULE_DESCRIPTION, CLEAN_RULE_DESCRIPTION, DEFAULT_STATUS,
-        DISTS_DIRECTORY, INTEGRATION_STATUS, JAR_EXTENSION, LIBS_DIRECTORY,
+        ARCHIVE_NAME_SEPARATOR, BUILD_RULE_DESCRIPTION, CLEAN_RULE_DESCRIPTION, DEFAULT_STATUS, DISTS_DIRECTORY,
+        INTEGRATION_STATUS, JAR_EXTENSION, LIBS_DIRECTORY,
     },
     error::Source,
-    file::ApplicationFile,
 };
 
 #[derive(Debug, Default, Deserialize)]
@@ -153,20 +149,5 @@ pub fn status(plugins: &[Plugin]) -> &'static str {
         INTEGRATION_STATUS
     } else {
         DEFAULT_STATUS
-    }
-}
-
-pub fn application(
-    extension: Option<Spanned<ApplicationFile>>,
-    plugins: &[Plugin],
-    (tasks, project): (&mut TaskFiles, &str),
-) -> Result<(), (&'static str, Range<usize>)> {
-    match (extension, plugins.contains(&Plugin::Application)) {
-        (Some(extension), false) => Err((APPLICATION_EXTENSION, extension.span())),
-        (extension, true) => {
-            extension.map_or_default(Spanned::into_inner).configure(tasks, project);
-            Ok(())
-        }
-        (None, false) => Ok(()),
     }
 }

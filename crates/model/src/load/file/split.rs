@@ -2,12 +2,11 @@ use std::{borrow::Cow, convert};
 
 use derive_more::From;
 use enum_map::EnumMap;
-use miette::SourceSpan;
 use serde::Deserialize;
 
 use super::{
     Action, Command, Compile, FileNotation, FilePattern, FileSource, Implementation, Javadoc, Launching, MissingValue,
-    Reference, ReferenceError, Relation, Relations, Resolve, TaskFile, TaskProperty, TaskSpec, TaskType,
+    Reference, Relation, Relations, Resolve, TaskFile, TaskProperty, TaskSpec, TaskType, Unresolved,
     config::{JAR_EXTENSION, JAVADOC_DIRECTORY, ZIP_EXTENSION},
     extended,
 };
@@ -62,12 +61,6 @@ fn patterns(notations: Patterns, resolver: &impl Resolve) -> Result<Vec<FileSour
 pub struct UnknownProperty {
     pub property: TaskProperty,
     pub task_type: TaskType,
-}
-
-#[derive(Debug)]
-pub struct Unresolved {
-    pub reason: ReferenceError,
-    pub span: SourceSpan,
 }
 
 #[derive(Debug, From)]
