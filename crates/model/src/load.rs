@@ -8,6 +8,7 @@ use std::{
 use itertools::Itertools;
 use miette::NamedSource;
 use serde::de::DeserializeOwned;
+use toml::Spanned;
 use typed_index_collections::{TiSlice, TiVec};
 
 mod apply;
@@ -15,6 +16,7 @@ mod catalog;
 mod configure;
 mod dependencies;
 mod file;
+mod init;
 mod plugin;
 mod resolve;
 mod strategy;
@@ -23,6 +25,7 @@ use apply::TaskFiles;
 use catalog::CatalogFile;
 use dependencies::DependencyFile;
 use file::{BuildFile, SettingsFile};
+use init::Init;
 use plugin::{Convention, Plugin};
 
 use super::{
@@ -39,6 +42,7 @@ use super::{
 
 pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, ProjectId), LoadError> {
     let start = canonical(start)?;
+    let init = Init::execute(&start, &parameter)?;
     let layout = layout(&start)?;
     let Some(current) = layout
         .dirs()
@@ -56,7 +60,7 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         mut sources,
         tasks,
         dependencies,
-    } = documents(layout.dirs())?;
+    } = documents(layout.dirs(), &init)?;
     let rules = plugins
         .iter()
         .map(|plugins| plugins.iter().flat_map(|plugin| plugin.rules()).copied().collect())
@@ -84,7 +88,7 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
     let (configurations, strategies) =
         configure::configurations(&projects, dependencies, &declared, catalog, &mut sources, &jvm)?;
     let tasks = declared.finish(&projects, &configurations, &mut sources)?;
-    let properties = Properties::load(&projects, parameter)?;
+    let properties = Properties::load(&projects, parameter, init.into_properties())?;
     Ok((
         Build {
             projects,
@@ -123,12 +127,12 @@ struct Declarations {
     dependencies: TiVec<ProjectId, DependencyFile>,
 }
 
-fn documents(dirs: &TiSlice<ProjectId, PathBuf>) -> Result<Declarations, LoadError> {
+fn documents(dirs: &TiSlice<ProjectId, PathBuf>, init: &Init) -> Result<Declarations, LoadError> {
     dirs.iter()
-        .map(|dir| read::<BuildFile>(&dir.join(BUILD_FILE)).and_then(|file| file.map(declaration).transpose()))
+        .map(|dir| read::<BuildFile>(&dir.join(BUILD_FILE)).and_then(|file| declaration(init, file)))
         .process_results(|declarations| {
             declarations.fold(Declarations::default(), |mut all, declaration| {
-                let (default_tasks, plugins, source, tasks, dependencies) = declaration.unwrap_or_default();
+                let (default_tasks, plugins, source, tasks, dependencies) = declaration;
                 all.default_tasks.push(default_tasks);
                 all.plugins.push(plugins);
                 all.sources.push(source);
@@ -141,7 +145,8 @@ fn documents(dirs: &TiSlice<ProjectId, PathBuf>) -> Result<Declarations, LoadErr
 
 type Declaration = (Vec<String>, Vec<Plugin>, Option<Source>, TaskFiles, DependencyFile);
 
-fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadError> {
+fn declaration(init: &Init, file: Option<(Source, BuildFile)>) -> Result<Declaration, LoadError> {
+    let (source, file) = file.unzip();
     let BuildFile {
         plugins,
         default_tasks,
@@ -156,8 +161,30 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
         attributes_schema,
         transforms,
         exclusive_content,
-    } = file;
-    let plugins = plugins.into_iter().try_fold(Vec::new(), |mut applied, id| {
+    } = file.unwrap_or_default();
+    let plugins = match applied(init.plugins().to_vec(), plugins) {
+        Ok(plugins) => plugins,
+        Err(id) => return Err(unknown_plugin(id, source)),
+    };
+    let (tasks, configurations) = apply::apply(&plugins, tasks, configurations)
+        .map_err(|name| LoadError::from(LoadErrorKind::DuplicateTask(Cow::Owned(name.into_string()))))?;
+    let dependencies = DependencyFile {
+        repositories: init.repositories().chain(repositories).collect(),
+        configurations,
+        dependencies,
+        constraints,
+        modules,
+        components,
+        locking: dependency_locking,
+        attributes_schema,
+        transforms,
+        exclusive_content,
+    };
+    Ok((default_tasks, plugins, source, tasks, dependencies))
+}
+
+fn applied(plugins: Vec<Plugin>, ids: Vec<Spanned<String>>) -> Result<Vec<Plugin>, Spanned<String>> {
+    ids.into_iter().try_fold(plugins, |mut applied, id| {
         let Ok(plugin) = id.get_ref().parse::<Plugin>() else {
             return Err(id);
         };
@@ -167,35 +194,17 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
             }
         });
         Ok(applied)
-    });
-    match plugins {
-        Ok(plugins) => {
-            let (tasks, configurations) = apply::apply(&plugins, tasks, configurations)
-                .map_err(|name| LoadError::from(LoadErrorKind::DuplicateTask(Cow::Owned(name.into_string()))))?;
-            let dependencies = DependencyFile {
-                repositories,
-                configurations,
-                dependencies,
-                constraints,
-                modules,
-                components,
-                locking: dependency_locking,
-                attributes_schema,
-                transforms,
-                exclusive_content,
-            };
-            Ok((default_tasks, plugins, Some(source), tasks, dependencies))
-        }
-        Err(id) => {
-            let span = id.span().into();
-            Err(LoadErrorKind::UnknownPlugin {
-                id: id.into_inner(),
-                src: source,
-                span,
-            }
-            .into())
-        }
+    })
+}
+
+fn unknown_plugin(id: Spanned<String>, src: Option<Source>) -> LoadError {
+    let span = id.span().into();
+    LoadErrorKind::UnknownPlugin {
+        id: id.into_inner(),
+        src,
+        span,
     }
+    .into()
 }
 
 fn catalog(root: &FsPath) -> Result<Catalog, LoadError> {

@@ -49,6 +49,12 @@ pub enum LoadErrorKind {
         #[source]
         source: java_properties::PropertiesError,
     },
+    #[error("The specified initialization script '{}' does not exist.", .0.display())]
+    #[diagnostic(code(raddle::missing_init_script))]
+    MissingInitScript(PathBuf),
+    #[error("The specified initialization script '{}' is not a file.", .0.display())]
+    #[diagnostic(code(raddle::init_script_not_file))]
+    InitScriptNotFile(PathBuf),
     #[error("Directory '{}' does not contain a Raddle build.", .dir.display())]
     #[diagnostic(code(raddle::no_build))]
     NoBuild { dir: PathBuf },
@@ -73,7 +79,7 @@ pub enum LoadErrorKind {
     UnknownPlugin {
         id: String,
         #[source_code]
-        src: Source,
+        src: Option<Source>,
         #[label("applied here")]
         span: SourceSpan,
     },

@@ -37,6 +37,13 @@ pub struct Start {
         help = "Specifies the Raddle user home directory. Default is ~/.gradle."
     )]
     user_home: Option<PathBuf>,
+    #[arg(
+        short = 'I',
+        long = "init-script",
+        value_name = "FILE",
+        help = "Specifies an initialization script."
+    )]
+    init_scripts: Vec<PathBuf>,
     #[arg(long = "offline", help = "Execute the build without accessing network resources.")]
     offline: bool,
     #[arg(
@@ -91,6 +98,7 @@ impl Start {
             self.system_properties,
             self.project_properties,
         )
+        .init_scripts(self.init_scripts)
         .offline(self.offline, self.refresh_dependencies)
         .locks(self.write_locks, self.update_locks)
         .verification(self.dependency_verification)

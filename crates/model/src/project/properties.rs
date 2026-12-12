@@ -29,6 +29,7 @@ struct Overrides {
 #[derive(Debug, Default)]
 pub struct StartParameter<'a> {
     user_home: Option<&'a FsPath>,
+    init_scripts: Vec<PathBuf>,
     network: Network,
     locks: Locks,
     overrides: Overrides,
@@ -94,10 +95,25 @@ impl<'a> StartParameter<'a> {
         };
         Self {
             user_home,
+            init_scripts: Vec::new(),
             network: Network::default(),
             locks: Locks::default(),
             overrides,
         }
+    }
+
+    #[must_use]
+    pub fn init_scripts(mut self, scripts: Vec<PathBuf>) -> Self {
+        self.init_scripts = scripts;
+        self
+    }
+
+    pub(crate) fn explicit_init_scripts(&self) -> &[PathBuf] {
+        &self.init_scripts
+    }
+
+    pub(crate) const fn user_home(&self) -> Option<&'a FsPath> {
+        self.user_home
     }
 
     #[must_use]
@@ -137,12 +153,13 @@ pub struct Properties {
     gradle_user_home: Option<PathBuf>,
     network: Network,
     locks: Locks,
+    init: Layer,
     user_home: Layer,
     projects: TiVec<ProjectId, Layer>,
 }
 
 impl Properties {
-    pub(crate) fn load(projects: &Projects, start: StartParameter) -> Result<Self, LoadError> {
+    pub(crate) fn load(projects: &Projects, start: StartParameter, init: Layer) -> Result<Self, LoadError> {
         let user_home = start.user_home.map(read).transpose()?.unwrap_or_default();
         let projects = projects
             .ids()
@@ -153,6 +170,7 @@ impl Properties {
             gradle_user_home: start.user_home.map(FsPath::to_path_buf),
             network: start.network,
             locks: start.locks,
+            init,
             user_home,
             projects,
         })
@@ -205,6 +223,7 @@ impl Properties {
 
     fn project_layers(&self, project: ProjectId) -> impl Iterator<Item = &Layer> {
         [
+            &self.init,
             &self.overrides.project,
             &self.overrides.system_project,
             &self.overrides.environment,
