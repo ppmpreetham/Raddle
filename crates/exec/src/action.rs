@@ -11,7 +11,7 @@ use blake3::Hash;
 use command_group::CommandGroup;
 use parking_lot::Mutex;
 use raddle_deps::Session;
-use raddle_model::{Action, Build, Path as TaskPath, ProjectId, TaskSpec};
+use raddle_model::{Action, Build, Path as TaskPath, TaskSpec};
 use raddle_plan::NodeId;
 use wait_timeout::ChildExt;
 
@@ -20,7 +20,7 @@ use super::{
     config::BUFFER,
     fingerprint,
     history::{Entry, Files, Record},
-    javac, javadoc,
+    jvm::{javac, javadoc},
     job::{Chunk, Done, Execution, Job, Message, Shared, Stream},
     operations,
 };
@@ -34,7 +34,6 @@ enum Check {
 struct TaskRun<'a> {
     node: NodeId,
     task: &'a TaskPath,
-    project: ProjectId,
     dir: &'a Path,
     spec: &'a TaskSpec,
     action: &'a Action,
@@ -52,12 +51,10 @@ pub fn run<'a>(build: &'a Build, job: Job, shared: Shared<'_, 'a>) -> Done<'a> {
         rerun,
     } = job;
     let tasks = build.tasks();
-    let project = tasks.project(task);
     let run = TaskRun {
         node,
         task: tasks.path(task),
-        project,
-        dir: build.projects().dir(project),
+        dir: build.projects().dir(tasks.project(task)),
         spec: tasks.spec(task),
         action,
         build,
@@ -172,7 +169,7 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
         }
         Action::Javadoc(javadoc) => {
             let (process, executable, options) =
-                javadoc::command((build, session), (dir, run.project), task.name().unwrap_or_default(), javadoc)?;
+                javadoc::command((build, session), dir, task.name().unwrap_or_default(), javadoc)?;
             let program = executable.display();
             spawn((process, &program), dir, (spec.timeout(), run.node), shared, |code| {
                 ActionError::Javadoc {

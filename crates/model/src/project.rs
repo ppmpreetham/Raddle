@@ -10,7 +10,8 @@ use typed_index_collections::{TiSlice, TiVec};
 mod project_property;
 mod properties;
 
-pub use project_property::{api_title, project_properties, project_property};
+pub(crate) use project_property::{api_title, version};
+pub use project_property::{project_properties, project_property};
 pub use properties::{Network, Properties, Property, StartParameter, Writes};
 
 use super::{Build, LoadError, LoadErrorKind, Path, ProjectId, config};

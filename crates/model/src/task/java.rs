@@ -1,7 +1,7 @@
 use std::{
     env::{self, consts::EXE_EXTENSION},
     fmt, fs,
-    path::{Path, PathBuf},
+    path::PathBuf,
 };
 
 use serde::{
@@ -116,32 +116,51 @@ pub struct Compile {
 
 impl Compile {
     #[must_use]
-    pub fn versions(&self, toolchain: JavaVersion) -> Option<(JavaVersion, JavaVersion)> {
-        self.release.is_none().then(|| {
-            let source = self.compatibility.source.unwrap_or(toolchain);
-            (source, self.compatibility.target.unwrap_or(source))
-        })
+    pub fn language(&self, toolchain: JavaVersion) -> Language {
+        let source = self.compatibility.source.unwrap_or(toolchain);
+        let target = self.compatibility.target.unwrap_or(source);
+        let flagged = self.arguments.iter().position(|argument| argument == RELEASE_FLAG);
+        match (self.release, flagged) {
+            (Some(release), _) => Language::Release(release),
+            (None, Some(flag)) => Language::Flagged {
+                release: self.arguments.get(flag + 1).and_then(|release| release.parse().ok()),
+                source,
+                target,
+            },
+            (None, None) => Language::Compatibility { source, target },
+        }
     }
+}
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Language {
+    Release(u32),
+    Flagged {
+        release: Option<u32>,
+        source: JavaVersion,
+        target: JavaVersion,
+    },
+    Compatibility {
+        source: JavaVersion,
+        target: JavaVersion,
+    },
+}
+
+impl Language {
     #[must_use]
-    pub fn flags_release(&self) -> bool {
-        self.arguments.iter().any(|argument| argument == RELEASE_FLAG)
+    pub const fn source(self) -> Option<JavaVersion> {
+        match self {
+            Self::Release(_) => None,
+            Self::Flagged { source, .. } | Self::Compatibility { source, .. } => Some(source),
+        }
     }
 
-    pub(crate) fn target_jvm(&self, toolchain: Option<JavaVersion>) -> Option<u32> {
-        let flagged = self
-            .arguments
-            .iter()
-            .skip_while(|argument| *argument != RELEASE_FLAG)
-            .nth(1)
-            .and_then(|release| release.parse().ok());
-        self.release.or(flagged).or_else(|| {
-            self.compatibility
-                .target
-                .or(self.compatibility.source)
-                .or(toolchain)
-                .map(JavaVersion::major)
-        })
+    pub(crate) fn target_jvm(self) -> u32 {
+        match self {
+            Self::Release(release) => release,
+            Self::Flagged { release, target, .. } => release.unwrap_or_else(|| target.major()),
+            Self::Compatibility { target, .. } => target.major(),
+        }
     }
 }
 
@@ -150,7 +169,7 @@ pub struct Javadoc {
     pub source: Vec<FileSource>,
     pub classpath: Vec<FileSource>,
     pub destination: FilePattern,
-    pub title: Option<String>,
+    pub title: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, IntoStaticStr)]
@@ -160,32 +179,42 @@ pub enum JavaTool {
     Javadoc,
 }
 
-#[must_use]
-pub fn java_home() -> Option<PathBuf> {
-    env::var_os(JAVA_HOME).map(PathBuf::from).or_else(|| {
+#[derive(Debug)]
+pub struct Toolchain {
+    home: PathBuf,
+    version: Option<JavaVersion>,
+}
+
+impl Toolchain {
+    #[must_use]
+    pub fn tool(&self, tool: JavaTool) -> PathBuf {
+        self.home
+            .join(JDK_BINARIES)
+            .join(<&str>::from(tool))
+            .with_extension(EXE_EXTENSION)
+    }
+
+    #[must_use]
+    pub const fn version(&self) -> Option<JavaVersion> {
+        self.version
+    }
+}
+
+pub(crate) fn toolchain() -> Option<Toolchain> {
+    let home = env::var_os(JAVA_HOME).map(PathBuf::from).or_else(|| {
         env::split_paths(&env::var_os(PATH_VARIABLE)?)
             .map(|dir| dir.join(<&str>::from(JavaTool::Javac)).with_extension(EXE_EXTENSION))
             .find(|javac| javac.is_file())
             .and_then(|javac| fs::canonicalize(javac).ok())
             .and_then(|javac| Some(javac.parent()?.parent()?.to_path_buf()))
-    })
-}
-
-#[must_use]
-pub fn java_tool(home: &Path, tool: JavaTool) -> PathBuf {
-    home.join(JDK_BINARIES)
-        .join(<&str>::from(tool))
-        .with_extension(EXE_EXTENSION)
-}
-
-#[must_use]
-pub fn java_version(home: &Path) -> Option<JavaVersion> {
-    fs::read_to_string(home.join(RELEASE_FILE)).ok().and_then(|release| {
+    })?;
+    let version = fs::read_to_string(home.join(RELEASE_FILE)).ok().and_then(|release| {
         release
             .lines()
             .find_map(|line| line.strip_prefix(JAVA_VERSION_KEY))
             .and_then(|version| JavaVersion::parse(version.trim_matches('"')))
-    })
+    });
+    Some(Toolchain { home, version })
 }
 
 #[cfg(test)]

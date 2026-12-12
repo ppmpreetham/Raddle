@@ -42,7 +42,7 @@ pub fn configurations(
     let consistent = link::consistent(&configurations, &links);
     let built = links
         .into_iter_enumerated()
-        .map(|(id, (extends_from, artifacts, strategy, _))| {
+        .map(|(id, (extends_from, artifacts, strategy, _, target_jvm_from))| {
             let project = configurations[id].project;
             let parents = extends_from
                 .iter()
@@ -52,8 +52,15 @@ pub fn configurations(
                 .iter()
                 .map(|reference| declared.task(projects, project, reference))
                 .collect::<Result<Vec<_>, _>>();
+            let target_jvm = target_jvm_from
+                .as_ref()
+                .map(|reference| declared.task(projects, project, reference))
+                .transpose();
             parents
-                .and_then(|parents| Ok((parents, tasks?, strategy::resolve(strategy, projects, project)?)))
+                .and_then(|parents| {
+                    let strategy = strategy::resolve(strategy, projects, project)?;
+                    Ok((parents, tasks?, strategy, target_jvm?))
+                })
                 .map_err(|error| (project, error))
         })
         .collect::<Result<Vec<_>, Failure>>();
@@ -100,7 +107,11 @@ pub fn configurations(
     let count = configurations.len();
     let (links, strategies): (Vec<_>, TiVec<ConfigurationId, _>) = built
         .into_iter()
-        .map(|(parents, tasks, strategy)| ((parents, tasks), strategy))
+        .zip(configurations.iter_mut())
+        .map(|((parents, tasks, strategy, target_jvm), configuration)| {
+            configuration.target_jvm = target_jvm;
+            ((parents, tasks), strategy)
+        })
         .unzip();
     let (repositories, modules): (Vec<_>, Vec<_>) = declared.into_iter().unzip();
     let (repositories, names): (Vec<_>, Vec<_>) = repositories.into_iter().unzip();

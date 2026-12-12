@@ -9,7 +9,8 @@ mod action;
 mod java;
 
 pub use action::{Action, Command, FilePattern, FileSource};
-pub use java::{Compatibility, Compile, JavaTool, JavaVersion, Javadoc, java_home, java_tool, java_version};
+pub(crate) use java::toolchain;
+pub use java::{Compatibility, Compile, JavaTool, JavaVersion, Javadoc, Language, Toolchain};
 
 use super::{
     Builtin, ConfigurationId, Path, ProjectId, TaskId,

@@ -1,6 +1,5 @@
 use std::{
     borrow::Cow,
-    ffi::OsString,
     fs::{self, File},
     io::{self, BufWriter, Write},
     iter,
@@ -9,13 +8,13 @@ use std::{
     process::Command as Process,
 };
 
-use raddle_deps::{File as Root, Session};
-use raddle_model::{Build, Compile, JavaTool, JavaVersion, RELEASE_FLAG, java_home, java_tool, java_version};
+use raddle_deps::Session;
+use raddle_model::{Build, Compile, JavaTool, Language, RELEASE_FLAG};
 
 use super::{
     ActionError,
     config::{CLASSPATH_SEPARATOR, COMPILER_ARGUMENTS_FILE, PROCESSING_VERSION, TEMPORARY_DIRECTORY, UNSHARED_TABLE},
-    fingerprint,
+    created, entries, fingerprint, launched, toolchain,
 };
 
 struct Main;
@@ -29,9 +28,7 @@ struct Arguments<W, S> {
 }
 
 struct Options<'a> {
-    release: Option<u32>,
-    versions: Option<(JavaVersion, JavaVersion)>,
-    flagged: bool,
+    language: Language,
     destination: &'a Path,
     headers: Option<&'a Path>,
     generated: Option<&'a Path>,
@@ -87,12 +84,10 @@ impl<W: Write> Arguments<W, Main> {
     }
 
     fn main(mut self, options: &Options<'_>) -> io::Result<Arguments<W, Classpath>> {
-        match (options.release, options.versions) {
-            (Some(release), _) => writeln!(self.out, "{RELEASE_FLAG}\n{release}")?,
-            (None, Some((source, target))) if !options.flagged => {
-                writeln!(self.out, "-source\n{source}\n-target\n{target}")?;
-            }
-            (None, _) => {}
+        match options.language {
+            Language::Release(release) => writeln!(self.out, "{RELEASE_FLAG}\n{release}")?,
+            Language::Compatibility { source, target } => writeln!(self.out, "-source\n{source}\n-target\n{target}")?,
+            Language::Flagged { .. } => {}
         }
         self.path("-d", Some(options.destination))?;
         self.path("-h", options.headers)?;
@@ -102,8 +97,9 @@ impl<W: Write> Arguments<W, Main> {
             self.word("")?;
         }
         if options
-            .versions
-            .is_none_or(|(source, _)| source.major() >= PROCESSING_VERSION)
+            .language
+            .source()
+            .is_none_or(|source| source.major() >= PROCESSING_VERSION)
         {
             if options.processors.is_empty() {
                 self.word("-proc:none")?;
@@ -157,12 +153,16 @@ pub fn command(
     task: &str,
     compile: &Compile,
 ) -> Result<(Process, PathBuf), ActionError> {
+    let toolchain = toolchain(context.0)?;
+    let javac = toolchain.tool(JavaTool::Javac);
+    let Some(version) = toolchain.version() else {
+        return Err(ActionError::ToolchainVersion { home: javac });
+    };
+    let language = compile.language(version);
     let arguments = &compile.arguments;
-    let released = compile.release.is_some();
-    if let Some(reason) = arguments.iter().find_map(|argument| rejected(argument, released)) {
+    if let Some(reason) = arguments.iter().find_map(|argument| rejected(argument, language)) {
         return Err(ActionError::CompilerArguments(reason));
     }
-    let (javac, toolchain) = toolchain(JavaTool::Javac)?;
     let destination = created(dir.join(compile.destination.as_ref()))?;
     let [generated, headers] = [&compile.generated, &compile.headers].map(|directory| {
         directory
@@ -175,9 +175,7 @@ pub fn command(
     let classpath = entries(fingerprint::roots(context, dir, &compile.classpath)?)?;
     let processors = entries(fingerprint::roots(context, dir, &compile.processors)?)?;
     let options = Options {
-        release: compile.release,
-        versions: compile.versions(toolchain),
-        flagged: compile.flags_release(),
+        language,
         destination: &destination,
         headers: headers.as_deref(),
         generated: generated.as_deref(),
@@ -200,14 +198,10 @@ pub fn command(
     if let Err(source) = written {
         return Err(ActionError::ArgumentsFile { path: file, source });
     }
-    let mut argument = OsString::from("@");
-    argument.push(&file);
-    let mut process = Process::new(&javac);
-    process.arg(argument);
-    Ok((process, javac))
+    Ok((launched(&javac, &file), javac))
 }
 
-fn rejected(argument: &str, released: bool) -> Option<&'static str> {
+fn rejected(argument: &str, language: Language) -> Option<&'static str> {
     match argument.as_bytes() {
         b"-sourcepath" | b"--source-path" => Some(
             "Cannot specify -sourcepath or --source-path via `CompileOptions.compilerArgs`. Use the `CompileOptions.sourcepath` property instead.",
@@ -218,39 +212,9 @@ fn rejected(argument: &str, released: bool) -> Option<&'static str> {
         [b'-', b'J', ..] => Some(
             "Cannot specify -J flags via `CompileOptions.compilerArgs`. Use the `CompileOptions.forkOptions.jvmArgs` property instead.",
         ),
-        _ if released && argument == RELEASE_FLAG => Some(
+        _ if matches!(language, Language::Release(_)) && argument == RELEASE_FLAG => Some(
             "Cannot specify --release via `CompileOptions.compilerArgs` when using `CompileOptions.release`.",
         ),
         _ => None,
     }
-}
-
-pub fn toolchain(tool: JavaTool) -> Result<(PathBuf, JavaVersion), ActionError> {
-    let home = java_home().ok_or(ActionError::NoToolchain)?;
-    let executable = java_tool(&home, tool);
-    match java_version(&home) {
-        Some(version) => Ok((executable, version)),
-        None => Err(ActionError::ToolchainVersion { home: executable }),
-    }
-}
-
-pub fn created(directory: PathBuf) -> Result<PathBuf, ActionError> {
-    match fs::create_dir_all(&directory) {
-        Ok(()) => Ok(directory),
-        Err(source) => Err(ActionError::CreateDirectory {
-            path: directory,
-            source,
-        }),
-    }
-}
-
-pub fn entries(roots: Vec<Root<'_>>) -> Result<Vec<PathBuf>, ActionError> {
-    roots.into_iter().try_fold(Vec::new(), |mut entries, root| {
-        match root {
-            Root::Path(path) => entries.push(path),
-            Root::Pattern(dir, pattern) if pattern.is_path() => entries.push(dir.join(pattern.as_ref())),
-            root @ Root::Pattern(..) => entries.extend(fingerprint::files([root])?),
-        }
-        Ok(entries)
-    })
 }

@@ -25,19 +25,18 @@ use apply::TaskFiles;
 use catalog::CatalogFile;
 use dependencies::DependencyFile;
 use file::{BuildFile, SettingsFile};
-use plugin::{Convention, Feature, JavaFile, Plugin};
+use plugin::{Convention, Conventions, Feature, JavaFile, Plugin};
 
 use super::{
     Action, AttributeValue, Build, Builtin, CapabilityRequest, CatalogError, Command, Compatibility, Compile,
     Configuration, ConfigurationId, Configurations, Credentials, Exclude, FilePattern, FileSource, IvyRepository,
     IvyRoot, JavaVersion, Javadoc, LoadError, LoadErrorKind, Module, ModuleDependency, NotationError, Path, ProjectId,
-    Projects, Properties, ReferenceError, Relation, Repository, StartParameter, TaskId, TaskSpec, Tasks,
+    Projects, Properties, ReferenceError, Relation, Repository, StartParameter, TaskId, TaskSpec, Tasks, Toolchain,
     config::{
         self, BUILD_FILE, CATALOG_FILE, DEFAULT_STATUS, EXTRA_PROPERTIES_EXTENSION, INTEGRATION_STATUS, SETTINGS_FILE,
     },
     dependency::{self, Catalog, CatalogVersion, Dependency, Library, Options, RichVersion, VersionConstraint},
     error::{self, Source},
-    java_home, java_version,
     name::{self, Name, Project},
     project, resolution, task,
 };
@@ -89,9 +88,24 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         .collect::<Vec<_>>();
     let (mut configurations, strategies) =
         configure::configurations(&projects, dependencies, &declared, catalog, &mut sources, &jvm)?;
-    let tasks = declared.finish(&projects, &configurations, &compatibility, &mut sources)?;
-    plugin::target_jvm(&tasks, &mut configurations, &plugins);
     let properties = Properties::load(&projects, parameter)?;
+    let conventions = compatibility
+        .into_iter_enumerated()
+        .map(|(project, compatibility)| Conventions {
+            compatibility,
+            name: projects.name(project),
+            version: project::version(&properties, project),
+        })
+        .collect::<TiVec<ProjectId, _>>();
+    let tasks = declared.finish(&projects, &configurations, &conventions, &mut sources)?;
+    let toolchain = tasks
+        .ids()
+        .any(|task| matches!(tasks.spec(task).action(), Some(Action::JavaCompile(_) | Action::Javadoc(_))))
+        .then(task::toolchain)
+        .flatten();
+    if let Some(version) = toolchain.as_ref().and_then(Toolchain::version) {
+        configurations.infer_target_jvm(&tasks, version);
+    }
     Ok((
         Build {
             projects,
@@ -99,6 +113,7 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
             configurations,
             strategies,
             properties,
+            toolchain,
         },
         current,
     ))

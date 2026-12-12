@@ -15,7 +15,7 @@ use serde::{
 use toml::Spanned;
 
 use super::{
-    Action, Command, Compatibility, Compile, ConfigurationId, FilePattern, FileSource, JavaFile, Javadoc, LoadError,
+    Action, Command, Compile, ConfigurationId, Conventions, FilePattern, FileSource, JavaFile, Javadoc, LoadError,
     LoadErrorKind, Path, ReferenceError, Relation, TaskId, TaskSpec, config,
     dependencies::{
         AttributesSchemaFile, ComponentFile, ConfigurationFile, DependencyNotation, ExclusiveFile, LockingFile,
@@ -23,6 +23,7 @@ use super::{
     },
     error::{MissingValue, Source},
     name::{Configuration as ConfigurationNoun, Include, Name, Project, Task, TaskProperty, TaskType},
+    project::api_title,
     task::Implementation,
 };
 
@@ -84,7 +85,7 @@ pub trait Resolve {
 
     fn archives_name(&self) -> &str;
 
-    fn compatibility(&self) -> Compatibility;
+    fn conventions(&self) -> Conventions<'_>;
 }
 
 #[derive(Debug)]

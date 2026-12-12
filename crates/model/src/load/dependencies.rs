@@ -57,6 +57,7 @@ pub struct ConfigurationFile {
     #[serde(default)]
     pub attributes: IndexMap<String, AttributeValue>,
     pub resolve_consistently_with: Option<Spanned<String>>,
+    pub target_jvm_from: Option<Spanned<String>>,
 }
 
 impl ConfigurationFile {
@@ -70,6 +71,7 @@ impl ConfigurationFile {
             resolution_strategy,
             attributes,
             resolve_consistently_with,
+            target_jvm_from,
         } = configuration;
         self.description = description.or(self.description);
         self.extends_from.extend(extends_from);
@@ -79,6 +81,7 @@ impl ConfigurationFile {
         self.resolution_strategy = resolution_strategy.or(self.resolution_strategy);
         self.attributes.extend(attributes);
         self.resolve_consistently_with = resolve_consistently_with.or(self.resolve_consistently_with);
+        self.target_jvm_from = target_jvm_from.or(self.target_jvm_from);
         self
     }
 }

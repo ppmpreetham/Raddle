@@ -6,11 +6,11 @@ use miette::SourceSpan;
 use serde::Deserialize;
 
 use super::{
-    Action, Command, Compile, FileNotation, FilePattern, FileSource, Implementation, Javadoc, LoadError, LoadErrorKind,
-    MissingValue, Path, Reference, ReferenceError, Relation, Relations, Resolve, Source, TaskFile, TaskProperty,
-    TaskSpec, TaskType,
+    Action, Command, Compile, Conventions, FileNotation, FilePattern, FileSource, Implementation, Javadoc, LoadError,
+    LoadErrorKind, MissingValue, Path, Reference, ReferenceError, Relation, Relations, Resolve, Source, TaskFile,
+    TaskProperty, TaskSpec, TaskType,
     config::{CLASSIFIER_SEPARATOR, JAR_EXTENSION, JAVADOC_DIRECTORY, LIBS_DIRECTORY},
-    extended,
+    api_title, extended,
 };
 
 type Notations = Option<Vec<FileNotation<String>>>;
@@ -201,7 +201,10 @@ impl TypedProperties {
                 source: patterns(source, resolver)?,
                 classpath: files(classpath, resolver)?,
                 destination: FilePattern::path(destination_directory.unwrap_or_else(|| JAVADOC_DIRECTORY.to_owned())),
-                title,
+                title: title.unwrap_or_else(|| {
+                    let Conventions { name, version, .. } = resolver.conventions();
+                    api_title(name, version)
+                }),
             }))),
         })
     }
@@ -228,7 +231,7 @@ fn compile(
         generated: generated_source_output_directory.map(FilePattern::path),
         arguments: compiler_args.unwrap_or_default(),
         release,
-        compatibility: resolver.compatibility(),
+        compatibility: resolver.conventions().compatibility,
     })
 }
 

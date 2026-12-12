@@ -10,7 +10,7 @@ use strum::IntoEnumIterator;
 use typed_index_collections::{TiSlice, TiVec};
 
 use super::{
-    Builtin, Compatibility, ConfigurationId, Configurations, Convention, FileSource, LoadError, LoadErrorKind, Path,
+    Builtin, ConfigurationId, Configurations, Conventions, Convention, FileSource, LoadError, LoadErrorKind, Path,
     Plugin, ProjectId, Projects, ReferenceError, Relation, TaskId, TaskSpec, Tasks,
     apply::{self, TaskFiles},
     dependency,
@@ -79,7 +79,7 @@ impl Declared {
         self,
         projects: &Projects,
         configurations: &Configurations,
-        compatibility: &TiSlice<ProjectId, Compatibility>,
+        conventions: &TiSlice<ProjectId, Conventions<'_>>,
         sources: &mut TiVec<ProjectId, Option<Source>>,
     ) -> Result<Tasks, LoadError> {
         let Self {
@@ -99,7 +99,7 @@ impl Declared {
                     path: &path,
                     configurations,
                     owner,
-                    compatibility: compatibility[owner],
+                    conventions: conventions[owner],
                 };
                 let (spec, mut relations) = match draft {
                     Draft::Builtin(builtin) => {
@@ -150,7 +150,7 @@ struct Context<'a> {
     path: &'a TiSlice<TaskId, Path>,
     configurations: &'a Configurations,
     owner: ProjectId,
-    compatibility: Compatibility,
+    conventions: Conventions<'a>,
 }
 
 impl Resolve for Context<'_> {
@@ -165,8 +165,8 @@ impl Resolve for Context<'_> {
         self.projects.name(self.owner)
     }
 
-    fn compatibility(&self) -> Compatibility {
-        self.compatibility
+    fn conventions(&self) -> Conventions<'_> {
+        self.conventions
     }
 
     fn configuration(&self, reference: &Reference) -> Result<ConfigurationId, Unresolved> {

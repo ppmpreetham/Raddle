@@ -1,7 +1,7 @@
 use std::{borrow::Cow, error::Error, fmt::Write, fs, io::Read, iter, num::NonZeroUsize, path::Path};
 
 use raddle_exec::{Options, execute};
-use raddle_model::{JavaTool, StartParameter, java_home, java_tool, load};
+use raddle_model::{JavaTool, StartParameter, load};
 use raddle_plan::plan;
 use raddle_testing::{assert_fixture_snapshot, indoc, unpack};
 use zip::ZipArchive;
@@ -29,7 +29,10 @@ fn summary(dir: &Path, requested: &[&str], excluded: &[&str]) -> String {
 fn normalized(dir: &Path, text: &str) -> String {
     let root = dunce::canonicalize(dir).expect("fixture dir resolves");
     let root = root.to_string_lossy();
-    let javadoc = java_home().map(|home| java_tool(&home, JavaTool::Javadoc).to_string_lossy().into_owned());
+    let (build, _) = load(dir, StartParameter::default()).expect("build loads");
+    let javadoc = build
+        .toolchain()
+        .map(|toolchain| toolchain.tool(JavaTool::Javadoc).to_string_lossy().into_owned());
     let text = javadoc.map_or_else(|| text.to_owned(), |javadoc| text.replace(&javadoc, "<javadoc>"));
     text.replace("\r\n", "\n")
         .replace(&root.replace('\\', "\\\\"), "<dir>")

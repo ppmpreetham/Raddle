@@ -73,10 +73,3 @@ pub(crate) const EXTRA_PROPERTIES_EXTENSION: &str = "ext";
 pub(crate) const BASE_EXTENSION: &str = "base";
 pub(crate) const SOURCE_SETS_EXTENSION: &str = "sourceSets";
 pub(crate) const JAVA_EXTENSION: &str = "java";
-pub(crate) const TARGET_JVM_INFERENCE: [(&str, &[&str]); 2] = [
-    (
-        "compileJava",
-        &["compileClasspath", "runtimeClasspath", "apiElements", "runtimeElements"],
-    ),
-    ("compileTestJava", &["testCompileClasspath", "testRuntimeClasspath"]),
-];

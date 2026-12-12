@@ -28,7 +28,7 @@ pub use rules::{
 pub use version::{RichVersion, VersionConstraint};
 
 use super::{
-    ConfigurationId, FilePattern, NotationError, ProjectId, Projects, TaskId,
+    Action, ConfigurationId, FilePattern, JavaVersion, NotationError, ProjectId, Projects, TaskId, Tasks,
     config::{self, JVM_VERSION_ATTRIBUTE},
 };
 
@@ -89,6 +89,7 @@ pub struct Configuration {
     pub(crate) resolvable: bool,
     pub(crate) attributes: Vec<(String, AttributeValue)>,
     pub(crate) consistent: Option<ConfigurationId>,
+    pub(crate) target_jvm: Option<TaskId>,
 }
 
 #[derive(Debug)]
@@ -211,14 +212,17 @@ impl Configurations {
             .flat_map(|part| self.artifacts.get(part).iter().copied())
     }
 
-    pub(crate) fn target_jvm(&mut self, project: ProjectId, name: &str, version: u32) {
-        let Some(id) = position(&self.declared, project, name) else {
-            return;
-        };
-        let attributes = &mut self.declared[id].attributes;
-        if attributes.iter().all(|(attribute, _)| attribute != JVM_VERSION_ATTRIBUTE) {
-            attributes.push((JVM_VERSION_ATTRIBUTE.to_owned(), AttributeValue::Number(version.into())));
-        }
+    pub(crate) fn infer_target_jvm(&mut self, tasks: &Tasks, toolchain: JavaVersion) {
+        self.declared.iter_mut().for_each(|configuration| {
+            let attributes = &mut configuration.attributes;
+            if let Some(task) = configuration.target_jvm
+                && let Some(Action::JavaCompile(compile)) = tasks.spec(task).action()
+                && attributes.iter().all(|(attribute, _)| attribute != JVM_VERSION_ATTRIBUTE)
+            {
+                let version = compile.language(toolchain).target_jvm();
+                attributes.push((JVM_VERSION_ATTRIBUTE.to_owned(), AttributeValue::Number(version.into())));
+            }
+        });
     }
 
     #[must_use]

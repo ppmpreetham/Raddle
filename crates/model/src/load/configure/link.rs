@@ -61,7 +61,7 @@ pub fn consistent(
 ) -> Result<Vec<Option<ConfigurationId>>, Failure> {
     links
         .iter_enumerated()
-        .map(|(id, (_, _, _, source))| {
+        .map(|(id, (_, _, _, source, _))| {
             let project = configurations[id].project;
             source
                 .as_ref()
@@ -72,7 +72,7 @@ pub fn consistent(
         .collect()
 }
 
-pub type Link = (Vec<Reference>, Vec<Reference>, StrategyFile, Option<Reference>);
+pub type Link = (Vec<Reference>, Vec<Reference>, StrategyFile, Option<Reference>, Option<Reference>);
 
 pub fn configuration(project: ProjectId, name: String, file: ConfigurationFile) -> (Configuration, Link) {
     let ConfigurationFile {
@@ -84,6 +84,7 @@ pub fn configuration(project: ProjectId, name: String, file: ConfigurationFile) 
         resolution_strategy,
         attributes,
         resolve_consistently_with,
+        target_jvm_from,
     } = file;
     let configuration = Configuration {
         project,
@@ -93,6 +94,7 @@ pub fn configuration(project: ProjectId, name: String, file: ConfigurationFile) 
         resolvable: can_be_resolved.unwrap_or(true),
         attributes: attributes.into_iter().collect(),
         consistent: None,
+        target_jvm: None,
     };
     (
         configuration,
@@ -101,6 +103,7 @@ pub fn configuration(project: ProjectId, name: String, file: ConfigurationFile) 
             artifacts,
             resolution_strategy.unwrap_or_default(),
             resolve_consistently_with,
+            target_jvm_from,
         ),
     )
 }

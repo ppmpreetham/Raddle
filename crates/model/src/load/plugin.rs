@@ -1,14 +1,9 @@
 use serde::Deserialize;
 use strum::{Display, EnumIter, EnumString};
-use typed_index_collections::TiSlice;
 
 use super::{
-    Action, Compatibility, Configurations, JavaVersion, ProjectId, Tasks,
-    config::{
-        BASE_EXTENSION, BUILD_RULE_DESCRIPTION, CLEAN_RULE_DESCRIPTION, JAVA_EXTENSION, SOURCE_SETS_EXTENSION,
-        TARGET_JVM_INFERENCE,
-    },
-    java_home, java_version,
+    Compatibility, JavaVersion,
+    config::{BASE_EXTENSION, BUILD_RULE_DESCRIPTION, CLEAN_RULE_DESCRIPTION, JAVA_EXTENSION, SOURCE_SETS_EXTENSION},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +26,13 @@ pub(crate) enum Plugin {
 pub(crate) enum Feature {
     JavadocJar,
     SourcesJar,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Conventions<'a> {
+    pub compatibility: Compatibility,
+    pub name: &'a str,
+    pub version: &'a str,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -99,29 +101,4 @@ impl Plugin {
             | (Self::Java, Convention::CleanRule | Convention::IntegrationStatus | Convention::JvmEcosystem) => false,
         }
     }
-}
-
-pub fn target_jvm(tasks: &Tasks, configurations: &mut Configurations, plugins: &TiSlice<ProjectId, Vec<Plugin>>) {
-    let java = |project: ProjectId| {
-        plugins[project]
-            .iter()
-            .any(|plugin| plugin.applies(Convention::JavaExtension))
-    };
-    let toolchain = plugins
-        .keys()
-        .any(java)
-        .then(|| java_home().as_deref().and_then(java_version))
-        .flatten();
-    tasks.ids().filter(|&task| java(tasks.project(task))).for_each(|task| {
-        let inferred = TARGET_JVM_INFERENCE
-            .iter()
-            .find(|(name, _)| tasks.path(task).name() == Some(*name));
-        if let (Some((_, names)), Some(Action::JavaCompile(compile))) = (inferred, tasks.spec(task).action())
-            && let Some(version) = compile.target_jvm(toolchain)
-        {
-            names
-                .iter()
-                .for_each(|name| configurations.target_jvm(tasks.project(task), name, version));
-        }
-    });
 }

@@ -2,7 +2,7 @@
 type = "Jar"
 description = "Assembles a jar archive containing the main sources."
 group = "build"
-from = ["src/main/java", "src/main/resources"]
+from = ["src/main/resources", "src/main/java"]
 archive-classifier = "sources"
 
 [tasks.assemble]

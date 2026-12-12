@@ -1,5 +1,4 @@
 use std::{
-    ffi::OsString,
     fmt::{self, Display},
     fs::{self, File},
     io::{self, BufWriter, ErrorKind, Write},
@@ -8,14 +7,17 @@ use std::{
     process::Command as Process,
 };
 
-use itertools::{Either, Itertools};
+use itertools::Itertools;
 use raddle_deps::Session;
-use raddle_model::{Build, JavaTool, Javadoc, ProjectId, api_title};
+use raddle_model::{Build, JavaTool, Javadoc};
 
 use super::{
     ActionError,
-    config::{CLASSPATH_SEPARATOR, JAVADOC_OPTIONS_FILE, LINE_SEPARATOR, TEMPORARY_DIRECTORY},
-    fingerprint, javac, operations,
+    config::{
+        CLASSPATH_SEPARATOR, JAVADOC_CLASSPATH, JAVADOC_DESTINATION, JAVADOC_DOC_TITLE, JAVADOC_NO_TIMESTAMP,
+        JAVADOC_OPTIONS_FILE, JAVADOC_QUIET, JAVADOC_WINDOW_TITLE, LINE_SEPARATOR, TEMPORARY_DIRECTORY,
+    },
+    created, entries, fingerprint, launched, operations, toolchain,
 };
 
 struct Core;
@@ -94,21 +96,21 @@ impl<W: Write> OptionsFile<W, Core> {
         if !classpath.is_empty() {
             let mut separator = [0; 4];
             let separator = CLASSPATH_SEPARATOR.encode_utf8(&mut separator);
-            self.option("classpath", &classpath.iter().map(|path| path.display()).format(separator))?;
+            self.option(JAVADOC_CLASSPATH, &classpath.iter().map(|path| path.display()).format(separator))?;
         }
-        self.flag("quiet")?;
+        self.flag(JAVADOC_QUIET)?;
         Ok(self.next())
     }
 }
 
 impl<W: Write> OptionsFile<W, Standard> {
-    fn standard(mut self, destination: &Path, title: Option<&impl Display>) -> io::Result<OptionsFile<W, Sources>> {
-        self.option("d", &destination.display())?;
-        if let Some(title) = title {
-            self.option("windowtitle", title)?;
-            self.option("doctitle", title)?;
+    fn standard(mut self, destination: &Path, title: &str) -> io::Result<OptionsFile<W, Sources>> {
+        self.option(JAVADOC_DESTINATION, &destination.display())?;
+        if !title.is_empty() {
+            self.option(JAVADOC_WINDOW_TITLE, &title)?;
+            self.option(JAVADOC_DOC_TITLE, &title)?;
         }
-        self.flag("notimestamp")?;
+        self.flag(JAVADOC_NO_TIMESTAMP)?;
         Ok(self.next())
     }
 }
@@ -125,19 +127,15 @@ impl<W: Write> OptionsFile<W, Sources> {
 
 pub fn command(
     (build, session): (&Build, &Session),
-    (dir, project): (&Path, ProjectId),
+    dir: &Path,
     task: &str,
     javadoc: &Javadoc,
 ) -> Result<(Process, PathBuf, PathBuf), ActionError> {
-    let (executable, _) = javac::toolchain(JavaTool::Javadoc)?;
+    let executable = toolchain(build)?.tool(JavaTool::Javadoc);
     operations::delete(dir, [&javadoc.destination])?;
-    let destination = javac::created(dir.join(javadoc.destination.as_ref()))?;
-    let classpath = javac::entries(fingerprint::roots((build, session), dir, &javadoc.classpath)?)?;
+    let destination = created(dir.join(javadoc.destination.as_ref()))?;
+    let classpath = entries(fingerprint::roots((build, session), dir, &javadoc.classpath)?)?;
     let sources = fingerprint::files(fingerprint::roots((build, session), dir, &javadoc.source)?)?;
-    let title = javadoc.title.as_deref().map_or_else(
-        || Some(Either::Right(api_title(build, project))),
-        |title| (!title.is_empty()).then_some(Either::Left(title)),
-    );
     let file = dir.join(TEMPORARY_DIRECTORY).join(task).join(JAVADOC_OPTIONS_FILE);
     let written = file
         .parent()
@@ -146,16 +144,12 @@ pub fn command(
         .and_then(|out| {
             OptionsFile::new(BufWriter::new(out))
                 .core(&classpath)?
-                .standard(&destination, title.as_ref())?
+                .standard(&destination, &javadoc.title)?
                 .sources(&sources)?
                 .flush()
         });
     if let Err(source) = written {
         return Err(ActionError::JavadocOptions { source });
     }
-    let mut argument = OsString::from("@");
-    argument.push(&file);
-    let mut process = Process::new(&executable);
-    process.arg(argument);
-    Ok((process, executable, file))
+    Ok((launched(&executable, &file), executable, file))
 }

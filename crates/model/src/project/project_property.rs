@@ -8,7 +8,7 @@ use itertools::{EitherOrBoth, Itertools};
 use strum::{EnumIter, EnumString, IntoEnumIterator, IntoStaticStr};
 
 use super::{
-    Build, ProjectId, Projects,
+    Build, ProjectId, Projects, Properties,
     config::{BUILD_FILE, DEFAULT_VERSION, ELIDED, GROUP_SEPARATOR, HASH_MULTIPLIER, INITIAL_CAPACITY, NULL},
 };
 
@@ -74,17 +74,18 @@ pub fn project_property<'a>(build: &'a Build, project: ProjectId, name: &str) ->
     shown(build.projects(), value)
 }
 
-#[must_use]
-pub fn api_title(build: &Build, project: ProjectId) -> impl Display + use<'_> {
-    let name = build.projects().name(project);
-    let version = build
-        .properties()
+pub(crate) fn version(properties: &Properties, project: ProjectId) -> &str {
+    properties
         .get(project, ProjectProperty::Version.into())
-        .filter(|&version| version != DEFAULT_VERSION);
-    fmt::from_fn(move |f| match version {
-        Some(version) => write!(f, "{name} {version} API"),
-        None => write!(f, "{name} API"),
-    })
+        .unwrap_or(DEFAULT_VERSION)
+}
+
+pub(crate) fn api_title(name: &str, version: &str) -> String {
+    if version == DEFAULT_VERSION {
+        format!("{name} API")
+    } else {
+        format!("{name} {version} API")
+    }
 }
 
 fn value(build: &Build, project: ProjectId, property: ProjectProperty) -> Value<'_> {
@@ -119,7 +120,7 @@ fn value(build: &Build, project: ProjectId, property: ProjectProperty) -> Value<
             of: project,
             inclusive: false,
         },
-        ProjectProperty::Version => assigned(Value::Text(DEFAULT_VERSION)),
+        ProjectProperty::Version => Value::Text(version(build.properties(), project)),
     }
 }
 
