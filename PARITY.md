@@ -51,7 +51,7 @@
 - after a normal exit, a grandchild that still holds the output pipe keeps the task running until it exits
 - `-D` only feeds `org.gradle.project.*` project properties and `systemProp.*` entries stay plain properties; there is no JVM to receive system properties
 - the `gradle.properties` and the `init.d` scripts of a gradle installation are not read: there is no installation directory
-- init scripts are declarative `[allprojects]` tables with `plugins`, `repositories` and `properties` instead of groovy or kotlin scripts: there is no `initscript` classpath, no `settings` or `gradle` configuration and no build listeners such as `beforeSettings` or `projectsEvaluated`, and `properties` override every other project property like an `allprojects { ext }` assignment
+- init scripts are declarative `[allprojects]` tables with `plugins`, `repositories` and `properties` instead of groovy or kotlin scripts: there is no `initscript` classpath, no `settings` or `gradle` configuration and no build listeners such as `beforeSettings` or `projectsEvaluated`, and `properties` override every other project property like an `allprojects { ext }` assignment, but as in gradle they are not gradle properties, so repository credentials never read them
 - `-I` takes file paths only, without gradle's `file:` uris and its "Cannot convert URL" failure, and `init.d` scripts are sorted by name case-sensitively, where gradle on windows ignores case
 - the `properties` report lists only the built-in project properties raddle models; gradle also lists `ant`, `buildDir`, `configurations`, `extensions`, `tasks` and others
 - of the `org.gradle.*` build options only `org.gradle.parallel` and `org.gradle.workers.max` are read from properties

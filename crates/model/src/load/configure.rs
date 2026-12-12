@@ -17,7 +17,7 @@ use super::{
     dependencies::StrategyFile,
     dependencies::{
         AttributesSchemaFile, CatalogEntry, ComponentFile, ConfigurationFile, DependencyFile, DependencyNotation,
-        ExclusiveFile, ModuleFile, TransformFile,
+        ExclusiveFile, ModuleFile, RepositoryFile, TransformFile,
     },
     dependency::position,
     dependency::{AttributeSchema, ComponentRule, Content, Exclusive, Transform},
@@ -33,12 +33,13 @@ type Failure = (ProjectId, Unresolved);
 pub fn configurations(
     projects: &Projects,
     files: TiVec<ProjectId, DependencyFile>,
+    init: &[RepositoryFile],
     declared: &Declared,
     catalog: Catalog,
     sources: &mut TiVec<ProjectId, Option<Source>>,
     jvm: &[bool],
 ) -> Result<(Configurations, Strategies), LoadError> {
-    let (mut configurations, links, repositories, declarations) = split(projects, files);
+    let (mut configurations, links, repositories, declarations) = split(projects, files, init);
     let consistent = link::consistent(&configurations, &links);
     let built = links
         .into_iter_enumerated()
@@ -152,7 +153,7 @@ fn strategies_of(
     }
 }
 
-fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>) -> Split {
+fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>, init: &[RepositoryFile]) -> Split {
     let mut configurations = TiVec::<ConfigurationId, Configuration>::new();
     let mut links = TiVec::<ConfigurationId, Link>::new();
     let mut repositories = Vec::with_capacity(files.len());
@@ -172,8 +173,9 @@ fn split(projects: &Projects, files: TiVec<ProjectId, DependencyFile>) -> Split 
         } = file;
         let dir = projects.dir(project);
         let mut names = Vec::new();
-        let (located, contents) = declared
-            .into_iter()
+        let (located, contents) = init
+            .iter()
+            .chain(&declared)
             .map(|repository| repository.located(dir, &mut names))
             .unzip();
         repositories.push(ProjectFiles {

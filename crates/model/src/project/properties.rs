@@ -3,6 +3,7 @@ use std::{
     ffi::OsString,
     fs::File,
     io::ErrorKind,
+    iter,
     path::{Path as FsPath, PathBuf},
 };
 
@@ -201,6 +202,11 @@ impl Properties {
     }
 
     #[must_use]
+    pub fn gradle_property(&self, project: ProjectId, name: &str) -> Option<&str> {
+        find(self.gradle_layers(project), name)
+    }
+
+    #[must_use]
     pub fn build_option(&self, name: &str) -> Option<&str> {
         find(
             [&self.overrides.system, &self.user_home, &self.projects[Projects::ROOT]].into_iter(),
@@ -222,8 +228,11 @@ impl Properties {
     }
 
     fn project_layers(&self, project: ProjectId) -> impl Iterator<Item = &Layer> {
+        iter::once(&self.init).chain(self.gradle_layers(project))
+    }
+
+    fn gradle_layers(&self, project: ProjectId) -> impl Iterator<Item = &Layer> {
         [
-            &self.init,
             &self.overrides.project,
             &self.overrides.system_project,
             &self.overrides.environment,

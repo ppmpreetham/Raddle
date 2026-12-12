@@ -27,7 +27,7 @@ fn from_properties(build: &Build, project: ProjectId, identity: &str, names: [&s
     }
     let properties = build.properties();
     let keys = names.map(|name| format!("{identity}{name}"));
-    let values = keys.each_ref().map(|key| properties.get(project, key));
+    let values = keys.each_ref().map(|key| properties.gradle_property(project, key));
     if let [Some(first), Some(second)] = values {
         return Ok([first.to_owned(), second.to_owned()]);
     }

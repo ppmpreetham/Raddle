@@ -125,13 +125,17 @@ pub struct ContentFile {
 }
 
 impl ContentFile {
-    pub fn into_content(self, (maven, sources): (MavenContent, Vec<MetadataSource>)) -> Content {
+    pub fn content(&self, (maven, sources): (MavenContent, Vec<MetadataSource>)) -> Content {
         Content {
-            includes: self.include.0,
-            excludes: self.exclude.0,
-            only_for: self.only_for_configurations,
-            not_for: self.not_for_configurations,
-            required: self.only_for_attribute.into_iter().collect(),
+            includes: self.include.0.as_slice().to_vec(),
+            excludes: self.exclude.0.as_slice().to_vec(),
+            only_for: self.only_for_configurations.as_deref().map(<[String]>::to_vec),
+            not_for: self.not_for_configurations.as_deref().map(<[String]>::to_vec),
+            required: self
+                .only_for_attribute
+                .iter()
+                .map(|(name, values)| (name.as_str().to_owned(), values.as_slice().to_vec()))
+                .collect(),
             maven,
             sources,
         }

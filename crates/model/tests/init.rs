@@ -32,6 +32,9 @@ const SCRIPTS: &str = indoc! {r#"
     --- home/init.d/b.toml
     [allprojects.properties]
     version = "b"
+    --- home/init.d/.toml
+    [allprojects.properties]
+    fromDot = "dot"
     --- home/init.d/a.toml
     [allprojects]
     plugins = ["base"]
@@ -41,12 +44,16 @@ const SCRIPTS: &str = indoc! {r#"
 "#};
 
 fn render(scripts: &[&str]) -> String {
+    render_from("", scripts)
+}
+
+fn render_from(start_dir: &str, scripts: &[&str]) -> String {
     let dir = unpack(SCRIPTS).expect("fixture unpacks");
     let root = dunce::canonicalize(dir.path()).expect("fixture dir exists");
     let home = dir.path().join("home");
     let start = StartParameter::new(Some(&home), [], Vec::new(), Vec::new())
         .init_scripts(scripts.iter().map(Into::into).collect());
-    let out = match load(dir.path(), start) {
+    let out = match load(&dir.path().join(start_dir), start) {
         Ok((build, _)) => describe(&build),
         Err(error) => format!("error: {error}\n"),
     };
@@ -60,13 +67,15 @@ fn describe(build: &Build) -> String {
     let mut out = projects.ids().fold(String::new(), |mut out, project| {
         let described = writeln!(
             out,
-            "{}: repositories {:?} {:?}, version {}, fromFirst {}, fromBuild {}",
+            "{}: repositories {:?} {:?}, version {}, fromFirst {}, fromBuild {}, fromDot {}, gradle version {:?}",
             projects.path(project),
             configurations.repository_names(project),
             configurations.repositories(project),
             project_property(build, project, "version"),
             project_property(build, project, "fromFirst"),
             project_property(build, project, "fromBuild"),
+            project_property(build, project, "fromDot"),
+            build.properties().gradle_property(project, "version"),
         );
         described.map_or_else(|_| String::new(), |()| out)
     });
@@ -89,6 +98,7 @@ fn init_script_failures_are_reported_like_gradle() {
         render(&["scripts/unknown.toml", "missing/../nope.toml"]),
         render(&["scripts"]),
         render(&["scripts/unknown.toml"]),
+        render_from("scripts", &["unknown.toml"]),
         render(&["scripts/invalid.toml"]),
     ]
     .concat();

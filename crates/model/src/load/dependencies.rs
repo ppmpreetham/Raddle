@@ -1,6 +1,7 @@
 mod attributes;
 mod component;
 mod content;
+mod credentials;
 mod repository;
 mod rules;
 mod transform;
@@ -37,6 +38,7 @@ pub use component::{
     RuleDependencyFile, RuleDependencyTable, VariantRuleFile,
 };
 pub use content::{ContentFile, ExclusiveFile};
+pub use credentials::CredentialsFile;
 pub use repository::RepositoryFile;
 pub use rules::{
     CapabilityChoice, CapabilityRuleFile, EachDependencyFile, SelectorFile, StrategyFile, SubstitutionFile,

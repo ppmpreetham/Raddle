@@ -79,7 +79,7 @@ pub enum LoadErrorKind {
     UnknownPlugin {
         id: String,
         #[source_code]
-        src: Option<Source>,
+        src: Source,
         #[label("applied here")]
         span: SourceSpan,
     },
