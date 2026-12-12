@@ -36,8 +36,10 @@ pub fn located<'a>(
     module: Coordinates<'_>,
     (version, rejected): (&str, bool),
 ) -> Result<&'a Metadata<'a>, Failure> {
-    locate(repositories, arena, module, (version, rejected))
-        .map_err(|failure| failure.offline_version(|| format!("{module}{MODULE_SEPARATOR}{version}")))
+    locate(repositories, arena, module, (version, rejected)).map_err(|failure| {
+        let notation = || format!("{module}{MODULE_SEPARATOR}{version}");
+        failure.offline_version(notation).resolving(notation)
+    })
 }
 
 fn snapshot<'a>(arena: &'a Bump, metadata: &'a Metadata<'a>, unique: Option<&'a str>) -> &'a Metadata<'a> {

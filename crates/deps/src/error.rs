@@ -115,6 +115,18 @@ pub enum Failure {
         #[source]
         reason: Reason,
     },
+    #[error("Could not resolve {selector}.")]
+    Wrapped {
+        selector: String,
+        #[source]
+        cause: Box<Failure>,
+    },
+    #[error("Failed to list versions for {module}.")]
+    Listing {
+        module: String,
+        #[source]
+        cause: Box<Failure>,
+    },
     #[error("Could not parse POM {}: its relocations or imports never end.", .path.display())]
     Cycle { path: PathBuf },
     #[error("Could not get resource '{url}'.")]
@@ -176,6 +188,28 @@ impl Failure {
     #[must_use]
     pub fn offline_listing(self, notation: impl FnOnce() -> String) -> Self {
         self.offline(notation, "No cached version listing for")
+    }
+
+    #[must_use]
+    pub fn resolving(self, selector: impl FnOnce() -> String) -> Self {
+        match self {
+            Self::Resource { .. } | Self::MavenMetadata { .. } | Self::Listing { .. } => Self::Wrapped {
+                selector: selector(),
+                cause: Box::new(self),
+            },
+            other => other,
+        }
+    }
+
+    #[must_use]
+    pub fn listing(self, module: impl FnOnce() -> String) -> Self {
+        match self {
+            Self::Resource { .. } | Self::MavenMetadata { .. } => Self::Listing {
+                module: module(),
+                cause: Box::new(self),
+            },
+            other => other,
+        }
     }
 
     fn offline(self, notation: impl FnOnce() -> String, prefix: &str) -> Self {

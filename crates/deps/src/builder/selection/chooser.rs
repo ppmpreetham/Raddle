@@ -217,7 +217,12 @@ impl<'a> ResolveState<'a> {
             locations.extend(
                 self.repositories
                     .versions(index, root, (coordinates.group, coordinates.name), &mut versions)
-                    .map_err(|failure| failure.offline_listing(notation))?,
+                    .map_err(|failure| {
+                        failure
+                            .offline_listing(notation)
+                            .listing(|| coordinates.to_string())
+                            .resolving(notation)
+                    })?,
             );
         }
         if versions.is_empty() {
