@@ -1,4 +1,7 @@
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 use raddle_model::Build;
 use roxmltree::Document;
@@ -14,14 +17,16 @@ pub fn location(build: &Build) -> Result<PathBuf, String> {
         return Ok(PathBuf::from(path));
     }
     let user = env::home_dir().map(|home| home.join(USER_MAVEN_DIR));
-    let personal = user
-        .as_ref()
-        .map(|dir| local_repository(dir.join(USER_SETTINGS)))
-        .transpose()?;
-    let global = env::var_os(M2_HOME)
-        .map(|home| local_repository(PathBuf::from(home).join(GLOBAL_SETTINGS)))
-        .transpose()?;
-    match personal.flatten().or_else(|| global.flatten()) {
+    let personal = match &user {
+        Some(dir) => local_repository(&dir.join(USER_SETTINGS))?,
+        None => None,
+    };
+    let configured = match (personal, env::var_os(M2_HOME)) {
+        (Some(path), _) => Some(path),
+        (None, Some(home)) => local_repository(&PathBuf::from(home).join(GLOBAL_SETTINGS))?,
+        (None, None) => None,
+    };
+    match configured {
         Some(path) => placeholders(path.trim(), property).map(|path| {
             let path = PathBuf::from(path);
             if path.has_root() && !path.is_absolute() {
@@ -34,16 +39,20 @@ pub fn location(build: &Build) -> Result<PathBuf, String> {
     }
 }
 
-fn local_repository(settings: PathBuf) -> Result<Option<String>, String> {
+fn local_repository(settings: &Path) -> Result<Option<String>, String> {
     let Ok(text) = fs::read_to_string(settings) else {
         return Ok(None);
     };
-    let document = Document::parse(&text).map_err(|_| UNPARSEABLE_SETTINGS.to_owned())?;
+    let document = Document::parse(&text).map_err(|_| {
+        let path = std::path::absolute(settings).unwrap_or_else(|_| settings.to_path_buf());
+        format!("{UNPARSEABLE_SETTINGS}{}", path.display())
+    })?;
     Ok(document
         .root_element()
         .children()
         .find(|node| node.has_tag_name(LOCAL_REPOSITORY))
-        .map(|node| node.descendants().filter_map(|text| text.text()).collect()))
+        .map(|node| node.descendants().filter_map(|text| text.text()).collect::<String>())
+        .filter(|path| !path.is_empty()))
 }
 
 fn placeholders<'p>(value: &str, property: impl Fn(&str) -> Option<&'p str>) -> Result<String, String> {
@@ -79,10 +88,12 @@ mod tests {
         let settings = dir.join("settings.xml");
         std::fs::write(&settings, "<settings>").expect("settings are written");
         assert_eq!(
-            local_repository(settings),
-            Err("Unable to parse local Maven settings.".to_owned())
+            local_repository(&settings),
+            Err(format!("Unable to parse local Maven settings: {}", settings.display()))
         );
-        assert_eq!(local_repository(dir.join("missing.xml")), Ok(None));
+        assert_eq!(local_repository(&dir.join("missing.xml")), Ok(None));
+        std::fs::write(&settings, "<settings><localRepository/></settings>").expect("settings are written");
+        assert_eq!(local_repository(&settings), Ok(None));
     }
 
     #[test]

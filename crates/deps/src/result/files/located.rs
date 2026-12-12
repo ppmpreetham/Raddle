@@ -24,12 +24,10 @@ pub fn module_files<'r>(
     (module, version, metadata): (Coordinates<'r>, &'r str, &'r Metadata<'r>),
     sink: &mut Sink<'_, 'r>,
 ) -> Result<(), Failure> {
-    let mut artifacts = resolution.artifacts(node).map(Some).peekable();
-    if artifacts.peek().is_some() {
-        return artifacts
-            .try_for_each(|artifact| module_file((resolution, signing), metadata, (module, version), artifact, sink));
-    }
-    if metadata.relocated {
+    resolution.artifacts(node).try_for_each(|artifact| {
+        module_file((resolution, signing), metadata, (module, version), Some(artifact), sink)
+    })?;
+    if metadata.relocated || !resolution.plain(node) {
         return Ok(());
     }
     match metadata.files {
@@ -53,14 +51,16 @@ pub fn variant_files<'r>(
     sink: &mut Sink<'_, 'r>,
 ) -> Result<(), Failure> {
     let repository = metadata.repository;
-    let mut requested = resolution.artifacts(node).peekable();
-    if variant.ivy.is_none() || requested.peek().is_none() {
-        return variant
+    if variant.ivy.is_none() || resolution.plain(node) {
+        variant
             .files
             .iter()
-            .try_for_each(|file| variant_file((resolution, signing), repository, (module, version), file, sink));
+            .try_for_each(|file| variant_file((resolution, signing), repository, (module, version), file, sink))?;
     }
-    requested.try_for_each(|artifact| {
+    if variant.ivy.is_none() {
+        return Ok(());
+    }
+    resolution.artifacts(node).try_for_each(|artifact| {
         let ext = artifact.extension.unwrap_or(JAR_EXTENSION);
         let artifact_name = artifact.name.unwrap_or(module.name);
         let (separator, classifier) = artifact.classifier.map_or(("", ""), |classifier| ("-", classifier));

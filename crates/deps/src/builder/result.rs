@@ -144,18 +144,23 @@ impl<'a> ResolveState<'a> {
 
     pub fn artifacts(&self, node: NodeId) -> impl Iterator<Item = Artifact<'a>> {
         let incoming = &self.nodes[node].incoming;
+        let requested = move |edge: EdgeId| self.edges[edge].dependency.artifacts;
         incoming.iter().enumerate().flat_map(move |(index, &edge)| {
-            self.edges[edge]
-                .dependency
-                .artifacts
-                .iter()
-                .copied()
-                .filter(move |artifact| {
-                    !incoming[..index]
-                        .iter()
-                        .any(|&known| self.edges[known].dependency.artifacts.contains(artifact))
-                })
+            let seen = move |artifact: &Artifact<'a>| {
+                incoming[..index]
+                    .iter()
+                    .any(|&known| requested(known).contains(artifact))
+            };
+            requested(edge).iter().copied().filter(move |artifact| !seen(artifact))
         })
+    }
+
+    pub fn plain(&self, node: NodeId) -> bool {
+        let incoming = &self.nodes[node].incoming;
+        incoming.is_empty()
+            || incoming
+                .iter()
+                .any(|&edge| self.edges[edge].dependency.artifacts.is_empty())
     }
 
     pub fn edges(&self, node: NodeId) -> impl Iterator<Item = EdgeId> + Clone {

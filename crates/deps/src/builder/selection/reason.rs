@@ -1,6 +1,6 @@
 use super::{
     descriptor::{Capability, SelectionCause},
-    entities::{Cause, ComponentId, ROOT, Rule},
+    entities::{Cause, ComponentId, ROOT, Rule, SelectorId},
     state::ResolveState,
 };
 
@@ -16,6 +16,19 @@ impl ResolveState<'_> {
             }
         };
         let module = self.components[component].module;
+        let choice = |selector: SelectorId| {
+            let state = &self.selectors[selector];
+            state.prefer.or(state.result).and_then(Result::ok)
+        };
+        for &selector in &self.modules[module].selectors.list {
+            choice(selector)
+                .map_or(&[][..], |choice| choice.by_rule)
+                .iter()
+                .for_each(|&(version, reason)| {
+                    let because = reason.map_or_else(String::new, |reason| format!(" because {reason}"));
+                    add((SelectionCause::Rejection, Some(format!("{version} by rule{because}"))));
+                });
+        }
         let incoming = self.modules[module]
             .selected
             .into_iter()
@@ -27,12 +40,13 @@ impl ResolveState<'_> {
             let by_ancestor = state
                 .selector
                 .is_some_and(|selector| self.selectors[selector].by_ancestor);
-            let choice = state
-                .selector
-                .and_then(|selector| self.selectors[selector].result)
-                .and_then(Result::ok);
             let because = self.dependency_reason(edge);
-            let because = match choice.map_or(&[][..], |choice| choice.unmatched) {
+            let unmatched = state
+                .selector
+                .and_then(choice)
+                .filter(|_| !by_ancestor)
+                .map_or(&[][..], |choice| choice.unmatched);
+            let because = match unmatched {
                 [] => because,
                 unmatched => Some(versions("didn't match", unmatched, because.as_deref())),
             };
@@ -41,13 +55,6 @@ impl ResolveState<'_> {
                 (false, true) => (SelectionCause::Constraint, because),
                 (false, false) => (SelectionCause::Requested, because),
             });
-            choice
-                .map_or(&[][..], |choice| choice.by_rule)
-                .iter()
-                .for_each(|&(version, reason)| {
-                    let because = reason.map_or_else(String::new, |reason| format!(" because {reason}"));
-                    add((SelectionCause::Rejection, Some(format!("{version} by rule{because}"))));
-                });
             if let Rule::Selected(becauses) = state.rule {
                 becauses
                     .iter()

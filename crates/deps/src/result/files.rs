@@ -63,16 +63,16 @@ pub fn into_files<'b: 'r, 'r>(
                 metadata,
             } => {
                 sink.read(metadata);
-                let explicit = resolution.artifacts(node).next().is_some();
-                let types = match (explicit, metadata.files) {
-                    (true, _) => Either::Left(Either::Left(
-                        resolution
-                            .artifacts(node)
-                            .map(|artifact| artifact.extension.unwrap_or(JAR_EXTENSION)),
-                    )),
-                    (false, Some(declared)) => Either::Left(Either::Right(declared.iter().map(file_type))),
-                    (false, None) => Either::Right(iter::once(legacy_type(metadata.packaging))),
+                let requested = resolution
+                    .artifacts(node)
+                    .map(|artifact| artifact.kind.or(artifact.extension).unwrap_or(JAR_EXTENSION));
+                let plain = resolution.plain(node);
+                let types = match (plain, metadata.files) {
+                    (false, _) => Either::Left(iter::empty()),
+                    (true, Some(declared)) => Either::Right(Either::Left(declared.iter().map(file_type))),
+                    (true, None) => Either::Right(Either::Right(iter::once(legacy_type(metadata.packaging)))),
                 };
+                let types = requested.chain(types);
                 let attributes = transform::typed(resolution.arena(), &[], types);
                 let names = (
                     format_args!("{module}{MODULE_SEPARATOR}{version}"),
@@ -95,7 +95,13 @@ pub fn into_files<'b: 'r, 'r>(
             } => {
                 sink.read(metadata);
                 let kind = variant_kind(metadata, variant);
-                let types = variant.files.iter().map(file_type);
+                let own = (variant.ivy.is_none() || resolution.plain(node)).then_some(variant.files);
+                let requested = variant.ivy.and(Some(resolution.artifacts(node))).into_iter().flatten();
+                let types = own
+                    .into_iter()
+                    .flatten()
+                    .map(file_type)
+                    .chain(requested.map(|artifact| artifact.kind.or(artifact.extension).unwrap_or(JAR_EXTENSION)));
                 let attributes = transform::typed(resolution.arena(), variant.attributes, types);
                 let names = (
                     format_args!("{module}{MODULE_SEPARATOR}{version}"),

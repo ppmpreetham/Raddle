@@ -249,11 +249,13 @@ const DEPENDENCY_ARTIFACTS: &str = indoc! {r#"
     api
     --- ivy-repo/org/tools/1.0/tools-extra-1.0.jar
     extra
+    --- ivy-repo/org/tools/1.0/tools-1.0.jar
+    tools
     --- build.toml
     repositories = [{ ivy = "ivy-repo" }]
     [configurations.runtime]
     [dependencies]
-    runtime = ["org:app:1.0"]
+    runtime = ["org:app:1.0", "org:tools:1.0"]
 "#};
 
 #[test]

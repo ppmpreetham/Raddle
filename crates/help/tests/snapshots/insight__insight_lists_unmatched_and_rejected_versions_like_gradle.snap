@@ -8,8 +8,8 @@ g:a:1.0
     |-------------------|----------|-----------|
     | org.gradle.status | release  |           |
    Selection reasons:
-      - Was requested: didn't match version 2.0 because known range
       - Rejection: 1.5 by rule because buggy
+      - Was requested: didn't match version 2.0 because known range
 
 g:a:[1.0,1.9] -> 1.0
 \--- runtime

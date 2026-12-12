@@ -218,7 +218,10 @@ pub fn dependency<'d>(node: Node<'d, '_>, context: &Context<'d>) -> Result<Optio
     let artifacts = elements(node, "artifact").map(|artifact| {
         let kind = artifact.attribute("type").unwrap_or(JAR_EXTENSION);
         let ivy = IvyArtifact {
-            name: artifact.attribute("name").unwrap_or(name),
+            name: artifact
+                .attribute("name")
+                .or_else(|| artifact.attribute("artifact"))
+                .unwrap_or(name),
             kind,
             ext: artifact.attribute("ext").unwrap_or(kind),
             classifier: classifier(artifact),

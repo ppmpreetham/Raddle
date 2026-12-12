@@ -99,6 +99,13 @@ impl<'b, 'r> Sink<'b, 'r> {
         (path, name, signature): (PathBuf, &'r str, Option<PathBuf>),
         (module, version, repository): (Coordinates<'r>, &'r str, usize),
     ) {
+        if self
+            .files
+            .iter()
+            .any(|file| matches!(file, File::Path(known) if *known == path))
+        {
+            return;
+        }
         self.origins.push(Origin {
             index: self.files.len(),
             name,
