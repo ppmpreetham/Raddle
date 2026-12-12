@@ -980,3 +980,42 @@ fn unique_maven_snapshots_resolve_like_gradle() {
         .join("\n");
     assert_fixture_snapshot!(UNIQUE_SNAPSHOTS, format!("{out}\n"));
 }
+
+const BROKEN_CANDIDATE: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/a/maven-metadata.xml
+    <metadata><versioning><versions><version>1.0</version><version>2.0</version></versions></versioning></metadata>
+    --- repo/g/a/1.0/a-1.0.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1.0</version></project>
+    --- repo/g/a/2.0/a-2.0.pom
+    <project><groupId>g</groupId>
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.runtime]
+    [dependencies]
+    runtime = ["g:a:latest.release"]
+"#};
+
+#[test]
+fn dynamic_candidate_failures_name_the_selector_like_gradle() {
+    let dir = unpack(BROKEN_CANDIDATE).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let id = build
+        .configurations()
+        .of(Projects::ROOT)
+        .next()
+        .expect("runtime exists");
+    let error = raddle_deps::files(&build, id).map_or_else(
+        |error| {
+            std::iter::successors(std::error::Error::source(&error), |&cause| cause.source())
+                .fold(error.to_string(), |message, cause| format!("{message}\n> {cause}"))
+        },
+        |_| String::new(),
+    );
+    let root = dir.path().to_string_lossy();
+    assert_fixture_snapshot!(
+        BROKEN_CANDIDATE,
+        format!("{}\n", error.replace(root.as_ref(), "<dir>").replace('\\', "/"))
+    );
+}

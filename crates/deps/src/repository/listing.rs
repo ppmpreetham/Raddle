@@ -31,7 +31,7 @@ impl Repositories<'_> {
         };
         let text = match &location {
             Location::Path(path) => fs::read_to_string(path).ok(),
-            Location::Url(url) => self.remote.text(url, self.header(repository))?,
+            Location::Url(url) => self.remote.text(url, self.header(repository), true)?,
         };
         let Some(text) = text else {
             attempted.push(location);
@@ -86,7 +86,7 @@ impl Repositories<'_> {
         }
         if let Root::Ivy(ivy) = root {
             return pattern::versions(ivy, (group, name), versions, |url| {
-                self.remote.text(url, self.header(repository))
+                self.remote.text(url, self.header(repository), false)
             });
         }
         let Some(location) = module_location(root, group, name, &[METADATA_FILE]) else {
@@ -94,7 +94,7 @@ impl Repositories<'_> {
         };
         let text = match &location {
             Location::Path(path) => fs::read_to_string(path).ok(),
-            Location::Url(url) => self.remote.text(url, self.header(repository))?,
+            Location::Url(url) => self.remote.text(url, self.header(repository), false)?,
         };
         if let Some(text) = text {
             let Ok(document) = Document::parse(&text) else {

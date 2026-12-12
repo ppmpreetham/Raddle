@@ -88,7 +88,8 @@ impl Remote {
             .map_or_else(|| self.mark_missing(url, &marker), |path| Ok(Some(path)))
     }
 
-    pub fn text(&self, url: &str, header: Option<(&str, &str)>) -> Result<Option<String>, Failure> {
+    pub fn text(&self, url: &str, header: Option<(&str, &str)>, changing: bool) -> Result<Option<String>, Failure> {
+        let expiry = if changing { self.expiry.1 } else { self.expiry.0 };
         let dir = self.listings.join(hex(&Sha1::digest(url.as_bytes())));
         let path = dir.join(&*segment(file_name(url)));
         let read = |path: &Path| {
@@ -96,11 +97,11 @@ impl Remote {
                 .map(|bytes| Some(String::from_utf8_lossy(&bytes).into_owned()))
                 .map_err(|error| resource(url, error.to_string()))
         };
-        if self.is_current(&path, Some(self.expiry.0)) {
+        if self.is_current(&path, Some(expiry)) {
             return read(&path);
         }
         let marker = dir.join(MISSING_MARKER);
-        if self.is_current(&marker, Some(self.expiry.0)) {
+        if self.is_current(&marker, Some(expiry)) {
             return Ok(None);
         }
         if self.network.offline {

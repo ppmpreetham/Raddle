@@ -5,7 +5,7 @@ use roxmltree::Document;
 
 use super::config::{
     ENV_PREFIX, GLOBAL_SETTINGS, LOCAL_REPOSITORY, LOCAL_REPOSITORY_DIR, M2_HOME, PLACEHOLDER_END, PLACEHOLDER_START,
-    REPO_LOCAL, SYSTEM_REPO_LOCAL, USER_MAVEN_DIR, USER_SETTINGS,
+    REPO_LOCAL, SYSTEM_REPO_LOCAL, UNPARSEABLE_SETTINGS, USER_MAVEN_DIR, USER_SETTINGS,
 };
 
 pub fn location(build: &Build) -> Result<PathBuf, String> {
@@ -14,11 +14,14 @@ pub fn location(build: &Build) -> Result<PathBuf, String> {
         return Ok(PathBuf::from(path));
     }
     let user = env::home_dir().map(|home| home.join(USER_MAVEN_DIR));
-    let configured = user
+    let personal = user
         .as_ref()
-        .and_then(|dir| local_repository(dir.join(USER_SETTINGS)))
-        .or_else(|| env::var_os(M2_HOME).and_then(|home| local_repository(PathBuf::from(home).join(GLOBAL_SETTINGS))));
-    match configured {
+        .map(|dir| local_repository(dir.join(USER_SETTINGS)))
+        .transpose()?;
+    let global = env::var_os(M2_HOME)
+        .map(|home| local_repository(PathBuf::from(home).join(GLOBAL_SETTINGS)))
+        .transpose()?;
+    match personal.flatten().or_else(|| global.flatten()) {
         Some(path) => placeholders(path.trim(), property).map(|path| {
             let path = PathBuf::from(path);
             if path.has_root() && !path.is_absolute() {
@@ -31,14 +34,16 @@ pub fn location(build: &Build) -> Result<PathBuf, String> {
     }
 }
 
-fn local_repository(settings: PathBuf) -> Option<String> {
-    let text = fs::read_to_string(settings).ok()?;
-    let document = Document::parse(&text).ok()?;
-    document
+fn local_repository(settings: PathBuf) -> Result<Option<String>, String> {
+    let Ok(text) = fs::read_to_string(settings) else {
+        return Ok(None);
+    };
+    let document = Document::parse(&text).map_err(|_| UNPARSEABLE_SETTINGS.to_owned())?;
+    Ok(document
         .root_element()
         .children()
         .find(|node| node.has_tag_name(LOCAL_REPOSITORY))
-        .map(|node| node.descendants().filter_map(|text| text.text()).collect())
+        .map(|node| node.descendants().filter_map(|text| text.text()).collect()))
 }
 
 fn placeholders<'p>(value: &str, property: impl Fn(&str) -> Option<&'p str>) -> Result<String, String> {
@@ -65,7 +70,20 @@ fn placeholders<'p>(value: &str, property: impl Fn(&str) -> Option<&'p str>) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::placeholders;
+    use super::{local_repository, placeholders};
+
+    #[test]
+    fn unparseable_settings_fail_like_gradle() {
+        let dir = std::env::temp_dir().join("raddle-unparseable-settings");
+        std::fs::create_dir_all(&dir).expect("temporary directory exists");
+        let settings = dir.join("settings.xml");
+        std::fs::write(&settings, "<settings>").expect("settings are written");
+        assert_eq!(
+            local_repository(settings),
+            Err("Unable to parse local Maven settings.".to_owned())
+        );
+        assert_eq!(local_repository(dir.join("missing.xml")), Ok(None));
+    }
 
     #[test]
     fn placeholders_resolve_like_gradle() {

@@ -232,7 +232,10 @@ impl<'a> ResolveState<'a> {
                 unmatched.push(candidate);
                 continue;
             }
-            match self.status_accepts(coordinates, candidate, selector)? {
+            match self
+                .status_accepts(coordinates, candidate, selector)
+                .map_err(|failure| failure.retarget(notation))?
+            {
                 None => {
                     missing = true;
                     break;

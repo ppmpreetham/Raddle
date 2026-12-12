@@ -191,6 +191,17 @@ impl Failure {
     }
 
     #[must_use]
+    pub fn retarget(self, selector: impl FnOnce() -> String) -> Self {
+        match self {
+            Self::Resolving { cause, .. } => Self::Resolving {
+                selector: selector(),
+                cause,
+            },
+            other => other,
+        }
+    }
+
+    #[must_use]
     pub fn listing(self, module: impl FnOnce() -> String, selector: impl FnOnce() -> String) -> Self {
         match self {
             Self::Broken(cause) => Self::Unlisted {
