@@ -1,0 +1,12 @@
+[tasks.run]
+type = "JavaExec"
+description = "Runs this project as a JVM application"
+group = "application"
+classpath = [{ outputs = "compileJava" }, { outputs = "processResources" }, { configuration = "runtimeClasspath" }]
+depends-on = ["classes"]
+
+[tasks.startScripts]
+type = "CreateStartScripts"
+description = "Creates OS specific scripts to run the project as a JVM application."
+classpath = [{ outputs = "jar" }, { configuration = "runtimeClasspath" }]
+output-directory = "build/scripts"

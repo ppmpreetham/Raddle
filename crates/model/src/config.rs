@@ -71,3 +71,7 @@ pub(crate) const ZIP_EXTENSION: &str = "zip";
 pub(crate) const BASE_EXTENSION: &str = "base";
 pub(crate) const BUILD_NEEDED: &str = "buildNeeded";
 pub(crate) const BUILD_DEPENDENTS: &str = "buildDependents";
+pub(crate) const APPLICATION_EXTENSION: &str = "application";
+pub(crate) const RUN_TASK: &str = "run";
+pub(crate) const START_SCRIPTS_TASK: &str = "startScripts";
+pub(crate) const EXECUTABLE_DIR: &str = "bin";

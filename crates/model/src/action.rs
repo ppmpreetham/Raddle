@@ -109,6 +109,21 @@ pub struct Compile {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Launch {
+    pub classpath: Vec<FileSource>,
+    pub main_class: Option<String>,
+    pub jvm_args: Vec<String>,
+}
+
+impl Hash for Launch {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        sources(state, &self.classpath);
+        words(state, self.main_class.iter());
+        words(state, &self.jvm_args);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Exec(Command),
     Clean(TaskId),
@@ -126,6 +141,16 @@ pub enum Action {
         archive: FilePattern,
     },
     JavaCompile(Compile),
+    JavaExec {
+        launch: Launch,
+        args: Vec<String>,
+    },
+    CreateStartScripts {
+        launch: Launch,
+        application_name: String,
+        executable_dir: String,
+        output: FilePattern,
+    },
 }
 
 impl Action {
@@ -133,22 +158,17 @@ impl Action {
         match self {
             Self::Copy { from, .. } | Self::Zip { from, .. } | Self::Jar { from, .. } => from,
             Self::JavaCompile(compile) => &compile.source,
-            Self::Exec(_) | Self::Clean(_) | Self::Delete(_) => &[],
+            _ => &[],
         }
     }
 
     pub(crate) fn inputs(&self) -> impl Iterator<Item = &FileSource> + Clone {
-        match self {
-            Self::JavaCompile(compile) => Some(compile.classpath.iter().chain(&compile.processors)),
-            Self::Exec(_)
-            | Self::Clean(_)
-            | Self::Delete(_)
-            | Self::Copy { .. }
-            | Self::Zip { .. }
-            | Self::Jar { .. } => None,
-        }
-        .into_iter()
-        .flatten()
+        let (classpath, processors): (&[FileSource], &[FileSource]) = match self {
+            Self::JavaCompile(compile) => (&compile.classpath, &compile.processors),
+            Self::JavaExec { launch, .. } | Self::CreateStartScripts { launch, .. } => (&launch.classpath, &[]),
+            _ => (&[], &[]),
+        };
+        classpath.iter().chain(processors)
     }
 
     pub(crate) const fn outputs(&self) -> Option<&FilePattern> {
@@ -156,22 +176,18 @@ impl Action {
             Self::Copy { into: output, .. }
             | Self::Zip { archive: output, .. }
             | Self::Jar { archive: output, .. }
+            | Self::CreateStartScripts { output, .. }
             | Self::JavaCompile(Compile {
                 destination: output, ..
             }) => Some(output),
-            Self::Exec(_) | Self::Clean(_) | Self::Delete(_) => None,
+            Self::Exec(_) | Self::Clean(_) | Self::Delete(_) | Self::JavaExec { .. } => None,
         }
     }
 
     pub(crate) fn destroys(&self) -> &[FilePattern] {
         match self {
             Self::Delete(paths) => paths,
-            Self::Exec(_)
-            | Self::Clean(_)
-            | Self::Copy { .. }
-            | Self::Zip { .. }
-            | Self::Jar { .. }
-            | Self::JavaCompile(_) => &[],
+            _ => &[],
         }
     }
 
@@ -183,6 +199,8 @@ impl Action {
             Self::Zip { .. } => TaskType::Zip,
             Self::Jar { .. } => TaskType::Jar,
             Self::JavaCompile(_) => TaskType::JavaCompile,
+            Self::JavaExec { .. } => TaskType::JavaExec,
+            Self::CreateStartScripts { .. } => TaskType::CreateStartScripts,
         }
     }
 }
@@ -214,6 +232,19 @@ impl Hash for Action {
                     .map(|directory| directory.map_or("", AsRef::as_ref)),
                 );
                 words(state, &compile.arguments);
+            }
+            Self::JavaExec { launch, args } => {
+                launch.hash(state);
+                words(state, args);
+            }
+            Self::CreateStartScripts {
+                launch,
+                application_name,
+                executable_dir,
+                output,
+            } => {
+                launch.hash(state);
+                words(state, [application_name.as_str(), executable_dir, output.as_ref()]);
             }
         }
     }

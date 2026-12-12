@@ -51,7 +51,7 @@
 - `Copy` and `Zip` take plain paths in `from`; gradle also takes file trees with includes, excludes, renames, filters and a duplicates strategy
 - an unknown task property is reported for the first property in a fixed order; gradle reports whichever assignment its script runs first
 - the duplicate entry and missing value failures leave out gradle's links to its documentation
-- only `Exec`, `Delete`, `Copy`, `Zip`, `Jar` and `JavaCompile` exist among gradle's task types
+- only `Exec`, `Delete`, `Copy`, `Zip`, `Jar`, `JavaCompile`, `JavaExec` and `CreateStartScripts` exist among gradle's task types
 - plugins are built in and applied by id; gradle resolves plugins from the plugin portal, included builds and the classpath
 - the `base` extension is a `[base]` table with `archives-name`, `libs-directory` and `dists-directory`, and archive tasks take one `archive` path instead of gradle's destination directory, base name, version, classifier and extension properties
 - `clean<TaskName>` rule tasks exist for every task of a project with the `base` plugin, hidden from reports and abbreviations; gradle creates them on demand
@@ -67,6 +67,10 @@
 - configuration roles are declared with `role` (`consumable`, `resolvable`, `dependency-scope` or `resolvable-dependency-scope`) instead of `configurations.consumable(..)` and the like; gradle's deprecated and migrating roles are not modelled, so `archives` is plainly consumable and declaring artifacts on it prints no deprecation warning, and a project dependency on a missing or non-consumable configuration fails when the build loads instead of during resolution; a project dependency selected by attributes makes the consuming task depend on the artifacts of every candidate variant, where gradle builds only the selected variant's
 - the jar skips the source tree's own `META-INF/` directory entry after writing its own; gradle may write the directory entry twice
 - `processResources` and `processTestResources` are `Copy` tasks where gradle has `ProcessResources`, and jar names have no classifier
+- the `application` plugin applies no `distribution` plugin, as raddle's `Copy` and `Zip` have no child copy specs: there are no `distZip`, `distTar`, `installDist` or `assembleDist` tasks, no `distributions` extension or `applicationDistribution`, and `assemble` builds no distribution
+- the `application` extension and its tasks have no `mainModule` or module path inference, so `compileJava` gets no `javaModuleMainClass`; the conventions are copied into `run` and `startScripts` when the build loads, where gradle reads the extension lazily
+- `run` passes no `-Dfile.encoding`, `-Duser.country`, `-Duser.language` or `-Duser.variant` (gradle adds its daemon's defaults), has no `--args` or `--debug-jvm` options, system properties, environment, working directory, standard input, `ignoreExitValue` or command line shortening, and runs `java` from the jdk that has `javac` instead of the toolchain's launcher
+- `startScripts` links its scripts to the template at the commit of gradle's own wrapper scripts, where gradle links the commit it was built from; it has no `optsEnvironmentVar`, `exitEnvironmentVar` or custom templates, and a `CreateStartScripts` task without `application-name` fails as a missing value where gradle fails on its unset script file
 # P1
 
 - the output pump zero-fills its 8 KiB buffer before every read, and drops the pooled buffer at end of stream instead of recycling it

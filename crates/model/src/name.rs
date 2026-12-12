@@ -1,4 +1,4 @@
-use std::marker::PhantomData;
+use std::{borrow::Borrow, marker::PhantomData};
 
 use derive_more::Into;
 use itertools::Itertools;
@@ -24,6 +24,19 @@ pub enum TaskProperty {
     #[strum(serialize = "destinationDirectory")]
     DestinationDirectory,
     Options,
+    #[strum(serialize = "mainClass")]
+    MainClass,
+    #[strum(serialize = "jvmArgs")]
+    JvmArgs,
+    Args,
+    #[strum(serialize = "applicationName")]
+    ApplicationName,
+    #[strum(serialize = "executableDir")]
+    ExecutableDir,
+    #[strum(serialize = "defaultJvmOpts")]
+    DefaultJvmOpts,
+    #[strum(serialize = "outputDirectory")]
+    OutputDirectory,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, IntoStaticStr, Display)]
@@ -35,6 +48,8 @@ pub enum TaskType {
     Zip,
     Jar,
     JavaCompile,
+    JavaExec,
+    CreateStartScripts,
 }
 
 impl TaskType {
@@ -47,6 +62,8 @@ impl TaskType {
             Self::Zip => "raddle.Zip",
             Self::Jar => "raddle.Jar",
             Self::JavaCompile => "raddle.JavaCompile",
+            Self::JavaExec => "raddle.JavaExec",
+            Self::CreateStartScripts => "raddle.CreateStartScripts",
         }
     }
 
@@ -62,6 +79,20 @@ impl TaskType {
                 TaskProperty::Classpath,
                 TaskProperty::DestinationDirectory,
                 TaskProperty::Options,
+            ],
+            Self::JavaExec => &[
+                TaskProperty::Classpath,
+                TaskProperty::MainClass,
+                TaskProperty::JvmArgs,
+                TaskProperty::Args,
+            ],
+            Self::CreateStartScripts => &[
+                TaskProperty::Classpath,
+                TaskProperty::MainClass,
+                TaskProperty::ApplicationName,
+                TaskProperty::ExecutableDir,
+                TaskProperty::DefaultJvmOpts,
+                TaskProperty::OutputDirectory,
             ],
         }
     }
@@ -105,6 +136,12 @@ impl<N: Noun> Name<N> {
     }
 
     pub fn as_str(&self) -> &str {
+        &self.text
+    }
+}
+
+impl<N> Borrow<str> for Name<N> {
+    fn borrow(&self) -> &str {
         &self.text
     }
 }

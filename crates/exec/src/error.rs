@@ -108,6 +108,14 @@ pub enum ActionError {
     },
     #[error("Compilation failed with exit code {code}; see the compiler error output for details.")]
     Compilation { code: i32 },
+    #[error("No main class specified and classpath is not an executable jar.")]
+    NoMainClass,
+    #[error("Could not write to file '{}'.", .path.display())]
+    Script {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error("Could not read '{}'.", .path.display())]
     Fingerprint {
         path: PathBuf,

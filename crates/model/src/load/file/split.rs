@@ -6,7 +6,7 @@ use miette::SourceSpan;
 use serde::Deserialize;
 
 use super::{
-    Action, Command, Compile, FileNotation, FilePattern, FileSource, Implementation, MissingValue, Reference,
+    Action, Command, Compile, FileNotation, FilePattern, FileSource, Implementation, Launching, MissingValue, Reference,
     ReferenceError, Relation, Relations, Resolve, TaskFile, TaskProperty, TaskSpec, TaskType,
     config::{JAR_EXTENSION, ZIP_EXTENSION},
     extended,
@@ -74,6 +74,7 @@ struct TypedProperties {
     classpath: Notations,
     destination_directory: Option<String>,
     options: Option<OptionsFile>,
+    launching: Launching,
 }
 
 impl TypedProperties {
@@ -91,6 +92,7 @@ impl TypedProperties {
         ]
         .into_iter()
         .filter_map(|(property, given)| given.then_some(property))
+        .chain(self.launching.given())
     }
 
     fn into_implementation(
@@ -118,6 +120,7 @@ impl TypedProperties {
             classpath,
             destination_directory,
             options,
+            launching,
         } = self;
         let missing = |property| Implementation::Invalid(MissingValue::new(task_type, property));
         let from = files(from, resolver)?;
@@ -177,6 +180,8 @@ impl TypedProperties {
                     }))
                 }
             }),
+            TaskType::JavaExec => Some(launching.java_exec(files(classpath, resolver)?)),
+            TaskType::CreateStartScripts => Some(launching.start_scripts(files(classpath, resolver)?)),
         })
     }
 }
@@ -195,6 +200,13 @@ pub fn split(task: TaskFile, resolver: &impl Resolve) -> Result<(TaskSpec, Relat
         classpath,
         destination_directory,
         options,
+        main_class,
+        jvm_args,
+        args,
+        application_name,
+        executable_dir,
+        default_jvm_opts,
+        output_directory,
         inputs,
         sources,
         outputs,
@@ -217,6 +229,15 @@ pub fn split(task: TaskFile, resolver: &impl Resolve) -> Result<(TaskSpec, Relat
         classpath,
         destination_directory,
         options,
+        launching: Launching {
+            main_class,
+            jvm_args,
+            args,
+            application_name,
+            executable_dir,
+            default_jvm_opts,
+            output_directory,
+        },
     };
     let files = |notations: Vec<FileNotation<FilePattern>>| {
         notations

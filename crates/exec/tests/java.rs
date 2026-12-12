@@ -151,3 +151,75 @@ fn compile_deletes_only_its_previous_outputs_like_gradle() {
     left.sort_unstable();
     assert_fixture_snapshot!(STALE, format!("{first}\n{second}\n{left:?}"));
 }
+
+const APPLICATION: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["lib"]
+    --- lib/build.toml
+    plugins = ["java"]
+    version = "1.0"
+    --- lib/src/main/java/lib/Greeting.java
+    package lib;
+
+    public final class Greeting {
+        public static String text() {
+            return "hello";
+        }
+    }
+    --- build.toml
+    plugins = ["application"]
+    [application]
+    main-class = "app.Main"
+    application-default-jvm-args = ["-Dsuffix=!", "-Dtricky=a'b\"c$d`e%f\\\"g"]
+    [dependencies]
+    implementation = [{ project = ":lib" }]
+    [tasks.run]
+    args = ["world"]
+    --- src/main/java/app/Main.java
+    package app;
+
+    import java.nio.file.Files;
+    import java.nio.file.Path;
+
+    public final class Main {
+        public static void main(String[] args) throws Exception {
+            String text = lib.Greeting.text() + " " + args[0] + System.getProperty("suffix");
+            Files.writeString(Path.of("ran.txt"), text + " " + System.getProperty("tricky"));
+        }
+    }
+"#};
+
+#[test]
+fn application_plugin_runs_and_writes_start_scripts_like_gradle() {
+    let dir = unpack(APPLICATION).expect("fixture unpacks");
+    let ran = summary(dir.path(), &["run"], &[]);
+    let output = fs::read_to_string(dir.path().join("ran.txt")).expect("the application ran");
+    let scripts = summary(dir.path(), &["startScripts"], &[]);
+    let unix = fs::read_to_string(dir.path().join("build/scripts/demo")).expect("unix script is written");
+    let windows = fs::read_to_string(dir.path().join("build/scripts/demo.bat")).expect("windows script is written");
+    let unchanged = summary(dir.path(), &["startScripts"], &[]);
+    let out = [
+        ran,
+        output,
+        scripts,
+        unchanged,
+        format!("windows script uses CRLF: {}", !windows.replace("\r\n", "").contains('\n')),
+        unix,
+        windows.replace("\r\n", "\n"),
+    ];
+    assert_fixture_snapshot!(APPLICATION, out.join("\n"));
+}
+
+const UNNAMED: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- build.toml
+    plugins = ["application"]
+"#};
+
+#[test]
+fn run_without_main_class_fails_like_gradle() {
+    let dir = unpack(UNNAMED).expect("fixture unpacks");
+    assert_fixture_snapshot!(UNNAMED, summary(dir.path(), &["run"], &[]));
+}

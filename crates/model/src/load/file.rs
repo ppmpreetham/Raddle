@@ -1,22 +1,24 @@
+mod application;
+mod notation;
 mod split;
 
+pub use application::ApplicationFile;
 pub use split::{Invalid, UnknownProperty, Unresolved, split};
 
+use application::Launching;
+use notation::FileNotation;
 use split::OptionsFile;
 
-use std::{collections::BTreeMap, fmt, marker::PhantomData, time::Duration};
+use std::{collections::BTreeMap, time::Duration};
 
 use enum_map::EnumMap;
 use indexmap::IndexMap;
-use serde::{
-    Deserialize, Deserializer,
-    de::{self, MapAccess, Visitor, value::MapAccessDeserializer},
-};
+use serde::Deserialize;
 use toml::Spanned;
 
 use super::{
     ConfigurationId, ReferenceError, Relation, TaskId, TaskSpec,
-    action::{Action, Command, Compile, FilePattern, FileSource},
+    action::{Action, Command, Compile, FilePattern, FileSource, Launch},
     config,
     dependencies::{
         AttributesSchemaFile, ComponentFile, ConfigurationFile, DependencyNotation, ExclusiveFile, JavaFile,
@@ -81,6 +83,7 @@ pub struct BuildFile {
     pub exclusive_content: Vec<ExclusiveFile>,
     pub java: Option<Spanned<JavaFile>>,
     pub base: Option<Spanned<BaseFile>>,
+    pub application: Option<Spanned<ApplicationFile>>,
 }
 
 pub trait Resolve {
@@ -89,59 +92,6 @@ pub trait Resolve {
     fn configuration(&self, reference: &Reference) -> Result<ConfigurationId, Unresolved>;
 
     fn archive(&self, extension: &str) -> Option<String>;
-}
-
-#[derive(Debug)]
-pub enum FileNotation<T> {
-    Pattern(T),
-    Wired(Wiring),
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Wiring {
-    Outputs(Reference),
-    Configuration(Reference),
-}
-
-struct NotationVisitor<T>(PhantomData<T>);
-
-impl<'de, T: TryFrom<String, Error: fmt::Display>> Visitor<'de> for NotationVisitor<T> {
-    type Value = FileNotation<T>;
-
-    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("a file pattern, or a table with `outputs` or `configuration`")
-    }
-
-    fn visit_str<E: de::Error>(self, text: &str) -> Result<Self::Value, E> {
-        self.visit_string(text.to_owned())
-    }
-
-    fn visit_string<E: de::Error>(self, text: String) -> Result<Self::Value, E> {
-        T::try_from(text).map(FileNotation::Pattern).map_err(E::custom)
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-        Wiring::deserialize(MapAccessDeserializer::new(map)).map(FileNotation::Wired)
-    }
-}
-
-impl<'de, T: TryFrom<String, Error: fmt::Display>> Deserialize<'de> for FileNotation<T> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_any(NotationVisitor(PhantomData))
-    }
-}
-
-impl<T> FileNotation<T> {
-    fn source(self, pattern: impl FnOnce(T) -> FilePattern, resolver: &impl Resolve) -> Result<FileSource, Unresolved> {
-        match self {
-            Self::Pattern(text) => Ok(FileSource::Pattern(pattern(text))),
-            Self::Wired(Wiring::Outputs(task)) => resolver.task(&task).map(FileSource::Outputs),
-            Self::Wired(Wiring::Configuration(configuration)) => {
-                resolver.configuration(&configuration).map(FileSource::Configuration)
-            }
-        }
-    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -160,6 +110,13 @@ pub struct TaskFile {
     classpath: Option<Vec<FileNotation<String>>>,
     destination_directory: Option<String>,
     options: Option<OptionsFile>,
+    main_class: Option<String>,
+    jvm_args: Option<Vec<String>>,
+    args: Option<Vec<String>>,
+    application_name: Option<String>,
+    executable_dir: Option<String>,
+    default_jvm_opts: Option<Vec<String>>,
+    output_directory: Option<String>,
     #[serde(default)]
     inputs: Vec<FileNotation<FilePattern>>,
     #[serde(default)]
@@ -202,6 +159,13 @@ impl TaskFile {
             classpath,
             destination_directory,
             options,
+            main_class,
+            jvm_args,
+            args,
+            application_name,
+            executable_dir,
+            default_jvm_opts,
+            output_directory,
             inputs,
             sources,
             outputs,
@@ -228,6 +192,13 @@ impl TaskFile {
             (Some(base), Some(more)) => Some(base.configure(more)),
             (base, more) => more.or(base),
         };
+        self.main_class = main_class.or(self.main_class);
+        self.jvm_args = jvm_args.or(self.jvm_args);
+        self.args = args.or(self.args);
+        self.application_name = application_name.or(self.application_name);
+        self.executable_dir = executable_dir.or(self.executable_dir);
+        self.default_jvm_opts = default_jvm_opts.or(self.default_jvm_opts);
+        self.output_directory = output_directory.or(self.output_directory);
         self.inputs.extend(inputs);
         self.sources.extend(sources);
         self.outputs.extend(outputs);

@@ -52,6 +52,23 @@ fn tasks_report_lists_base_tasks_and_rules_like_gradle() {
     );
 }
 
+const APPLICATION: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- build.toml
+    plugins = ["application"]
+"#};
+
+#[test]
+fn tasks_report_lists_application_tasks_like_gradle() {
+    let dir = unpack(APPLICATION).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    assert_fixture_snapshot!(
+        APPLICATION,
+        raddle_help::render(&build, Projects::ROOT, &Invocation::Tasks { all: true })
+    );
+}
+
 #[test]
 fn base_plugin_sets_integration_status_like_gradle() {
     let dir = unpack(BASE).expect("fixture unpacks");

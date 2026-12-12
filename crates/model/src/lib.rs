@@ -12,7 +12,7 @@ mod project;
 mod resolution;
 mod task;
 
-pub use action::{Action, Command, Compile, FilePattern, FileSource};
+pub use action::{Action, Command, Compile, FilePattern, FileSource, Launch};
 pub use config::SEPARATOR;
 pub use dependency::{
     Addition, ArtifactSelection, AttributeRule, AttributeSchema, AttributeValue, CapabilityRequest, CapabilityRules,

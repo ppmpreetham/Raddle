@@ -436,3 +436,38 @@ fn build_needed_and_dependents_reach_other_projects_like_gradle() {
         .join("\n");
     assert_fixture_snapshot!(fixture, format!("{out}\n"));
 }
+
+#[test]
+fn application_plugin_wires_its_tasks_like_gradle() {
+    let fixtures = [
+        indoc! {r#"
+            --- settings.toml
+            name = "demo"
+            --- build.toml
+            plugins = ["application"]
+            [application]
+            main-class = "app.Main"
+        "#},
+        indoc! {r#"
+            --- build.toml
+            plugins = ["java"]
+            [application]
+            main-class = "app.Main"
+        "#},
+        indoc! {r#"
+            --- build.toml
+            [tasks.hello]
+            command = ["java"]
+            main-class = "app.Main"
+        "#},
+        indoc! {r#"
+            --- build.toml
+            plugins = ["application"]
+            [tasks.run]
+            type = "Exec"
+            command = ["java"]
+        "#},
+    ];
+    let out = fixtures.map(|fixture| render(fixture, "")).join("\n");
+    assert_fixture_snapshot!(fixtures.join("\n"), out);
+}

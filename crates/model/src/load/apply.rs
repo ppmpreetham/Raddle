@@ -27,6 +27,7 @@ const fn fragment(plugin: Plugin) -> &'static str {
         Plugin::Base => include_str!("plugins/base.toml"),
         Plugin::JvmEcosystem => include_str!("plugins/jvm-ecosystem.toml"),
         Plugin::Java => include_str!("plugins/java.toml"),
+        Plugin::Application => include_str!("plugins/application.toml"),
     }
 }
 
@@ -34,6 +35,7 @@ pub fn apply(
     plugins: &[Plugin],
     tasks: TaskFiles,
     configurations: ConfigurationFiles,
+    conventions: impl FnOnce(&mut TaskFiles),
 ) -> Result<(TaskFiles, ConfigurationFiles), Name<Task>> {
     let (mut applied, mut configured) = (TaskFiles::new(), ConfigurationFiles::new());
     plugins.iter().for_each(|&plugin| {
@@ -41,6 +43,7 @@ pub fn apply(
         merge(&mut configured, fragment.configurations, ConfigurationFile::configure);
         merge(&mut applied, fragment.tasks, TaskFile::configure);
     });
+    conventions(&mut applied);
     let (retyped, tasks): (TaskFiles, TaskFiles) = tasks
         .into_iter()
         .partition(|(name, task)| task.declares_type() && applied.contains_key(name));

@@ -41,7 +41,7 @@ impl Projects {
 
     #[must_use]
     pub fn name(&self, id: ProjectId) -> &str {
-        self.path[id].name().unwrap_or(&self.root_name)
+        name(&self.path[id], &self.root_name)
     }
 
     #[must_use]
@@ -132,6 +132,10 @@ impl Layout {
         &self.dir
     }
 
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.path.iter().map(|path| name(path, &self.root_name))
+    }
+
     pub(crate) fn into_root_name(self) -> String {
         self.root_name
     }
@@ -166,6 +170,10 @@ impl Layout {
             status,
         }
     }
+}
+
+fn name<'a>(path: &'a Path, root_name: &'a str) -> &'a str {
+    path.name().unwrap_or(root_name)
 }
 
 fn dir(root: &FsPath, path: &Path) -> PathBuf {

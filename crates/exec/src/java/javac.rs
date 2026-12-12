@@ -1,6 +1,5 @@
 use std::{
     borrow::Cow,
-    env::{self, consts::EXE_EXTENSION},
     ffi::OsString,
     fmt,
     fs::{self, File},
@@ -11,16 +10,20 @@ use std::{
     process::Command as Process,
 };
 
-use raddle_deps::{File as Root, Session};
+use raddle_deps::Session;
 use raddle_model::{Build, Compile};
 
 use super::{
     ActionError,
     config::{
-        CLASSPATH_SEPARATOR, COMPILER_ARGUMENTS_FILE, JAVA_HOME, JAVA_VERSION_KEY, JAVAC, PATH_VARIABLE, RELEASE_FILE,
-        TEMPORARY_DIRECTORY, UNSHARED_TABLE,
+        CLASSPATH_SEPARATOR, COMPILER_ARGUMENTS_FILE, JAVA_VERSION_KEY, JAVAC, RELEASE_FILE, TEMPORARY_DIRECTORY,
+        UNSHARED_TABLE,
     },
+    created,
+    entries,
     fingerprint,
+    home,
+    tool,
 };
 
 struct Main;
@@ -229,15 +232,7 @@ const fn rejected(argument: &str) -> Option<&'static str> {
 }
 
 fn toolchain() -> Result<(PathBuf, Version), ActionError> {
-    let executable = |home: &Path| home.join("bin").join(JAVAC).with_extension(EXE_EXTENSION);
-    let home = env::var_os(JAVA_HOME).map(PathBuf::from).or_else(|| {
-        env::split_paths(&env::var_os(PATH_VARIABLE)?)
-            .map(|dir| dir.join(JAVAC).with_extension(EXE_EXTENSION))
-            .find(|javac| javac.is_file())
-            .and_then(|javac| fs::canonicalize(javac).ok())
-            .and_then(|javac| Some(javac.parent()?.parent()?.to_path_buf()))
-    });
-    let home = home.ok_or(ActionError::NoToolchain)?;
+    let home = home()?;
     let version = fs::read_to_string(home.join(RELEASE_FILE))
         .ok()
         .and_then(|release| {
@@ -247,9 +242,9 @@ fn toolchain() -> Result<(PathBuf, Version), ActionError> {
                 .and_then(|version| language(version.trim_matches('"')))
         })
         .ok_or_else(|| ActionError::ToolchainVersion {
-            home: executable(&home),
+            home: tool(&home, JAVAC),
         })?;
-    Ok((executable(&home), version))
+    Ok((tool(&home, JAVAC), version))
 }
 
 fn language(version: &str) -> Option<Version> {
@@ -257,25 +252,4 @@ fn language(version: &str) -> Option<Version> {
     let major = parts.next()?.parse().ok()?;
     let major = if major == 1 { parts.next()?.parse().ok()? } else { major };
     Some(Version(major))
-}
-
-fn created(directory: PathBuf) -> Result<PathBuf, ActionError> {
-    match fs::create_dir_all(&directory) {
-        Ok(()) => Ok(directory),
-        Err(source) => Err(ActionError::CreateDirectory {
-            path: directory,
-            source,
-        }),
-    }
-}
-
-fn entries(roots: Vec<Root<'_>>) -> Result<Vec<PathBuf>, ActionError> {
-    roots.into_iter().try_fold(Vec::new(), |mut entries, root| {
-        match root {
-            Root::Path(path) => entries.push(path),
-            Root::Pattern(dir, pattern) if pattern.is_path() => entries.push(dir.join(pattern.as_ref())),
-            root @ Root::Pattern(..) => entries.extend(fingerprint::files([root])?),
-        }
-        Ok(entries)
-    })
 }

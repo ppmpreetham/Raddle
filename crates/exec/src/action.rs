@@ -20,7 +20,7 @@ use super::{
     config::BUFFER,
     fingerprint,
     history::{Entry, Files, Record},
-    javac,
+    java,
     job::{Chunk, Done, Execution, Job, Message, Shared, Stream},
     operations,
 };
@@ -156,7 +156,8 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
         }
         Action::JavaCompile(compile) => {
             fingerprint::clean(dir, run.previous)?;
-            let (process, javac) = javac::command((build, session), dir, task.name().unwrap_or_default(), compile)?;
+            let (process, javac) =
+                java::javac::command((build, session), dir, task.name().unwrap_or_default(), compile)?;
             spawn(
                 (process, &javac.display()),
                 dir,
@@ -164,6 +165,28 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
                 shared,
                 |code| ActionError::Compilation { code },
             )?
+        }
+        Action::JavaExec { launch, args } => {
+            let (process, java) = java::launch::command((build, session), dir, launch, args)?;
+            spawn(
+                (process, &java.display()),
+                dir,
+                (spec.timeout(), run.node),
+                shared,
+                |code| ActionError::Exit {
+                    program: java.display().to_string(),
+                    code,
+                },
+            )?
+        }
+        Action::CreateStartScripts {
+            launch,
+            application_name,
+            executable_dir,
+            output,
+        } => {
+            fingerprint::clean(dir, run.previous)?;
+            java::scripts::write((build, session), dir, launch, (application_name, executable_dir, output))?
         }
     };
     let outcome = if did_work { Outcome::Executed } else { Outcome::UpToDate };

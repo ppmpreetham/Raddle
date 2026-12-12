@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use miette::SourceSpan;
 use serde::Deserialize;
 use strum::{Display, EnumIter, EnumString};
@@ -5,9 +7,18 @@ use toml::Spanned;
 
 use super::{
     Catalog, CatalogPlugin, LoadErrorKind,
-    config::{BUILD_RULE_DESCRIPTION, CLEAN_RULE_DESCRIPTION, DISTS_DIRECTORY, JAR_EXTENSION, LIBS_DIRECTORY},
+    config::{
+        APPLICATION_EXTENSION, BASE_EXTENSION, BUILD_RULE_DESCRIPTION, CLEAN_RULE_DESCRIPTION, DISTS_DIRECTORY,
+        JAR_EXTENSION, JAVA_EXTENSION, LIBS_DIRECTORY,
+    },
+    dependencies::JavaFile,
     error::Source,
+    file::ApplicationFile,
 };
+
+type Extension<T> = Option<Spanned<T>>;
+
+type Extensions = (Option<JavaFile>, Option<BaseFile>, Option<ApplicationFile>);
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
@@ -88,13 +99,14 @@ pub(crate) enum Plugin {
     Base,
     JvmEcosystem,
     Java,
+    Application,
 }
 
 impl Plugin {
     pub(crate) const fn rules(self) -> &'static [&'static str] {
         match self {
             Self::Base => &[CLEAN_RULE_DESCRIPTION, BUILD_RULE_DESCRIPTION],
-            Self::JvmEcosystem | Self::Java => &[],
+            Self::JvmEcosystem | Self::Java | Self::Application => &[],
         }
     }
 
@@ -103,6 +115,7 @@ impl Plugin {
             Self::Base => &[Self::Base],
             Self::JvmEcosystem => &[Self::JvmEcosystem],
             Self::Java => &[Self::Base, Self::JvmEcosystem, Self::Java],
+            Self::Application => &[Self::Base, Self::JvmEcosystem, Self::Java, Self::Application],
         }
     }
 
@@ -112,7 +125,30 @@ impl Plugin {
             | (Self::JvmEcosystem, Convention::JvmEcosystem) => true,
             (Self::Base, Convention::JvmEcosystem)
             | (Self::JvmEcosystem, Convention::CleanRule | Convention::IntegrationStatus)
-            | (Self::Java, _) => false,
+            | (Self::Java | Self::Application, _) => false,
         }
+    }
+}
+
+pub fn extensions(
+    plugins: &[Plugin],
+    (java, base, application): (Extension<JavaFile>, Extension<BaseFile>, Extension<ApplicationFile>),
+) -> Result<Extensions, (&'static str, Range<usize>)> {
+    Ok((
+        gated(java, plugins, (Plugin::Java, JAVA_EXTENSION))?,
+        gated(base, plugins, (Plugin::Base, BASE_EXTENSION))?,
+        gated(application, plugins, (Plugin::Application, APPLICATION_EXTENSION))?,
+    ))
+}
+
+fn gated<T: Default>(
+    extension: Extension<T>,
+    plugins: &[Plugin],
+    (plugin, name): (Plugin, &'static str),
+) -> Result<Option<T>, (&'static str, Range<usize>)> {
+    match (extension, plugins.contains(&plugin)) {
+        (Some(extension), false) => Err((name, extension.span())),
+        (extension, true) => Ok(Some(extension.map_or_else(T::default, Spanned::into_inner))),
+        (None, false) => Ok(None),
     }
 }
