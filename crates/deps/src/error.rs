@@ -119,13 +119,13 @@ pub enum Failure {
     Wrapped {
         selector: String,
         #[source]
-        cause: Box<Failure>,
+        cause: Box<Self>,
     },
     #[error("Failed to list versions for {module}.")]
     Listing {
         module: String,
         #[source]
-        cause: Box<Failure>,
+        cause: Box<Self>,
     },
     #[error("Could not parse POM {}: its relocations or imports never end.", .path.display())]
     Cycle { path: PathBuf },
