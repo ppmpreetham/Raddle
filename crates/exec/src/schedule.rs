@@ -107,7 +107,7 @@ impl<'a: 'p, 'p> Scheduler<'a, 'p> {
             running: 0,
             aborted: false,
             summary: Summary::default(),
-            console: Console::new(options.verbosity, nodes, recycle),
+            console: Console::new(options.log_level, nodes, recycle),
         }
     }
 
@@ -146,11 +146,7 @@ impl<'a: 'p, 'p> Scheduler<'a, 'p> {
         let outcome = match unsatisfied {
             Ok(None) => return self.execute(node, task, jobs),
             Ok(Some(reason)) => {
-                self.console.finish(node, tasks.path(task), Outcome::Skipped, None);
-                self.console.info(format_args!(
-                    "Skipping task '{}' as task onlyIf '{reason}' is false.",
-                    tasks.path(task)
-                ));
+                self.console.skip(node, tasks.path(task), reason);
                 Outcome::Skipped
             }
             Err(source) => {

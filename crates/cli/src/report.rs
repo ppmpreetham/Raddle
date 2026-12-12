@@ -9,14 +9,11 @@ use std::{
 };
 
 use miette::Result;
-use raddle_exec::{BuildFailure, Summary};
+use raddle_exec::{BuildFailure, LogLevel, Summary};
 use raddle_model::{Builtin, Path as TaskPath};
 use raddle_text::{prefixed, terse};
 
-use super::{
-    config::{CAUSE_INDENT, DIVIDER},
-    logging::LogLevel,
-};
+use super::config::{CAUSE_INDENT, DIVIDER};
 
 pub fn finish(outcome: Result<Option<Summary<'_>>>, level: LogLevel, elapsed: Duration) -> ExitCode {
     let mut stderr = io::stderr().lock();
@@ -24,10 +21,10 @@ pub fn finish(outcome: Result<Option<Summary<'_>>>, level: LogLevel, elapsed: Du
         Ok(None) => (true, None),
         Ok(Some(summary)) => {
             let statistics = level
-                .shows_lifecycle()
+                .shows(LogLevel::Lifecycle)
                 .then(|| summary.to_string())
                 .filter(|line| !line.is_empty());
-            let warned = if level.shows_warnings() {
+            let warned = if level.shows(LogLevel::Warn) {
                 write!(stderr, "{}", summary.warnings())
             } else {
                 Ok(())
@@ -50,7 +47,7 @@ pub fn finish(outcome: Result<Option<Summary<'_>>>, level: LogLevel, elapsed: Du
     };
     let status = if succeeded { "SUCCESSFUL" } else { "FAILED" };
     let result = fmt::from_fn(|f| write!(f, "\nBUILD {status} in {}", terse(elapsed)));
-    let written = match (succeeded, level.shows_lifecycle()) {
+    let written = match (succeeded, level.shows(LogLevel::Lifecycle)) {
         (false, _) => writeln!(stderr, "{result}"),
         (true, true) => writeln!(io::stdout().lock(), "{result}"),
         (true, false) => Ok(()),
@@ -67,7 +64,7 @@ pub fn finish(outcome: Result<Option<Summary<'_>>>, level: LogLevel, elapsed: Du
 
 pub fn missing_build(dir: &Path, level: LogLevel) -> io::Result<()> {
     let mut stdout = io::stdout().lock();
-    if level.shows_lifecycle() {
+    if level.shows(LogLevel::Lifecycle) {
         writeln!(stdout, "> Task {}{}", TaskPath::ROOT, Builtin::Help.name())?;
     }
     write!(stdout, "{}", raddle_help::missing_build(dir))

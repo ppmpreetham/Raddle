@@ -7,7 +7,7 @@ use std::{
     path::{MAIN_SEPARATOR, Path},
 };
 
-use raddle_exec::{Options, Verbosity, execute};
+use raddle_exec::{LogLevel, Options, execute};
 use raddle_model::{StartParameter, load};
 use raddle_plan::plan;
 use raddle_testing::{assert_fixture_snapshot, indoc, unpack};
@@ -20,7 +20,7 @@ const OPTIONS: Options = Options {
     workers: NonZeroUsize::MIN,
     keep_going: false,
     rerun: false,
-    verbosity: Verbosity::Quiet,
+    log_level: LogLevel::Quiet,
     build_cache: None,
 };
 
@@ -904,7 +904,7 @@ const ONLY_IF: &str = indoc! {r#"
 "#};
 
 #[test]
-fn only_if_skips_tasks_and_fails_on_unreadable_specs_like_gradle() {
+fn only_if_skips_tasks_and_fails_on_unreadable_files() {
     let dir = unpack(ONLY_IF).expect("fixture unpacks");
     let all = summary(dir.path(), &["all"], OPTIONS);
     let copied = fs::read_dir(dir.path().join("out"))

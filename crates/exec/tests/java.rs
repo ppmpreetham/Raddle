@@ -1,6 +1,6 @@
 use std::{borrow::Cow, error::Error, fmt::Write, fs, io::Read, iter, num::NonZeroUsize, path::Path};
 
-use raddle_exec::{Options, Verbosity, execute};
+use raddle_exec::{LogLevel, Options, execute};
 use raddle_model::{StartParameter, load};
 use raddle_plan::plan;
 use raddle_testing::{assert_fixture_snapshot, indoc, unpack};
@@ -10,7 +10,7 @@ const OPTIONS: Options = Options {
     workers: NonZeroUsize::MIN,
     keep_going: false,
     rerun: false,
-    verbosity: Verbosity::Quiet,
+    log_level: LogLevel::Quiet,
     build_cache: None,
 };
 
