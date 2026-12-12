@@ -23,3 +23,5 @@ The following types/formats are supported:
   - Closure that returns boolean and takes a single DependencyResult as a parameter.
 
 Please check the input for the DependencyInsight.dependency element.
+requested: ["dependencyInsight", "--configuration"] excluded: []
+error: Problem configuring task :dependencyInsight from command line. > No argument was provided for command-line option '--configuration' with description: 'Looks for the dependency in given configuration.'

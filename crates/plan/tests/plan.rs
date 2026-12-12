@@ -103,6 +103,7 @@ fn selection_errors_match_gradle() {
         vec![":"],
         vec![" "],
         vec!["dependencyInsight", "--dependency", " "],
+        vec!["dependencyInsight", "--configuration"],
     ];
     let out = cases
         .iter()

@@ -79,7 +79,7 @@ pub fn invocation<'t>(
             configuration: value(TaskOption::Configuration).flatten(),
         }),
         Builtin::DependencyInsight => Ok(Invocation::DependencyInsight {
-            configuration: value(TaskOption::Configuration).flatten(),
+            configuration: value(TaskOption::InsightConfiguration).flatten(),
             dependency: value(TaskOption::Dependency).flatten(),
             single_path: value(TaskOption::SinglePath).is_some(),
             all_variants: value(TaskOption::AllVariants).is_some(),

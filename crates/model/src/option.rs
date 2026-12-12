@@ -16,6 +16,7 @@ pub enum TaskOption {
     AllVariants,
     Configuration,
     Dependency,
+    InsightConfiguration,
     Property,
     Rerun,
     SinglePath,
@@ -33,7 +34,7 @@ impl TaskOption {
         match self {
             Self::All => "all",
             Self::AllVariants => "all-variants",
-            Self::Configuration => "configuration",
+            Self::Configuration | Self::InsightConfiguration => "configuration",
             Self::Dependency => "dependency",
             Self::Property => "property",
             Self::Rerun => "rerun",
@@ -49,6 +50,7 @@ impl TaskOption {
             Self::AllVariants => "Show all variants of each dependency",
             Self::Configuration => "The configuration to generate the report for.",
             Self::Dependency => "Shows the details of given dependency.",
+            Self::InsightConfiguration => "Looks for the dependency in given configuration.",
             Self::Property => "A specific property to output",
             Self::Rerun => "Causes the task to be re-run even if up-to-date.",
             Self::SinglePath => "Show at most one path to each dependency",
@@ -59,7 +61,7 @@ impl TaskOption {
     const fn takes_value(self) -> bool {
         matches!(
             self,
-            Self::Configuration | Self::Dependency | Self::Property | Self::Task
+            Self::Configuration | Self::Dependency | Self::InsightConfiguration | Self::Property | Self::Task
         )
     }
 }
@@ -207,7 +209,7 @@ impl Builtin {
             Self::Dependencies => &[TaskOption::Configuration, TaskOption::Rerun],
             Self::DependencyInsight => &[
                 TaskOption::AllVariants,
-                TaskOption::Configuration,
+                TaskOption::InsightConfiguration,
                 TaskOption::Dependency,
                 TaskOption::Rerun,
                 TaskOption::SinglePath,
