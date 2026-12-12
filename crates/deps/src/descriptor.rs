@@ -256,6 +256,7 @@ pub enum SelectionCause {
     ConflictResolution,
     Constraint,
     ByAncestor,
+    Rejection,
 }
 
 impl SelectionCause {
@@ -274,6 +275,7 @@ impl SelectionCause {
             Self::ConflictResolution => "By conflict resolution",
             Self::Constraint => "By constraint",
             Self::ByAncestor => "By ancestor",
+            Self::Rejection => "Rejection",
         }
     }
 }

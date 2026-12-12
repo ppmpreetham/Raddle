@@ -639,3 +639,29 @@ fn module_metadata_keys_follow_gradle_order() {
     .replace('\\', "/");
     assert_fixture_snapshot!(MODULE_ORDER, format!("{tree}\n{insight}\n{errors}\n"));
 }
+
+const UNMATCHED: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/a/maven-metadata.xml
+    <metadata><versioning><versions><version>1.0</version><version>1.5</version><version>2.0</version></versions></versioning></metadata>
+    --- repo/g/a/1.0/a-1.0.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1.0</version></project>
+    --- repo/g/a/1.5/a-1.5.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1.5</version></project>
+    --- repo/g/a/2.0/a-2.0.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>2.0</version></project>
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.runtime.resolution-strategy]
+    component-selection = [{ module = "g:a", reject = ["1.5"], because = "buggy" }]
+    [dependencies]
+    runtime = [{ module = "g:a:[1.0,1.9]", because = "known range" }]
+"#};
+
+#[test]
+fn insight_lists_unmatched_and_rejected_versions_like_gradle() {
+    let dir = unpack(UNMATCHED).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    assert_fixture_snapshot!(UNMATCHED, insight(&build, Some("runtime"), Some("g:a"), false));
+}

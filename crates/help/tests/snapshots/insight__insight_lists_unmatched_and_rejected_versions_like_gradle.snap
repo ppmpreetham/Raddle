@@ -1,0 +1,17 @@
+---
+source: crates/help/tests/insight.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/maven-metadata.xml\n<metadata><versioning><versions><version>1.0</version><version>1.5</version><version>2.0</version></versions></versioning></metadata>\n--- repo/g/a/1.0/a-1.0.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1.0</version></project>\n--- repo/g/a/1.5/a-1.5.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1.5</version></project>\n--- repo/g/a/2.0/a-2.0.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>2.0</version></project>\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.runtime.resolution-strategy]\ncomponent-selection = [{ module = \"g:a\", reject = [\"1.5\"], because = \"buggy\" }]\n[dependencies]\nruntime = [{ module = \"g:a:[1.0,1.9]\", because = \"known range\" }]\n"
+---
+g:a:1.0
+  Variant runtime:
+    | Attribute Name    | Provided | Requested |
+    |-------------------|----------|-----------|
+    | org.gradle.status | release  |           |
+   Selection reasons:
+      - Was requested: didn't match version 2.0 because known range
+      - Rejection: 1.5 by rule because buggy
+
+g:a:[1.0,1.9] -> 1.0
+\--- runtime
+
+A web-based, searchable dependency report is available by adding the --scan option.

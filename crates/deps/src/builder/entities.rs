@@ -89,6 +89,8 @@ pub enum Resolved<'a> {
 pub struct Choice<'a> {
     pub(super) component: ComponentKey<'a>,
     pub(super) rejected: bool,
+    pub(super) unmatched: &'a [&'a str],
+    pub(super) by_rule: &'a [(&'a str, Option<&'a str>)],
 }
 
 pub type IdResult<'a> = Result<Choice<'a>, usize>;

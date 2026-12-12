@@ -27,12 +27,27 @@ impl ResolveState<'_> {
             let by_ancestor = state
                 .selector
                 .is_some_and(|selector| self.selectors[selector].by_ancestor);
+            let choice = state
+                .selector
+                .and_then(|selector| self.selectors[selector].result)
+                .and_then(Result::ok);
             let because = self.dependency_reason(edge);
+            let because = match choice.map_or(&[][..], |choice| choice.unmatched) {
+                [] => because,
+                unmatched => Some(versions("didn't match", unmatched, because.as_deref())),
+            };
             add(match (by_ancestor, state.dependency.constraint) {
                 (true, _) => (SelectionCause::ByAncestor, because),
                 (false, true) => (SelectionCause::Constraint, because),
                 (false, false) => (SelectionCause::Requested, because),
             });
+            choice
+                .map_or(&[][..], |choice| choice.by_rule)
+                .iter()
+                .for_each(|&(version, reason)| {
+                    let because = reason.map_or_else(String::new, |reason| format!(" because {reason}"));
+                    add((SelectionCause::Rejection, Some(format!("{version} by rule{because}"))));
+                });
             if let Rule::Selected(becauses) = state.rule {
                 becauses
                     .iter()
@@ -78,4 +93,10 @@ impl ResolveState<'_> {
             ),
         }
     }
+}
+
+fn versions(verb: &str, listed: &[&str], because: Option<&str>) -> String {
+    let plural = if listed.len() > 1 { "s" } else { "" };
+    let because = because.map_or_else(String::new, |because| format!(" because {because}"));
+    format!("{verb} version{plural} {}{because}", listed.join(", "))
 }

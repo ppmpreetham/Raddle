@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use bumpalo::collections::Vec as ArenaVec;
+use raddle_model::SelectionRule;
 
 use super::{
     config::MODULE_SEPARATOR,
@@ -106,32 +107,38 @@ impl<'a> ResolveState<'a> {
                 return Ok(Choice {
                     component: self.project(project),
                     rejected: false,
+                    unmatched: &[],
+                    by_rule: &[],
                 });
             }
             Target::Module { module, version } => (module, version),
         };
-        let choice = |version: &'a str, rejected: bool| Choice {
-            component: ComponentKey::Module {
-                module: coordinates,
-                version,
-            },
-            rejected,
-        };
         match selector {
-            Selector::Exact(version) => Ok(choice(version, self.all_rejects(module, version))),
+            Selector::Exact(version) => Ok(Choice {
+                component: ComponentKey::Module {
+                    module: coordinates,
+                    version,
+                },
+                rejected: self.all_rejects(module, version),
+                unmatched: &[],
+                by_rule: &[],
+            }),
             dynamic => self
                 .choose(module, coordinates, requested, dynamic)
-                .map(|(version, rejected)| choice(version, rejected))
                 .map_err(|failure| self.fail(failure)),
         }
     }
 
-    fn rule_rejects(&self, module: Coordinates<'_>, version: &str) -> bool {
+    fn rule_rejects(&self, module: Coordinates<'a>, version: &str) -> bool {
+        self.rule_rejection(module, version).is_some()
+    }
+
+    fn rule_rejection(&self, module: Coordinates<'a>, version: &str) -> Option<&'a SelectionRule> {
         self.build
             .strategies()
             .strategy(self.root)
             .component_selection(module.group, module.name)
-            .any(|rule| {
+            .find(|rule| {
                 rule.reject
                     .iter()
                     .any(|rejected| Selector::parse(rejected).accepts(version))
@@ -206,7 +213,7 @@ impl<'a> ResolveState<'a> {
         coordinates: Coordinates<'a>,
         requested: Requested<'_>,
         selector: Selector<'_>,
-    ) -> Result<(&'a str, bool), Failure> {
+    ) -> Result<Choice<'a>, Failure> {
         let notation = || format!("{coordinates}{MODULE_SEPARATOR}{requested}");
         let mut versions = ArenaVec::new_in(self.arena);
         let mut locations = Vec::new();
@@ -251,17 +258,19 @@ impl<'a> ResolveState<'a> {
                 Some(true) if self.all_rejects(module, candidate) => {
                     rejected = rejected.or(Some(candidate));
                 }
-                Some(true) if self.rule_rejects(coordinates, candidate) => {
-                    by_rule.push(candidate);
-                    if matches!(selector, Selector::Latest(_)) {
-                        break;
+                Some(true) => match self.rule_rejection(coordinates, candidate) {
+                    Some(rule) => {
+                        by_rule.push((candidate, rule.because.as_deref()));
+                        if matches!(selector, Selector::Latest(_)) {
+                            break;
+                        }
                     }
-                }
-                Some(true) => return Ok((candidate, false)),
+                    None => return Ok(chosen((coordinates, candidate), false, unmatched, by_rule)),
+                },
             }
         }
         if !missing && let Some(candidate) = rejected {
-            return Ok((candidate, true));
+            return Ok(chosen((coordinates, candidate), true, unmatched, by_rule));
         }
         if unmatched.is_empty() && by_rule.is_empty() {
             return Err(Failure::NoVersions {
@@ -273,8 +282,22 @@ impl<'a> ResolveState<'a> {
         Err(Failure::NoMatch {
             notation: notation(),
             unmatched: unmatched.iter().map(|&version| version.to_owned()).collect(),
-            rejected: by_rule.iter().map(|&version| version.to_owned()).collect(),
+            rejected: by_rule.iter().map(|&(version, _)| version.to_owned()).collect(),
             locations,
         })
+    }
+}
+
+fn chosen<'a>(
+    (module, version): (Coordinates<'a>, &'a str),
+    rejected: bool,
+    unmatched: ArenaVec<'a, &'a str>,
+    by_rule: ArenaVec<'a, (&'a str, Option<&'a str>)>,
+) -> Choice<'a> {
+    Choice {
+        component: ComponentKey::Module { module, version },
+        rejected,
+        unmatched: unmatched.into_bump_slice(),
+        by_rule: by_rule.into_bump_slice(),
     }
 }
