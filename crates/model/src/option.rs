@@ -93,6 +93,13 @@ pub enum OptionError {
 
 impl OptionError {
     #[must_use]
+    pub fn dependency(notation: &str) -> Self {
+        Self::Invalid(format!(
+            "Cannot convert the provided notation to an object of type Spec: {notation}.\nThe following types/formats are supported:\n  - Non-empty String or CharSequence value, for example 'some-lib' or 'org.libs:some-lib'.\n  - Closure that returns boolean and takes a single DependencyResult as a parameter.\n\nPlease check the input for the DependencyInsight.dependency element."
+        ))
+    }
+
+    #[must_use]
     pub fn unknown(token: Token) -> Self {
         Self::Unknown(match token {
             Token::Long { name, .. } => format!("{PREFIX}{name}"),

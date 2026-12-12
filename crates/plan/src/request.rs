@@ -79,6 +79,18 @@ impl<'t> Requested<'t> {
                             })
                     })?;
                 }
+                if let Invocation::DependencyInsight {
+                    dependency: Some(notation),
+                    ..
+                } = invocation
+                    && notation.trim().is_empty()
+                    && let Some(&task) = selected.first()
+                {
+                    return Err(PlanError::Configuration {
+                        task: tasks.path(task).to_string(),
+                        cause: OptionError::dependency(notation),
+                    });
+                }
                 requested
                     .invocations
                     .extend(selected.iter().copied().zip(iter::repeat_n(invocation, selected.len())));

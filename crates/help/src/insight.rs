@@ -1,7 +1,7 @@
 use std::fmt::{self, Write};
 
 use raddle_deps::{Arena, ComponentId, EdgeId, Entry, Header, Insight, Requested, Row, Section};
-use raddle_model::{Build, Builtin, ProjectId};
+use raddle_model::{Build, Builtin, OptionError, ProjectId};
 use raddle_plan::NameMatcher;
 use raddle_text::forest;
 
@@ -33,10 +33,7 @@ pub fn report(
         )));
     };
     if dependency.trim().is_empty() {
-        return Ok(writeln!(
-            out,
-            "Please check the input for the DependencyInsight.dependency element."
-        )?);
+        return Err(Problem::Invalid(OptionError::dependency(dependency).to_string()));
     }
     let configurations = build.configurations();
     let candidates = configurations.of(project).map(|id| (configurations.get(id).name(), id));

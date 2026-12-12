@@ -102,6 +102,7 @@ fn selection_errors_match_gradle() {
         vec!["a::b"],
         vec![":"],
         vec![" "],
+        vec!["dependencyInsight", "--dependency", " "],
     ];
     let out = cases
         .iter()
