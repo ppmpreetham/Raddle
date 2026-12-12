@@ -15,8 +15,8 @@ mod lifecycle;
 use context::Context;
 
 use super::{
-    Builtin, ConfigurationId, Configurations, Convention, FileSource, LoadError, LoadErrorKind, Path, Plugin,
-    ProjectId, Projects, Properties, ReferenceError, Relation, Scope, TaskId, TaskSpec, Tasks,
+    Builtin, Compatibility, ConfigurationId, Configurations, Convention, FileSource, LoadError, LoadErrorKind, Path,
+    Plugin, ProjectId, Projects, Properties, ReferenceError, Relation, Scope, TaskId, TaskSpec, Tasks,
     apply::{self, TaskFiles},
     config, dependency,
     error::Source,
@@ -40,14 +40,14 @@ pub struct Declared {
     path: Column<Path>,
     drafts: Column<Draft>,
     files: Vec<TaskFile>,
-    archives: TiVec<ProjectId, Option<(BaseFile, bool)>>,
+    archives: TiVec<ProjectId, Option<(BaseFile, Option<Compatibility>)>>,
 }
 
 pub fn declare(
     projects: &Projects,
     tasks: TiVec<ProjectId, TaskFiles>,
     plugins: &TiSlice<ProjectId, Vec<Plugin>>,
-    bases: TiVec<ProjectId, Option<BaseFile>>,
+    bases: TiVec<ProjectId, Option<(BaseFile, Compatibility)>>,
 ) -> Result<Declared, LoadError> {
     let mut first = 0;
     let mut files = Vec::new();
@@ -69,7 +69,7 @@ pub fn declare(
         })?;
     let archives = bases
         .into_iter_enumerated()
-        .map(|(id, base)| base.map(|base| (base, plugins[id].contains(&Plugin::Java))))
+        .map(|(id, base)| base.map(|(base, java)| (base, plugins[id].contains(&Plugin::Java).then_some(java))))
         .collect();
     Ok(Declared {
         project,

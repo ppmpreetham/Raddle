@@ -1,11 +1,12 @@
 use typed_index_collections::TiSlice;
 
 use super::{
-    Configuration, ConfigurationFile, ConfigurationId, Failure, LoadError, LoadErrorKind, ProjectId, Projects,
-    Reference, ReferenceError, StrategyFile, Unresolved, position,
+    Configuration, ConfigurationFile, ConfigurationId, Declared, Failure, LoadError, LoadErrorKind, ProjectId,
+    Projects, Reference, ReferenceError, StrategyFile, TaskId, Unresolved, position,
 };
 
 pub type Links = TiSlice<ConfigurationId, Link>;
+type References = Vec<(Option<ConfigurationId>, Option<TaskId>)>;
 
 pub fn acyclic<'a>(
     projects: &Projects,
@@ -55,24 +56,37 @@ fn collect(id: ConfigurationId, edges: &[(ConfigurationId, ConfigurationId)], hi
         });
 }
 
-pub fn consistent(
+pub fn references(
     configurations: &TiSlice<ConfigurationId, Configuration>,
     links: &Links,
-) -> Result<Vec<Option<ConfigurationId>>, Failure> {
+    (declared, projects): (&Declared, &Projects),
+) -> Result<References, Failure> {
     links
         .iter_enumerated()
-        .map(|(id, (_, _, _, source))| {
+        .map(|(id, (_, _, _, source, target_jvm))| {
             let project = configurations[id].project;
-            source
+            let source = source
                 .as_ref()
                 .map(|source| local(configurations, project, source))
-                .transpose()
+                .transpose();
+            let target_jvm = target_jvm
+                .as_ref()
+                .map(|task| declared.task(projects, project, task))
+                .transpose();
+            source
+                .and_then(|source| Ok((source, target_jvm?)))
                 .map_err(|error| (project, error))
         })
         .collect()
 }
 
-pub type Link = (Vec<Reference>, Vec<Reference>, StrategyFile, Option<Reference>);
+pub type Link = (
+    Vec<Reference>,
+    Vec<Reference>,
+    StrategyFile,
+    Option<Reference>,
+    Option<Reference>,
+);
 
 pub fn configuration(
     project: ProjectId,
@@ -91,6 +105,7 @@ pub fn configuration(
         resolution_strategy,
         attributes,
         resolve_consistently_with,
+        target_jvm_from,
         exclude,
         ..
     } = file;
@@ -102,6 +117,7 @@ pub fn configuration(
         usage,
         attributes: attributes.into_iter().collect(),
         consistent: None,
+        target_jvm: None,
         excludes: exclude,
     };
     Ok((
@@ -111,6 +127,7 @@ pub fn configuration(
             artifacts,
             resolution_strategy.unwrap_or_default(),
             resolve_consistently_with,
+            target_jvm_from,
         ),
     ))
 }

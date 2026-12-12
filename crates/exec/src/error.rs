@@ -25,6 +25,13 @@ pub struct Predicate<'a> {
 }
 
 #[derive(Debug, Error)]
+#[error("Process 'command '{program}'' finished with non-zero exit value {code}")]
+pub struct Exited {
+    pub program: String,
+    pub code: i32,
+}
+
+#[derive(Debug, Error)]
 pub enum ActionError {
     #[error("A problem occurred starting process 'command '{program}''")]
     Start {
@@ -32,8 +39,8 @@ pub enum ActionError {
         #[source]
         source: io::Error,
     },
-    #[error("Process 'command '{program}'' finished with non-zero exit value {code}")]
-    Exit { program: String, code: i32 },
+    #[error(transparent)]
+    Exit(Exited),
     #[error("Could not read the output of process 'command '{program}''")]
     Output {
         program: String,
@@ -124,6 +131,20 @@ pub enum ActionError {
         path: PathBuf,
         #[source]
         source: io::Error,
+    },
+    #[error("Failed to store javadoc options.")]
+    JavadocOptions {
+        #[source]
+        source: io::Error,
+    },
+    #[error(
+        "Javadoc generation failed. Generated Javadoc options file (useful for troubleshooting): '{}'",
+        .options.display()
+    )]
+    Javadoc {
+        options: PathBuf,
+        #[source]
+        exit: Exited,
     },
     #[error("Could not read '{}'.", .path.display())]
     Fingerprint {

@@ -1,37 +1,31 @@
 pub mod javac;
+pub mod javadoc;
 pub mod launch;
 pub mod scripts;
 
 use std::{
-    env::{self, consts::EXE_EXTENSION},
+    ffi::OsString,
     fs,
     path::{Path, PathBuf},
+    process::Command as Process,
 };
 
 use itertools::Itertools;
 use raddle_deps::File as Root;
+use raddle_model::{Build, Toolchain};
 
-use super::{
-    ActionError,
-    config::{self, BIN_DIRECTORY, JAVA_HOME, JAVAC, PATH_VARIABLE},
-    fingerprint,
-};
+use super::{ActionError, config, config::ARGUMENTS_FILE_PREFIX, fingerprint, history::Record, operations};
 
-fn home() -> Result<PathBuf, ActionError> {
-    env::var_os(JAVA_HOME)
-        .map(PathBuf::from)
-        .or_else(|| {
-            env::split_paths(&env::var_os(PATH_VARIABLE)?)
-                .map(|dir| dir.join(JAVAC).with_extension(EXE_EXTENSION))
-                .find(|javac| javac.is_file())
-                .and_then(|javac| fs::canonicalize(javac).ok())
-                .and_then(|javac| Some(javac.parent()?.parent()?.to_path_buf()))
-        })
-        .ok_or(ActionError::NoToolchain)
+fn toolchain(build: &Build) -> Result<&Toolchain, ActionError> {
+    build.toolchain().ok_or(ActionError::NoToolchain)
 }
 
-fn tool(home: &Path, name: &str) -> PathBuf {
-    home.join(BIN_DIRECTORY).join(name).with_extension(EXE_EXTENSION)
+fn launched(executable: &Path, file: &Path) -> Process {
+    let mut argument = OsString::from(ARGUMENTS_FILE_PREFIX);
+    argument.push(file);
+    let mut process = Process::new(executable);
+    process.arg(argument);
+    process
 }
 
 fn created(directory: PathBuf) -> Result<PathBuf, ActionError> {

@@ -12,7 +12,7 @@ use scope::Scope;
 
 use super::{
     Catalog, Configuration, ConfigurationId, Configurations, Dependency, FilePattern, LoadError, LoadErrorKind,
-    Options, Path, ProjectId, Projects, ReferenceError, Repository,
+    Options, Path, ProjectId, Projects, ReferenceError, Repository, TaskId,
     dependencies::StrategyFile,
     dependencies::{
         AttributesSchemaFile, CatalogEntry, ComponentFile, ConfigurationFile, DependencyFile, DependencyNotation,
@@ -39,10 +39,10 @@ pub fn configurations(
     jvm: &[bool],
 ) -> Result<(Configurations, Strategies), LoadError> {
     let (mut configurations, links, repositories, declarations) = split(projects, files, init)?;
-    let consistent = link::consistent(&configurations, &links);
+    let consistent = link::references(&configurations, &links, (declared, projects));
     let built = links
         .into_iter_enumerated()
-        .map(|(id, (extends_from, artifacts, strategy, _))| {
+        .map(|(id, (extends_from, artifacts, strategy, _, _))| {
             let project = configurations[id].project;
             let parents = extends_from
                 .iter()
@@ -99,7 +99,10 @@ pub fn configurations(
     configurations
         .iter_mut()
         .zip(consistent)
-        .for_each(|(configuration, source)| configuration.consistent = source);
+        .for_each(|(configuration, (consistent, target_jvm))| {
+            configuration.consistent = consistent;
+            configuration.target_jvm = target_jvm;
+        });
     let count = configurations.len();
     let (links, strategies): (Vec<_>, TiVec<ConfigurationId, _>) = built
         .into_iter()

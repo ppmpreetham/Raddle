@@ -1,0 +1,15 @@
+[tasks.sourcesJar]
+type = "Jar"
+description = "Assembles a jar archive containing the main sources."
+group = "build"
+from = ["src/main/resources", "src/main/java"]
+archive-classifier = "sources"
+
+[tasks.assemble]
+depends-on = ["sourcesJar"]
+
+[configurations.sourcesElements]
+description = "sources elements for main."
+role = "consumable"
+artifacts = ["sourcesJar"]
+attributes = { "org.gradle.usage" = "java-runtime", "org.gradle.category" = "documentation", "org.gradle.dependency.bundling" = "external", "org.gradle.docstype" = "sources" }

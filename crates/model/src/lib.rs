@@ -4,16 +4,16 @@ mod action;
 mod config;
 mod dependency;
 mod error;
+mod java;
 mod load;
 mod name;
-mod option;
 mod path;
 mod project;
 mod resolution;
 mod task;
 
-pub use action::{Action, Command, Compile, FilePattern, FileSource, Launch};
-pub use config::SEPARATOR;
+pub use action::{Action, Command};
+pub use config::{RELEASE_FLAG, SEPARATOR};
 pub use dependency::{
     Addition, ArtifactSelection, AttributeRule, AttributeSchema, AttributeValue, CapabilityRequest, CapabilityRules,
     ComponentDetails, ComponentRule, Configuration, Configurations, Content, ContentMatch, ContentSpec, Credentials,
@@ -23,12 +23,15 @@ pub use dependency::{
     VersionConstraint,
 };
 pub use error::{CatalogError, LoadError, LoadErrorKind, MissingValue, NotationError, ReferenceError};
+pub(crate) use java::{Compatibility, JavaVersion};
+pub use java::{Compile, JavaTool, Javadoc, Language, Launch, StartScripts, Toolchain};
 pub use load::load;
-pub use option::{Argument, Builtin, OptionError, TaskOption, Token};
+pub use path::{FilePattern, FileSource};
 pub use path::{Path, compare_ignoring_case, compare_names, compare_paths};
 pub use project::{
     Network, Projects, Properties, Property, Scope, StartParameter, Writes, project_properties, project_property,
 };
+pub use raddle_option::{Argument, Builtin, OptionError, TaskOption, Token};
 pub use resolution::{
     CapabilityRule, CapabilitySelect, ComponentRequest, FailOn, LockMode, Locking, ResolutionStrategy, SelectionRule,
     Strategies,
@@ -51,6 +54,7 @@ pub struct Build {
     configurations: Configurations,
     strategies: Strategies,
     properties: Properties,
+    toolchain: Option<Toolchain>,
 }
 
 impl Build {
@@ -77,5 +81,19 @@ impl Build {
     #[must_use]
     pub const fn properties(&self) -> &Properties {
         &self.properties
+    }
+
+    #[must_use]
+    pub const fn toolchain(&self) -> Option<&Toolchain> {
+        self.toolchain.as_ref()
+    }
+
+    #[must_use]
+    pub fn target_jvm(&self, configuration: ConfigurationId) -> Option<u32> {
+        let task = self.configurations.get(configuration).target_jvm?;
+        let Work::Action(Action::JavaCompile(compile)) = self.tasks.spec(task).work() else {
+            return None;
+        };
+        compile.language(self.toolchain.as_ref()?).map(Language::target_jvm)
     }
 }

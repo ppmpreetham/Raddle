@@ -4,10 +4,9 @@ use std::{
     process,
 };
 
-use glob::{Pattern, PatternError};
 use serde::Deserialize;
 
-use super::{ConfigurationId, TaskId, name::TaskType};
+use super::{Compile, FilePattern, FileSource, Javadoc, Launch, StartScripts, TaskId, name::TaskType};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "Vec<String>")]
@@ -53,76 +52,6 @@ impl TryFrom<Vec<String>> for Command {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "String")]
-pub struct FilePattern {
-    text: String,
-    literal: bool,
-}
-
-impl FilePattern {
-    pub(crate) const fn path(text: String) -> Self {
-        Self { text, literal: true }
-    }
-
-    #[must_use]
-    pub const fn is_literal(&self) -> bool {
-        self.literal
-    }
-
-    #[must_use]
-    pub fn is_path(&self) -> bool {
-        self.literal || Pattern::escape(&self.text) == self.text
-    }
-}
-
-impl AsRef<str> for FilePattern {
-    fn as_ref(&self) -> &str {
-        &self.text
-    }
-}
-
-impl TryFrom<String> for FilePattern {
-    type Error = PatternError;
-
-    fn try_from(text: String) -> Result<Self, PatternError> {
-        Pattern::new(&text).map(|_| Self { text, literal: false })
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FileSource {
-    Pattern(FilePattern),
-    Outputs(TaskId),
-    Configuration(ConfigurationId),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Compile {
-    pub source: Vec<FileSource>,
-    pub classpath: Vec<FileSource>,
-    pub processors: Vec<FileSource>,
-    pub destination: FilePattern,
-    pub headers: Option<FilePattern>,
-    pub generated: Option<FilePattern>,
-    pub arguments: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Launch {
-    pub classpath: Vec<FileSource>,
-    pub main_class: Option<String>,
-    pub jvm_args: Vec<String>,
-}
-
-impl Hash for Launch {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        sources(state, &self.classpath);
-        words(state, self.main_class.iter());
-        words(state, &self.jvm_args);
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Exec(Command),
@@ -141,16 +70,9 @@ pub enum Action {
         archive: FilePattern,
     },
     JavaCompile(Compile),
-    JavaExec {
-        launch: Launch,
-        args: Vec<String>,
-    },
-    CreateStartScripts {
-        launch: Launch,
-        application_name: String,
-        executable_dir: String,
-        output: FilePattern,
-    },
+    Javadoc(Javadoc),
+    JavaExec(Launch, Vec<String>),
+    CreateStartScripts(StartScripts),
 }
 
 impl Action {
@@ -158,18 +80,18 @@ impl Action {
         match self {
             Self::Copy { from, .. } | Self::Zip { from, .. } | Self::Jar { from, .. } => from,
             Self::JavaCompile(compile) => &compile.source,
-            Self::Exec(_)
-            | Self::Clean(_)
-            | Self::Delete(_)
-            | Self::JavaExec { .. }
-            | Self::CreateStartScripts { .. } => &[],
+            Self::Javadoc(javadoc) => &javadoc.source,
+            Self::Exec(_) | Self::Clean(_) | Self::Delete(_) | Self::JavaExec(..) | Self::CreateStartScripts(_) => &[],
         }
     }
 
     pub(crate) fn inputs(&self) -> impl Iterator<Item = &FileSource> + Clone {
         let (classpath, processors): (&[FileSource], &[FileSource]) = match self {
             Self::JavaCompile(compile) => (&compile.classpath, &compile.processors),
-            Self::JavaExec { launch, .. } | Self::CreateStartScripts { launch, .. } => (&launch.classpath, &[]),
+            Self::Javadoc(javadoc) => (&javadoc.classpath, &[]),
+            Self::JavaExec(launch, _) | Self::CreateStartScripts(StartScripts { launch, .. }) => {
+                (&launch.classpath, &[])
+            }
             Self::Exec(_)
             | Self::Clean(_)
             | Self::Delete(_)
@@ -185,11 +107,14 @@ impl Action {
             Self::Copy { into: output, .. }
             | Self::Zip { archive: output, .. }
             | Self::Jar { archive: output, .. }
-            | Self::CreateStartScripts { output, .. }
             | Self::JavaCompile(Compile {
                 destination: output, ..
-            }) => Some(output),
-            Self::Exec(_) | Self::Clean(_) | Self::Delete(_) | Self::JavaExec { .. } => None,
+            })
+            | Self::Javadoc(Javadoc {
+                destination: output, ..
+            })
+            | Self::CreateStartScripts(StartScripts { output, .. }) => Some(output),
+            Self::Exec(_) | Self::Clean(_) | Self::Delete(_) | Self::JavaExec(..) => None,
         }
     }
 
@@ -202,9 +127,14 @@ impl Action {
             | Self::Zip { .. }
             | Self::Jar { .. }
             | Self::JavaCompile(_)
-            | Self::JavaExec { .. }
-            | Self::CreateStartScripts { .. } => &[],
+            | Self::Javadoc(_)
+            | Self::JavaExec(..)
+            | Self::CreateStartScripts(_) => &[],
         }
+    }
+
+    pub(crate) const fn uses_jdk(&self) -> bool {
+        matches!(self, Self::JavaCompile(_) | Self::Javadoc(_) | Self::JavaExec(..))
     }
 
     pub(crate) const fn task_type(&self) -> TaskType {
@@ -215,8 +145,9 @@ impl Action {
             Self::Zip { .. } => TaskType::Zip,
             Self::Jar { .. } => TaskType::Jar,
             Self::JavaCompile(_) => TaskType::JavaCompile,
-            Self::JavaExec { .. } => TaskType::JavaExec,
-            Self::CreateStartScripts { .. } => TaskType::CreateStartScripts,
+            Self::Javadoc(_) => TaskType::Javadoc,
+            Self::JavaExec(..) => TaskType::JavaExec,
+            Self::CreateStartScripts(_) => TaskType::CreateStartScripts,
         }
     }
 }
@@ -241,29 +172,39 @@ impl Hash for Action {
                 words(
                     state,
                     [
-                        Some(&compile.destination),
-                        compile.headers.as_ref(),
-                        compile.generated.as_ref(),
+                        Some(compile.destination.as_ref()),
+                        compile.headers.as_deref(),
+                        compile.generated.as_deref(),
                     ]
-                    .map(|directory| directory.map_or("", AsRef::as_ref)),
+                    .map(Option::unwrap_or_default),
                 );
                 words(state, &compile.arguments);
+                compile.release.hash(state);
+                compile.compatibility.hash(state);
             }
-            Self::JavaExec { launch, args } => {
-                launch.hash(state);
+            Self::Javadoc(javadoc) => {
+                sources(state, &javadoc.source);
+                sources(state, &javadoc.classpath);
+                words(state, [&javadoc.destination]);
+                javadoc.title.hash(state);
+            }
+            Self::JavaExec(launch, args) => {
+                launched(state, launch);
                 words(state, args);
             }
-            Self::CreateStartScripts {
-                launch,
-                application_name,
-                executable_dir,
-                output,
-            } => {
-                launch.hash(state);
-                words(state, [application_name.as_str(), executable_dir, output.as_ref()]);
+            Self::CreateStartScripts(start) => {
+                launched(state, &start.launch);
+                words(state, [&start.application_name, &start.executable_dir]);
+                words(state, [&start.output]);
             }
         }
     }
+}
+
+fn launched(state: &mut impl Hasher, launch: &Launch) {
+    sources(state, &launch.classpath);
+    words(state, launch.main_class.iter());
+    words(state, &launch.jvm_args);
 }
 
 fn sources(state: &mut impl Hasher, sources: &[FileSource]) {

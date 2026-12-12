@@ -2,11 +2,12 @@ use std::{fmt, slice};
 
 use bumpalo::Bump;
 use raddle_model::{
-    AttributeValue as DeclaredValue, CapabilityRequest, ConfigurationId, Exclude as DeclaredExclude, Module, ProjectId,
+    AttributeValue as DeclaredValue, Build, CapabilityRequest, ConfigurationId, Exclude as DeclaredExclude, Module,
+    ProjectId,
 };
 
 use super::{
-    config::{MODULE_SEPARATOR, WILDCARD},
+    config::{JVM_VERSION_ATTRIBUTE, MODULE_SEPARATOR, WILDCARD},
     version::Requested,
 };
 
@@ -124,6 +125,15 @@ pub fn selectors<'a>(arena: &'a Bump, requests: &'a [CapabilityRequest]) -> &'a 
         },
         CapabilityRequest::Feature(feature) => CapabilitySelector::Feature(feature),
     }))
+}
+
+pub fn configuration_attributes(build: &Build, id: ConfigurationId) -> impl Iterator<Item = Attribute<'_>> {
+    let declared = build.configurations().get(id).attributes();
+    let inferred = build
+        .target_jvm(id)
+        .filter(|_| declared.iter().all(|(name, _)| name != JVM_VERSION_ATTRIBUTE))
+        .map(|version| (JVM_VERSION_ATTRIBUTE, AttributeValue::Number(version.into())));
+    declared.iter().map(declared_attribute).chain(inferred)
 }
 
 pub fn declared_attribute((name, value): &(String, DeclaredValue)) -> Attribute<'_> {

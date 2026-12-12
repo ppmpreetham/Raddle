@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::{
-    Plugin,
+    Feature, Plugin,
     config::CLEAN_RULE_PREFIX,
     dependencies::ConfigurationFile,
     file::TaskFile,
@@ -31,14 +31,22 @@ const fn fragment(plugin: Plugin) -> &'static str {
     }
 }
 
+const fn feature(feature: Feature) -> &'static str {
+    match feature {
+        Feature::JavadocJar => include_str!("plugins/javadoc-jar.toml"),
+        Feature::SourcesJar => include_str!("plugins/sources-jar.toml"),
+    }
+}
+
 pub fn apply(
-    plugins: &[Plugin],
+    (plugins, features): (&[Plugin], impl Iterator<Item = Feature>),
     tasks: TaskFiles,
     configurations: ConfigurationFiles,
 ) -> Result<(TaskFiles, ConfigurationFiles), Name<Task>> {
     let (mut applied, mut configured) = (TaskFiles::new(), ConfigurationFiles::new());
-    plugins.iter().for_each(|&plugin| {
-        let fragment: Fragment = toml::from_str(fragment(plugin)).expect("built-in plugins are valid build fragments");
+    let fragments = plugins.iter().map(|&plugin| fragment(plugin));
+    fragments.chain(features.map(feature)).for_each(|text| {
+        let fragment: Fragment = toml::from_str(text).expect("built-in plugins are valid build fragments");
         merge(&mut configured, fragment.configurations, ConfigurationFile::configure);
         merge(&mut applied, fragment.tasks, TaskFile::configure);
     });
@@ -80,7 +88,7 @@ pub fn clean_rule(target: &str) -> Option<String> {
 mod tests {
     use strum::IntoEnumIterator;
 
-    use super::{Fragment, Plugin, clean_rule, fragment};
+    use super::{Feature, Fragment, Plugin, clean_rule, feature, fragment};
 
     #[test]
     fn built_in_plugins_parse() {
@@ -88,6 +96,11 @@ mod tests {
             toml::from_str::<Fragment>(fragment(plugin))
                 .is_ok_and(|parsed| plugin == Plugin::JvmEcosystem || !parsed.tasks.is_empty())
         }));
+        assert!(
+            [Feature::JavadocJar, Feature::SourcesJar]
+                .into_iter()
+                .all(|built| toml::from_str::<Fragment>(feature(built)).is_ok_and(|parsed| !parsed.tasks.is_empty()))
+        );
     }
 
     #[test]

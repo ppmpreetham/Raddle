@@ -18,8 +18,8 @@ use thiserror::Error;
 use toml::Spanned;
 
 use super::{
-    AttributeValue, CapabilityRequest, Credentials, Exclude, IvyRepository, IvyRoot, Module, ModuleDependency,
-    NotationError, Repository, RichVersion, config,
+    AttributeValue, CapabilityRequest, Compatibility, Credentials, Exclude, Feature, IvyRepository, IvyRoot,
+    JavaVersion, Module, ModuleDependency, NotationError, Repository, RichVersion, config,
     config::{
         DEFAULT_REPOSITORY_NAME, FLAT_DIR_NAME, GOOGLE_NAME, GOOGLE_URL, GRADLE_ARTIFACT_PATTERN, GRADLE_IVY_PATTERN,
         IVY_ARTIFACT_PATTERN, IVY_REPOSITORY_NAME, JVM_PRECEDENCE, MAVEN_CENTRAL_NAME, MAVEN_CENTRAL_URL,

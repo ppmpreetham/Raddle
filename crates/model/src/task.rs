@@ -1,18 +1,18 @@
 use std::{borrow::Cow, fmt, io, iter::Peekable, path::Path as FsPath, time::Duration};
 
 use enum_map::{Enum, EnumMap};
+use raddle_option::{self as option, Argument, OptionError, TaskOption};
 use raddle_rows::Rows;
 use serde::Deserialize;
 use strum::{EnumCount, EnumIter};
 use typed_index_collections::TiVec;
 
 use super::{
-    Builtin, Path, ProjectId, Properties, Scope, TaskId,
-    action::{Action, FilePattern, FileSource},
+    Action, Builtin, FilePattern, FileSource, Path, ProjectId, Properties, Scope, TaskId, Toolchain,
     config::{ENABLED_SPEC, HELP_GROUP, ONLY_IF_SPEC},
     error::MissingValue,
+    java,
     name::TaskType,
-    option::{self, Argument, OptionError, TaskOption},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Enum, EnumIter)]
@@ -42,37 +42,6 @@ pub(crate) enum Implementation {
     Action(Action),
     Builtin(Builtin),
     Invalid(MissingValue),
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
-pub(crate) enum OnlyIf {
-    Property {
-        property: String,
-        equals: Option<String>,
-        because: Option<String>,
-    },
-    File {
-        exists: String,
-        because: Option<String>,
-    },
-}
-
-impl OnlyIf {
-    fn reason(&self) -> &str {
-        match self {
-            Self::Property { because, .. } | Self::File { because, .. } => because.as_deref().unwrap_or(ONLY_IF_SPEC),
-        }
-    }
-
-    fn is_satisfied(&self, properties: &Properties, project: ProjectId, dir: &FsPath) -> io::Result<bool> {
-        match self {
-            Self::Property { property, equals, .. } => Ok(properties
-                .get(Scope::Project(project), property)
-                .is_some_and(|value| equals.as_deref().is_none_or(|equals| equals == value))),
-            Self::File { exists, .. } => dir.join(exists).try_exists(),
-        }
-    }
 }
 
 #[derive(Debug)]
@@ -108,13 +77,11 @@ impl TaskSpec {
 
     #[must_use]
     pub fn role(&self) -> Option<Role> {
-        if self.is_rule() {
-            return Some(Role::Destroyer);
-        }
-        match (self.destroys().next(), self.outputs().next()) {
-            (Some(_), _) => Some(Role::Destroyer),
-            (None, Some(_)) => Some(Role::Producer),
-            (None, None) => None,
+        let destroys = self.is_rule() || self.destroys().next().is_some();
+        match (destroys, self.outputs().next()) {
+            (true, _) => Some(Role::Destroyer),
+            (false, Some(_)) => Some(Role::Producer),
+            (false, None) => None,
         }
     }
 
@@ -237,11 +204,18 @@ impl TaskSpec {
         self.outputs.iter().chain(self.action().and_then(Action::outputs))
     }
 
-    pub fn destroys(&self) -> impl Iterator<Item = &FilePattern> + Clone {
+    fn destroys(&self) -> impl Iterator<Item = &FilePattern> + Clone {
         self.destroys
             .iter()
             .chain(self.action().map_or_default(Action::destroys))
     }
+}
+
+pub(crate) fn toolchain(tasks: &Tasks) -> Option<Toolchain> {
+    let jdk = tasks
+        .ids()
+        .any(|task| tasks.spec(task).action().is_some_and(Action::uses_jdk));
+    jdk.then(java::toolchain).flatten()
 }
 
 #[derive(Debug)]
@@ -291,5 +265,36 @@ impl Tasks {
     #[must_use]
     pub fn related(&self, id: TaskId, relation: Relation) -> &[TaskId] {
         self.relations[relation].get(id)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(crate) enum OnlyIf {
+    Property {
+        property: String,
+        equals: Option<String>,
+        because: Option<String>,
+    },
+    File {
+        exists: String,
+        because: Option<String>,
+    },
+}
+
+impl OnlyIf {
+    fn reason(&self) -> &str {
+        match self {
+            Self::Property { because, .. } | Self::File { because, .. } => because.as_deref().unwrap_or(ONLY_IF_SPEC),
+        }
+    }
+
+    fn is_satisfied(&self, properties: &Properties, project: ProjectId, dir: &FsPath) -> io::Result<bool> {
+        match self {
+            Self::Property { property, equals, .. } => Ok(properties
+                .get(Scope::Project(project), property)
+                .is_some_and(|value| equals.as_deref().is_none_or(|equals| equals == value))),
+            Self::File { exists, .. } => dir.join(exists).try_exists(),
+        }
     }
 }

@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::{
-    Action, FilePattern, FileSource, Implementation, Launch, MissingValue, Name, Task, TaskFile, TaskProperty, TaskType,
+    Action, FilePattern, FileSource, Implementation, Launch, MissingValue, Name, StartScripts, Task, TaskFile,
+    TaskProperty, TaskType,
     config::{EXECUTABLE_DIR, RUN_TASK, START_SCRIPTS_TASK},
 };
 
@@ -41,6 +42,20 @@ impl ApplicationFile {
     }
 }
 
+impl TaskFile {
+    pub(super) fn launching(&mut self) -> Launching {
+        Launching {
+            main_class: self.main_class.take(),
+            jvm_args: self.jvm_args.take(),
+            args: self.args.take(),
+            application_name: self.application_name.take(),
+            executable_dir: self.executable_dir.take(),
+            default_jvm_opts: self.default_jvm_opts.take(),
+            output_directory: self.output_directory.take(),
+        }
+    }
+}
+
 pub struct Launching {
     pub main_class: Option<String>,
     pub jvm_args: Option<Vec<String>>,
@@ -73,14 +88,12 @@ impl Launching {
             args,
             ..
         } = self;
-        Implementation::Action(Action::JavaExec {
-            launch: Launch {
-                classpath,
-                main_class,
-                jvm_args: jvm_args.unwrap_or_default(),
-            },
-            args: args.unwrap_or_default(),
-        })
+        let launch = Launch {
+            classpath,
+            main_class,
+            jvm_args: jvm_args.unwrap_or_default(),
+        };
+        Implementation::Action(Action::JavaExec(launch, args.unwrap_or_default()))
     }
 
     pub fn start_scripts(self, classpath: Vec<FileSource>) -> Implementation {
@@ -96,7 +109,7 @@ impl Launching {
         match (application_name, output_directory) {
             (None, _) => missing(TaskProperty::ApplicationName),
             (_, None) => missing(TaskProperty::OutputDirectory),
-            (Some(application_name), Some(output)) => Implementation::Action(Action::CreateStartScripts {
+            (Some(application_name), Some(output)) => Implementation::Action(Action::CreateStartScripts(StartScripts {
                 launch: Launch {
                     classpath,
                     main_class,
@@ -105,7 +118,7 @@ impl Launching {
                 application_name,
                 executable_dir: executable_dir.unwrap_or_else(|| EXECUTABLE_DIR.to_owned()),
                 output: FilePattern::path(output),
-            }),
+            })),
         }
     }
 }

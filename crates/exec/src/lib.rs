@@ -5,8 +5,8 @@ mod console;
 mod error;
 mod fingerprint;
 mod history;
-mod java;
 mod job;
+mod jvm;
 mod operations;
 mod outcome;
 mod readiness;
@@ -22,7 +22,7 @@ use config::STATE_DIR;
 use console::Console;
 pub use console::LogLevel;
 use error::Warning;
-pub use error::{ActionError, BuildFailure, HistoryError, Stalled, TaskFailure};
+pub use error::{ActionError, BuildFailure, Exited, HistoryError, Stalled, TaskFailure};
 use history::{Entry, Files, History};
 pub use outcome::{Outcome, Summary};
 

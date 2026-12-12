@@ -8,7 +8,7 @@ use typed_index_collections::TiVec;
 use super::{
     config::{GROUP_PROPERTY, GROUP_SEPARATOR, PROJECT_VERSION, VERSION_PROPERTY},
     declared::{ProjectVariants, configuration_excludes, declared_with, project_variants},
-    descriptor::{Attribute, CapabilitySelector, Coordinates, Dependency, Exclude, Target, declared_attribute},
+    descriptor::{Attribute, CapabilitySelector, Coordinates, Dependency, Exclude, Target, configuration_attributes},
     entities::{
         CapabilityConflicts, ComponentId, ComponentKey, ComponentState, Conflicts, EdgeId, EdgeState, ModuleId,
         ModuleKey, ModuleState, NodeId, NodeState, PlatformState, ROOT, Replacement, Resolved, Reuse, SelectorId,
@@ -54,11 +54,7 @@ impl<'a> ResolveState<'a> {
     pub fn new(build: &'a Build, arena: &'a Bump, root: ConfigurationId, locks: &'a [Dependency<'a>]) -> Self {
         let configurations = build.configurations();
         let project = configurations.get(root).project();
-        let consumer = ArenaVec::from_iter_in(
-            configurations.get(root).attributes().iter().map(declared_attribute),
-            arena,
-        )
-        .into_bump_slice();
+        let consumer = ArenaVec::from_iter_in(configuration_attributes(build, root), arena).into_bump_slice();
         Self {
             build,
             root,

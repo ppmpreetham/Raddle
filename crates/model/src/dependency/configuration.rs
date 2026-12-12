@@ -2,7 +2,7 @@ use std::fmt;
 
 use typed_index_collections::TiSlice;
 
-use super::{AttributeValue, ConfigurationId, Exclude, ProjectId, Projects};
+use super::{AttributeValue, ConfigurationId, Exclude, ProjectId, Projects, TaskId};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Usage {
@@ -21,6 +21,7 @@ pub struct Configuration {
     pub(crate) attributes: Vec<(String, AttributeValue)>,
     pub(crate) consistent: Option<ConfigurationId>,
     pub(crate) excludes: Vec<Exclude>,
+    pub(crate) target_jvm: Option<TaskId>,
 }
 
 impl Configuration {

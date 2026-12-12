@@ -1,6 +1,6 @@
 use std::{
     collections::BTreeMap,
-    fs,
+    fs, iter,
     path::{Component, Path as FsPath, PathBuf},
 };
 
@@ -8,11 +8,12 @@ use serde::Deserialize;
 use toml::Spanned;
 
 use super::{
-    BuildFile, Catalog, Declaration, DependencyFile, LoadError, LoadErrorKind, Plugin, Source, StartParameter, apply,
+    BuildFile, Catalog, Compatibility, Declaration, DependencyFile, LoadError, LoadErrorKind, Plugin, Source,
+    StartParameter, apply,
     config::{INIT_DIR, INIT_FILE, SCRIPT_EXTENSION},
     dependencies::RepositoryFile,
     duplicate,
-    plugin::{self, PluginRequest, applying},
+    plugin::{self, BaseFile, PluginRequest, applying},
     read,
 };
 
@@ -114,15 +115,17 @@ impl Loaded {
         let BuildFile {
             tasks, configurations, ..
         } = BuildFile::default();
-        let (mut tasks, configurations) = apply::apply(&self.plugins, tasks, configurations).map_err(duplicate)?;
+        let (mut tasks, configurations) =
+            apply::apply((&self.plugins[..], iter::empty()), tasks, configurations).map_err(duplicate)?;
+        plugin::application(None, &self.plugins, (&mut tasks, name)).unwrap_or_default();
         let dependencies = DependencyFile {
             configurations,
             ..DependencyFile::default()
         };
-        let (_, base, application) = plugin::extensions(&self.plugins, (None, None, None)).unwrap_or_default();
-        if let Some(application) = application {
-            application.configure(&mut tasks, name);
-        }
+        let base = self
+            .plugins
+            .contains(&Plugin::Base)
+            .then(|| (BaseFile::default(), Compatibility::default()));
         Ok((
             (Vec::new(), Vec::new()),
             (self.plugins().to_vec(), base),

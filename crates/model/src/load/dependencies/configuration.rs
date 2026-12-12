@@ -5,7 +5,7 @@ use serde::Deserialize;
 use toml::Spanned;
 
 use super::{
-    AttributeValue, ConfigurationNoun, Exclude, Name, StrategyFile, Usage,
+    AttributeValue, Compatibility, ConfigurationNoun, Exclude, Feature, JavaVersion, Name, StrategyFile, Usage,
     config::{COMPILE_CLASSPATH, RUNTIME_CLASSPATH, TEST_COMPILE_CLASSPATH, TEST_RUNTIME_CLASSPATH},
 };
 
@@ -20,6 +20,30 @@ pub enum Consistency {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct JavaFile {
     pub consistent_resolution: Option<Consistency>,
+    source_compatibility: Option<JavaVersion>,
+    target_compatibility: Option<JavaVersion>,
+    #[serde(default)]
+    with_javadoc_jar: bool,
+    #[serde(default)]
+    with_sources_jar: bool,
+}
+
+impl JavaFile {
+    pub(crate) const fn compatibility(&self) -> Compatibility {
+        Compatibility {
+            source: self.source_compatibility,
+            target: self.target_compatibility,
+        }
+    }
+
+    pub(crate) fn features(&self) -> impl Iterator<Item = Feature> {
+        [
+            (Feature::JavadocJar, self.with_javadoc_jar),
+            (Feature::SourcesJar, self.with_sources_jar),
+        ]
+        .into_iter()
+        .filter_map(|(feature, enabled)| enabled.then_some(feature))
+    }
 }
 
 impl Consistency {
@@ -91,6 +115,7 @@ pub struct ConfigurationFile {
     pub resolve_consistently_with: Option<Spanned<String>>,
     #[serde(default)]
     pub exclude: Vec<Exclude>,
+    pub target_jvm_from: Option<Spanned<String>>,
 }
 
 impl ConfigurationFile {
@@ -108,6 +133,7 @@ impl ConfigurationFile {
             attributes,
             resolve_consistently_with,
             exclude,
+            target_jvm_from,
         } = configuration;
         self.description = description.or(self.description);
         self.extends_from.extend(extends_from);
@@ -121,6 +147,7 @@ impl ConfigurationFile {
         self.attributes.extend(attributes);
         self.resolve_consistently_with = resolve_consistently_with.or(self.resolve_consistently_with);
         self.exclude.extend(exclude);
+        self.target_jvm_from = target_jvm_from.or(self.target_jvm_from);
         self
     }
 

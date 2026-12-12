@@ -19,11 +19,14 @@ pub enum TaskProperty {
     From,
     Into,
     Archive,
+    #[strum(serialize = "archiveClassifier")]
+    ArchiveClassifier,
     Source,
     Classpath,
     #[strum(serialize = "destinationDirectory")]
     DestinationDirectory,
     Options,
+    Title,
     #[strum(serialize = "mainClass")]
     MainClass,
     #[strum(serialize = "jvmArgs")]
@@ -48,6 +51,7 @@ pub enum TaskType {
     Zip,
     Jar,
     JavaCompile,
+    Javadoc,
     JavaExec,
     CreateStartScripts,
 }
@@ -62,6 +66,7 @@ impl TaskType {
             Self::Zip => "raddle.Zip",
             Self::Jar => "raddle.Jar",
             Self::JavaCompile => "raddle.JavaCompile",
+            Self::Javadoc => "raddle.Javadoc",
             Self::JavaExec => "raddle.JavaExec",
             Self::CreateStartScripts => "raddle.CreateStartScripts",
         }
@@ -73,12 +78,23 @@ impl TaskType {
             Self::Exec => &[TaskProperty::Command],
             Self::Delete => &[TaskProperty::Delete],
             Self::Copy => &[TaskProperty::From, TaskProperty::Into],
-            Self::Zip | Self::Jar => &[TaskProperty::From, TaskProperty::Archive],
+            Self::Zip => &[TaskProperty::From, TaskProperty::Archive],
+            Self::Jar => &[
+                TaskProperty::From,
+                TaskProperty::Archive,
+                TaskProperty::ArchiveClassifier,
+            ],
             Self::JavaCompile => &[
                 TaskProperty::Source,
                 TaskProperty::Classpath,
                 TaskProperty::DestinationDirectory,
                 TaskProperty::Options,
+            ],
+            Self::Javadoc => &[
+                TaskProperty::Source,
+                TaskProperty::Classpath,
+                TaskProperty::DestinationDirectory,
+                TaskProperty::Title,
             ],
             Self::JavaExec => &[
                 TaskProperty::Classpath,

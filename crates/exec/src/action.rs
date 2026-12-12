@@ -16,12 +16,12 @@ use raddle_plan::NodeId;
 use wait_timeout::ChildExt;
 
 use super::{
-    ActionError, Outcome, TaskFailure, cache,
+    ActionError, Exited, Outcome, TaskFailure, cache,
     config::BUFFER,
     fingerprint,
     history::{Entry, Files, Record},
-    java,
     job::{Chunk, Done, Execution, Job, Message, Shared, Stream},
+    jvm::{javac, javadoc, launch, scripts},
     operations,
 };
 
@@ -142,9 +142,11 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
             dir,
             (spec.timeout(), run.node),
             shared,
-            |code| ActionError::Exit {
-                program: command.to_string(),
-                code,
+            |code| {
+                ActionError::Exit(Exited {
+                    program: command.to_string(),
+                    code,
+                })
             },
         )?,
         Action::Delete(paths) => operations::delete(dir, paths)?,
@@ -166,28 +168,31 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
                 |code| ActionError::Compilation { code },
             )?
         }
-        Action::JavaExec { launch, args } => {
-            let (process, java) = java::launch::command((build, session), dir, launch, args)?;
-            spawn(
-                (process, &java.display()),
-                dir,
-                (spec.timeout(), run.node),
-                shared,
-                |code| ActionError::Exit {
-                    program: java.display().to_string(),
+        Action::Javadoc(javadoc) => {
+            let (process, executable, options) =
+                javadoc::command((build, session), dir, task.name().unwrap_or_default(), javadoc)?;
+            let program = executable.display();
+            spawn((process, &program), dir, (spec.timeout(), run.node), shared, |code| {
+                ActionError::Javadoc {
+                    options,
+                    exit: Exited {
+                        program: program.to_string(),
+                        code,
+                    },
+                }
+            })?
+        }
+        Action::JavaExec(java, args) => {
+            let (process, executable) = launch::command((build, session), dir, java, args)?;
+            let program = executable.display();
+            spawn((process, &program), dir, (spec.timeout(), run.node), shared, |code| {
+                ActionError::Exit(Exited {
+                    program: program.to_string(),
                     code,
-                },
-            )?
+                })
+            })?
         }
-        Action::CreateStartScripts {
-            launch,
-            application_name,
-            executable_dir,
-            output,
-        } => {
-            fingerprint::clean(dir, run.previous)?;
-            java::scripts::write((build, session), dir, launch, (application_name, executable_dir, output))?
-        }
+        Action::CreateStartScripts(start) => scripts::write((build, session), (dir, run.previous), start)?,
     };
     let outcome = if did_work { Outcome::Executed } else { Outcome::UpToDate };
     let execution = record(run, inputs, outcome, shared.files)?;

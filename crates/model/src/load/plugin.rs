@@ -1,5 +1,6 @@
 use std::ops::Range;
 
+use itertools::Itertools;
 use miette::SourceSpan;
 use serde::Deserialize;
 use strum::{Display, EnumIter, EnumString};
@@ -7,18 +8,14 @@ use toml::Spanned;
 
 use super::{
     Catalog, CatalogPlugin, LoadErrorKind,
+    apply::TaskFiles,
     config::{
-        APPLICATION_EXTENSION, BASE_EXTENSION, BUILD_RULE_DESCRIPTION, CLEAN_RULE_DESCRIPTION, DEFAULT_STATUS,
-        DISTS_DIRECTORY, INTEGRATION_STATUS, JAR_EXTENSION, JAVA_EXTENSION, LIBS_DIRECTORY,
+        APPLICATION_EXTENSION, ARCHIVE_NAME_SEPARATOR, BUILD_RULE_DESCRIPTION, CLEAN_RULE_DESCRIPTION, DEFAULT_STATUS,
+        DISTS_DIRECTORY, INTEGRATION_STATUS, JAR_EXTENSION, LIBS_DIRECTORY,
     },
-    dependencies::JavaFile,
     error::Source,
     file::ApplicationFile,
 };
-
-type Extension<T> = Option<Spanned<T>>;
-
-type Extensions = (Option<JavaFile>, Option<BaseFile>, Option<ApplicationFile>);
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
@@ -29,18 +26,21 @@ pub struct BaseFile {
 }
 
 impl BaseFile {
-    pub(crate) fn archive(&self, (name, version): (&str, Option<&str>), extension: &str, java: bool) -> String {
+    pub(crate) fn archive(
+        &self,
+        (name, version): (&str, Option<&str>),
+        (extension, classifier): (&str, Option<&str>),
+        java: bool,
+    ) -> String {
         let directory = if java && extension == JAR_EXTENSION {
             self.libs_directory.as_deref().unwrap_or(LIBS_DIRECTORY)
         } else {
             self.dists_directory.as_deref().unwrap_or(DISTS_DIRECTORY)
         };
         let name = self.archives_name.as_deref().unwrap_or(name);
-        let separator = if name.is_empty() { "" } else { "-" };
-        match version.filter(|version| !version.is_empty()) {
-            Some(version) => format!("{directory}/{name}{separator}{version}.{extension}"),
-            None => format!("{directory}/{name}.{extension}"),
-        }
+        let parts = [Some(name), version, classifier].into_iter().flatten();
+        let parts = parts.filter(|part| !part.is_empty()).format(ARCHIVE_NAME_SEPARATOR);
+        format!("{directory}/{parts}.{extension}")
     }
 }
 
@@ -91,6 +91,12 @@ pub(crate) enum Convention {
     CleanRule,
     IntegrationStatus,
     JvmEcosystem,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Feature {
+    JavadocJar,
+    SourcesJar,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumString, EnumIter, Display)]
@@ -150,25 +156,17 @@ pub fn status(plugins: &[Plugin]) -> &'static str {
     }
 }
 
-pub fn extensions(
+pub fn application(
+    extension: Option<Spanned<ApplicationFile>>,
     plugins: &[Plugin],
-    (java, base, application): (Extension<JavaFile>, Extension<BaseFile>, Extension<ApplicationFile>),
-) -> Result<Extensions, (&'static str, Range<usize>)> {
-    Ok((
-        gated(java, plugins, (Plugin::Java, JAVA_EXTENSION))?,
-        gated(base, plugins, (Plugin::Base, BASE_EXTENSION))?,
-        gated(application, plugins, (Plugin::Application, APPLICATION_EXTENSION))?,
-    ))
-}
-
-fn gated<T: Default>(
-    extension: Extension<T>,
-    plugins: &[Plugin],
-    (plugin, name): (Plugin, &'static str),
-) -> Result<Option<T>, (&'static str, Range<usize>)> {
-    match (extension, plugins.contains(&plugin)) {
-        (Some(extension), false) => Err((name, extension.span())),
-        (extension, true) => Ok(Some(extension.map_or_else(T::default, Spanned::into_inner))),
-        (None, false) => Ok(None),
+    (tasks, project): (&mut TaskFiles, &str),
+) -> Result<(), (&'static str, Range<usize>)> {
+    match (extension, plugins.contains(&Plugin::Application)) {
+        (Some(extension), false) => Err((APPLICATION_EXTENSION, extension.span())),
+        (extension, true) => {
+            extension.map_or_default(Spanned::into_inner).configure(tasks, project);
+            Ok(())
+        }
+        (None, false) => Ok(()),
     }
 }

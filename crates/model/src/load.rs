@@ -26,15 +26,17 @@ use catalog::CatalogFile;
 use dependencies::DependencyFile;
 use file::{BuildFile, SettingsFile};
 use init::{Init, Loaded};
-use plugin::{BaseFile, Convention, Plugin};
+use plugin::{BaseFile, Convention, Feature, Plugin};
+use toml::Spanned;
 
 use super::{
-    AttributeValue, Build, Builtin, CapabilityRequest, CatalogError, Configuration, ConfigurationId, Configurations,
-    Credentials, Exclude, FilePattern, FileSource, IvyRepository, IvyRoot, LoadError, LoadErrorKind, Module,
-    ModuleDependency, NotationError, Path, ProjectId, Projects, Properties, Property, ReferenceError, Relation,
-    Repository, Scope, StartParameter, TaskId, TaskSpec, Tasks, action,
+    Action, AttributeValue, Build, Builtin, CapabilityRequest, CatalogError, Command, Compatibility, Compile,
+    Configuration, ConfigurationId, Configurations, Credentials, Exclude, FilePattern, FileSource, IvyRepository,
+    IvyRoot, JavaVersion, Javadoc, LoadError, LoadErrorKind, Module, ModuleDependency, NotationError, Path, ProjectId,
+    Projects, Properties, Property, ReferenceError, Relation, Repository, Scope, StartParameter, TaskId, TaskSpec,
+    Tasks,
     config::{
-        self, BUILD_FILE, CATALOG_FILE, DESCRIPTION, GROUP, SETTINGS_FILE, VERSION,
+        self, BASE_EXTENSION, BUILD_FILE, CATALOG_FILE, DESCRIPTION, GROUP, JAVA_EXTENSION, SETTINGS_FILE, VERSION,
     },
     dependency::{
         self, Catalog, CatalogPlugin, CatalogVersion, Dependency, Library, Options, RichVersion, VersionConstraint,
@@ -94,6 +96,7 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
     Ok((
         Build {
             projects,
+            toolchain: task::toolchain(&tasks),
             tasks,
             configurations,
             strategies,
@@ -126,16 +129,14 @@ struct Declarations {
     assigned: TiVec<ProjectId, Vec<Property>>,
     plugins: TiVec<ProjectId, Vec<Plugin>>,
     sources: TiVec<ProjectId, Option<Source>>,
-    bases: TiVec<ProjectId, Option<BaseFile>>,
+    bases: TiVec<ProjectId, Option<(BaseFile, Compatibility)>>,
     tasks: TiVec<ProjectId, TaskFiles>,
     dependencies: TiVec<ProjectId, DependencyFile>,
 }
 
 fn documents(layout: &project::Layout, catalog: &Catalog, init: &Loaded) -> Result<Declarations, LoadError> {
     layout
-        .dirs()
-        .iter()
-        .zip(layout.names())
+        .named()
         .map(|(dir, name)| {
             read::<BuildFile>(&dir.join(BUILD_FILE))
                 .and_then(|file| file.map_or_else(|| init.bare(name), |file| declaration(file, (catalog, name), init)))
@@ -157,7 +158,7 @@ fn documents(layout: &project::Layout, catalog: &Catalog, init: &Loaded) -> Resu
 
 type Declaration = (
     (Vec<String>, Vec<Property>),
-    (Vec<Plugin>, Option<BaseFile>),
+    (Vec<Plugin>, Option<(BaseFile, Compatibility)>),
     Option<Source>,
     TaskFiles,
     DependencyFile,
@@ -200,15 +201,16 @@ fn declaration(
         });
     match plugins {
         Ok(plugins) => {
-            let (mut tasks, mut configurations) = apply::apply(&plugins, tasks, configurations).map_err(duplicate)?;
-            let (java, base, application) = match plugin::extensions(&plugins, (java, base, application)) {
-                Ok(extensions) => extensions,
-                Err((extension, span)) => return Err(unresolved(extension, span, source)),
-            };
-            if let Some(application) = application {
-                application.configure(&mut tasks, name);
+            if let Some(java) = java.as_ref().filter(|_| !plugins.contains(&Plugin::Java)) {
+                return Err(extension(JAVA_EXTENSION, java.span(), source));
             }
-            if let Some(consistency) = java.and_then(|java| java.consistent_resolution) {
+            let java = java.map_or_default(Spanned::into_inner);
+            let features = (&plugins[..], java.features());
+            let (mut tasks, mut configurations) = apply::apply(features, tasks, configurations).map_err(duplicate)?;
+            if let Err((missing, span)) = plugin::application(application, &plugins, (&mut tasks, name)) {
+                return Err(extension(missing, span, source));
+            }
+            if let Some(consistency) = java.consistent_resolution {
                 consistency.apply(&mut configurations);
             }
             let dependencies = DependencyFile {
@@ -227,6 +229,11 @@ fn declaration(
                 .into_iter()
                 .filter_map(|(name, value)| Some((name.to_owned(), value?)))
                 .collect();
+            let base = match (base, plugins.contains(&Plugin::Base)) {
+                (Some(base), false) => return Err(extension(BASE_EXTENSION, base.span(), source)),
+                (base, true) => Some((base.map_or_default(Spanned::into_inner), java.compatibility())),
+                (None, false) => None,
+            };
             Ok((
                 (default_tasks, assigned),
                 (plugins, base),
@@ -239,7 +246,7 @@ fn declaration(
     }
 }
 
-fn unresolved(name: &str, span: Range<usize>, src: Source) -> LoadError {
+fn extension(name: &str, span: Range<usize>, src: Source) -> LoadError {
     LoadErrorKind::UnresolvedReference {
         name: name.to_owned(),
         src,

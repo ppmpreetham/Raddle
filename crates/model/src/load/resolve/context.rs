@@ -1,7 +1,8 @@
 use typed_index_collections::TiSlice;
 
 use super::{
-    BaseFile, ConfigurationId, Configurations, Path, ProjectId, Projects, Properties, ReferenceError, Scope, TaskId,
+    BaseFile, Compatibility, ConfigurationId, Configurations, Path, ProjectId, Projects, Properties, ReferenceError,
+    Scope, TaskId,
     config::{DEFAULT_VERSION, VERSION},
     file::{Reference, Resolve, Unresolved},
     located_reference, task,
@@ -14,7 +15,15 @@ pub struct Context<'a> {
     pub path: &'a TiSlice<TaskId, Path>,
     pub configurations: &'a Configurations,
     pub owner: ProjectId,
-    pub archives: Option<&'a (BaseFile, bool)>,
+    pub archives: Option<&'a (BaseFile, Option<Compatibility>)>,
+}
+
+impl Context<'_> {
+    fn version(&self) -> Option<&str> {
+        self.properties
+            .get(Scope::Project(self.owner), VERSION)
+            .filter(|&version| version != DEFAULT_VERSION)
+    }
 }
 
 impl Resolve for Context<'_> {
@@ -25,13 +34,20 @@ impl Resolve for Context<'_> {
         )
     }
 
-    fn archive(&self, extension: &str) -> Option<String> {
+    fn archive(&self, extension: &str, classifier: Option<&str>) -> Option<String> {
         let (base, java) = self.archives?;
-        let version = self
-            .properties
-            .get(Scope::Project(self.owner), VERSION)
-            .filter(|&version| version != DEFAULT_VERSION);
-        Some(base.archive((self.projects.name(self.owner), version), extension, *java))
+        let name = (self.projects.name(self.owner), self.version());
+        Some(base.archive(name, (extension, classifier), java.is_some()))
+    }
+
+    fn compatibility(&self) -> Compatibility {
+        self.archives.and_then(|(_, java)| *java).unwrap_or_default()
+    }
+
+    fn api_title(&self) -> String {
+        let name = self.projects.name(self.owner);
+        self.version()
+            .map_or_else(|| format!("{name} API"), |version| format!("{name} {version} API"))
     }
 
     fn configuration(&self, reference: &Reference) -> Result<ConfigurationId, Unresolved> {

@@ -10,7 +10,7 @@ use std::{
 use std::os::unix::fs::PermissionsExt;
 
 use raddle_deps::Session;
-use raddle_model::{Build, FilePattern, Launch};
+use raddle_model::{Build, StartScripts};
 
 #[cfg(unix)]
 use super::config::EXECUTABLE_MODE;
@@ -21,6 +21,7 @@ use super::{
         UNIX_HOME, UNIX_NEWLINE, UNIX_PATH_SEPARATOR, UNIX_SEPARATOR, WINDOWS_HOME, WINDOWS_NEWLINE,
         WINDOWS_PATH_SEPARATOR, WINDOWS_SEPARATOR,
     },
+    Record,
     created,
     entries,
     fingerprint,
@@ -119,10 +120,16 @@ impl Write for Lines<'_> {
 
 pub fn write(
     context: (&Build, &Session),
-    dir: &Path,
-    launch: &Launch,
-    (name, executable_dir, output): (&str, &str, &FilePattern),
+    (dir, previous): (&Path, Option<&Record>),
+    start: &StartScripts,
 ) -> Result<bool, ActionError> {
+    let StartScripts {
+        launch,
+        application_name: name,
+        executable_dir,
+        output,
+    } = start;
+    fingerprint::clean(dir, previous)?;
     let classpath = entries(fingerprint::roots(context, dir, &launch.classpath)?)?;
     let output = created(dir.join(output.as_ref()))?;
     let details = Details {

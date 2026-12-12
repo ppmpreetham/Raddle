@@ -17,9 +17,8 @@ use serde::Deserialize;
 use toml::Spanned;
 
 use super::{
-    ConfigurationId, ReferenceError, Relation, TaskId, TaskSpec,
-    action::{Action, Command, Compile, FilePattern, FileSource, Launch},
-    config,
+    Action, Command, Compatibility, Compile, ConfigurationId, FilePattern, FileSource, Javadoc, Launch, ReferenceError,
+    Relation, StartScripts, TaskId, TaskSpec, config,
     dependencies::{
         AttributesSchemaFile, ComponentFile, ConfigurationFile, DependencyNotation, ExclusiveFile, JavaFile,
         LockingFile, ModuleFile, RepositoryFile, TransformFile,
@@ -91,7 +90,11 @@ pub trait Resolve {
 
     fn configuration(&self, reference: &Reference) -> Result<ConfigurationId, Unresolved>;
 
-    fn archive(&self, extension: &str) -> Option<String>;
+    fn archive(&self, extension: &str, classifier: Option<&str>) -> Option<String>;
+
+    fn compatibility(&self) -> Compatibility;
+
+    fn api_title(&self) -> String;
 }
 
 #[derive(Debug, Deserialize)]
@@ -106,10 +109,12 @@ pub struct TaskFile {
     from: Option<Vec<FileNotation<String>>>,
     into: Option<String>,
     archive: Option<String>,
+    archive_classifier: Option<String>,
     source: Option<Vec<FileNotation<FilePattern>>>,
     classpath: Option<Vec<FileNotation<String>>>,
     destination_directory: Option<String>,
     options: Option<OptionsFile>,
+    title: Option<String>,
     main_class: Option<String>,
     jvm_args: Option<Vec<String>>,
     args: Option<Vec<String>>,
@@ -157,10 +162,12 @@ impl TaskFile {
             from,
             into,
             archive,
+            archive_classifier,
             source,
             classpath,
             destination_directory,
             options,
+            title,
             main_class,
             jvm_args,
             args,
@@ -188,6 +195,7 @@ impl TaskFile {
         self.from = extended(self.from, from);
         self.into = into.or(self.into);
         self.archive = archive.or(self.archive);
+        self.archive_classifier = archive_classifier.or(self.archive_classifier);
         self.source = extended(self.source, source);
         self.classpath = classpath.or(self.classpath);
         self.destination_directory = destination_directory.or(self.destination_directory);
@@ -195,6 +203,7 @@ impl TaskFile {
             (Some(base), Some(more)) => Some(base.configure(more)),
             (base, more) => more.or(base),
         };
+        self.title = title.or(self.title);
         self.main_class = main_class.or(self.main_class);
         self.jvm_args = jvm_args.or(self.jvm_args);
         self.args = args.or(self.args);
