@@ -35,11 +35,13 @@ Could not resolve all files for configuration ':plain'.
         - Variant 'apiElements' capability 'g:lib:1':
             - Unmatched attributes:
                 - Provides org.gradle.category 'library' but the consumer didn't ask for it
+                - Provides org.gradle.status 'integration' but the consumer didn't ask for it
                 - Provides org.gradle.usage 'java-api' but the consumer didn't ask for it
         - Variant 'runtimeElements' capability 'g:lib:1':
             - Unmatched attributes:
                 - Provides org.gradle.category 'library' but the consumer didn't ask for it
                 - Provides org.gradle.libraryelements 'jar' but the consumer didn't ask for it
+                - Provides org.gradle.status 'integration' but the consumer didn't ask for it
                 - Provides org.gradle.usage 'java-runtime' but the consumer didn't ask for it
 
 runtime: 2 files

@@ -8,23 +8,26 @@ Selected Variant(s)
 -------------------
 
   Variant runtimeElements:
-    | Attribute Name   | Provided     | Requested    |
-    |------------------|--------------|--------------|
-    | org.gradle.usage | java-runtime | java-runtime |
+    | Attribute Name    | Provided     | Requested    |
+    |-------------------|--------------|--------------|
+    | org.gradle.status | integration  |              |
+    | org.gradle.usage  | java-runtime | java-runtime |
 
 ---------------------
 Unselected Variant(s)
 ---------------------
 
   Variant apiElements:
-    | Attribute Name   | Provided | Requested    |
-    |------------------|----------|--------------|
-    | org.gradle.usage | java-api | java-runtime |
+    | Attribute Name    | Provided    | Requested    |
+    |-------------------|-------------|--------------|
+    | org.gradle.status | integration |              |
+    | org.gradle.usage  | java-api    | java-runtime |
 
   Variant sourcesElements:
     | Attribute Name      | Provided     | Requested    |
     |---------------------|--------------|--------------|
     | org.gradle.docstype | sources      |              |
+    | org.gradle.status   | integration  |              |
     | org.gradle.usage    | java-runtime | java-runtime |
 
 

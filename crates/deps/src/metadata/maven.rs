@@ -61,6 +61,7 @@ pub fn pom<'a>(
                 relocated: true,
                 descriptors: ArenaVec::from_iter_in(descriptors.iter().chain(relocated.descriptors).copied(), arena)
                     .into_bump_slice(),
+                attributes: relocated.attributes,
                 variants: relocated.variants,
             }));
         }
@@ -93,6 +94,7 @@ pub fn pom<'a>(
             maven: Some(arena.alloc_slice_copy(&[(relocation, RUNTIME_SCOPES[0])])),
             relocated: true,
             descriptors,
+            attributes: &[],
             variants: &[],
         }));
     }
@@ -114,6 +116,7 @@ pub fn pom<'a>(
         maven: Some(maven),
         relocated: false,
         descriptors,
+        attributes: &[],
         variants: &[],
     }))
 }

@@ -561,3 +561,68 @@ fn project_variant_fallbacks_follow_gradle() {
     let out = [render(":java", false), render(":legacy", true), render(":bare", false)].join("\n");
     assert_fixture_snapshot!(PROJECT_FALLBACKS, out);
 }
+
+const MODULE_ORDER: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/a/1/a-1.pom
+    <project>
+      <!-- do_not_remove: published-with-gradle-metadata -->
+      <groupId>g</groupId><artifactId>a</artifactId><version>1</version>
+    </project>
+    --- repo/g/a/1/a-1.module
+    {
+      "formatVersion": "1.1",
+      "component": { "group": "g", "module": "a", "version": "1", "attributes": { "org.gradle.status": "release", "custom": "kept" } },
+      "variants": [
+        {
+          "name": "runtime",
+          "attributes": { "org.gradle.usage": "java-runtime" },
+          "available-at": { "url": "../../b/1/b-1.module", "group": "g", "module": "b", "version": "1" },
+          "dependencies": [{ "group": "g", "module": "c", "version": { "requires": "1" } }]
+        }
+      ]
+    }
+    --- repo/g/c/1/c-1.pom
+    <project><groupId>g</groupId><artifactId>c</artifactId><version>1</version></project>
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.runtime]
+    attributes = { "org.gradle.usage" = "java-runtime" }
+    [dependencies]
+    runtime = ["g:a:1"]
+"#};
+
+#[test]
+fn module_metadata_keys_follow_gradle_order() {
+    let dir = unpack(MODULE_ORDER).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let tree = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::Dependencies {
+            configuration: Some("runtime"),
+        },
+    );
+    let insight = insight(&build, Some("runtime"), Some("g:a"), false);
+    let module = dir.path().join("repo/g/a/1/a-1.module");
+    let errors = [
+        "{}",
+        r#"{ "component": {}, "formatVersion": "1.1" }"#,
+        r#"{ "formatVersion": 1.1 }"#,
+    ]
+    .map(|text| {
+        std::fs::write(&module, text).expect("module rewrites");
+        let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+        let id = build
+            .configurations()
+            .of(Projects::ROOT)
+            .next()
+            .expect("runtime exists");
+        raddle_deps::files(&build, id).map_or_else(|error| error.to_string(), |_| String::new())
+    })
+    .join("\n")
+    .replace(&*dir.path().to_string_lossy(), "<dir>")
+    .replace('\\', "/");
+    assert_fixture_snapshot!(MODULE_ORDER, format!("{tree}\n{insight}\n{errors}\n"));
+}

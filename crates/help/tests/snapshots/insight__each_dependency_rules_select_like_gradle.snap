@@ -22,7 +22,9 @@ versions
 
 g:a:3
   Variant runtime:
-
+    | Attribute Name    | Provided | Requested |
+    |-------------------|----------|-----------|
+    | org.gradle.status | release  |           |
    Selection reasons:
       - Selected by rule: security
 
@@ -35,7 +37,9 @@ g:a:2 -> 3
 
 n:a:5
   Variant runtime:
-
+    | Attribute Name    | Provided | Requested |
+    |-------------------|----------|-----------|
+    | org.gradle.status | release  |           |
    Selection reasons:
       - Selected by rule: pinned
       - Selected by rule
@@ -46,7 +50,9 @@ g:a:1 -> n:a:5
 
 g:a:3
   Variant runtime:
-
+    | Attribute Name    | Provided | Requested |
+    |-------------------|----------|-----------|
+    | org.gradle.status | release  |           |
    Selection reasons:
       - Selected by rule: pinned
       - Forced

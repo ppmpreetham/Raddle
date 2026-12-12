@@ -122,6 +122,7 @@ fn parse<'a, 'd>(
         maven: None,
         relocated: false,
         descriptors: &[],
+        attributes: &[],
         variants: ArenaVec::from_iter_in(variants, arena).into_bump_slice(),
     }))
 }
@@ -167,6 +168,7 @@ pub fn read<'a>(
     let metadata = parse(arena, &scratch, &documents, index, coordinates).map_err(|error| failed(error.to_string()))?;
     Ok(arena.alloc(Metadata {
         descriptors: descriptors.into_bump_slice(),
+        attributes: &[],
         ..*metadata
     }))
 }

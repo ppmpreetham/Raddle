@@ -4,7 +4,9 @@ description: "--- settings.toml\nname = \"demo\"\ninclude = [\"lib\"]\n--- gradl
 ---
 g:a:1
   Variant runtime:
-
+    | Attribute Name    | Provided | Requested |
+    |-------------------|----------|-----------|
+    | org.gradle.status | release  |           |
    Selection reasons:
       - Was requested: the catalog pins it
 

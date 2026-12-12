@@ -222,3 +222,5 @@ pub(crate) const CAUSE_INDENT: &str = "                              ";
 pub(crate) const GROUP_PROPERTY: &str = "group";
 pub(crate) const VERSION_PROPERTY: &str = "version";
 pub const NOTATION_CAPACITY: usize = 128;
+pub(crate) const FORMAT_VERSION_KEY: &str = "formatVersion";
+pub(crate) const AVAILABLE_AT: &str = "available-at";

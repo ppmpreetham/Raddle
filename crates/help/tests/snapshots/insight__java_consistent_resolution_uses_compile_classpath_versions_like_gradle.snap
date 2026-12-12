@@ -75,6 +75,7 @@ g:a:2
   Variant runtime:
     | Attribute Name                 | Provided     | Requested    |
     |--------------------------------|--------------|--------------|
+    | org.gradle.status              | release      |              |
     | org.gradle.category            | library      | library      |
     | org.gradle.libraryelements     | jar          | jar          |
     | org.gradle.usage               | java-runtime | java-runtime |

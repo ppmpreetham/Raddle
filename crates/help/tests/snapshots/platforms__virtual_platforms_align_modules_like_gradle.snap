@@ -60,7 +60,9 @@ real: lib-1.jar
 
 g:databind:2
   Variant runtime:
-
+    | Attribute Name    | Provided | Requested |
+    |-------------------|----------|-----------|
+    | org.gradle.status | release  |           |
    Selection reasons:
       - By constraint: belongs to platform g:platform:2
       - By conflict resolution: between versions 2 and 1

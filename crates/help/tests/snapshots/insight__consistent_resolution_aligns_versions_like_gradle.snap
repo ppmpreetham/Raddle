@@ -4,7 +4,9 @@ description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/1/a-1.pom\n<proje
 ---
 g:a:1
   Variant runtime:
-
+    | Attribute Name    | Provided | Requested |
+    |-------------------|----------|-----------|
+    | org.gradle.status | release  |           |
    Selection reasons:
       - By ancestor
       - By constraint: version resolved in configuration ':compile' by consistent resolution

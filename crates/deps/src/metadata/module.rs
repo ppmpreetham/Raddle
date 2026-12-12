@@ -7,6 +7,7 @@ use bumpalo::{Bump, collections::Vec as ArenaVec};
 use json::{AttributeJson, Attributes, CapabilityJson, DependencyJson, ModuleFile, Text, VariantJson, VersionJson};
 
 use super::{
+    config,
     config::{
         BACKSLASH, CATEGORY_ATTRIBUTE, ENFORCED_APPENDIX, ENFORCED_PLATFORM, ENFORCED_PREFIX, FORMAT_VERSION,
         LEGACY_USAGES, LIBRARY_ELEMENTS_ATTRIBUTE, REGULAR_PLATFORM, STATUS_ATTRIBUTE, USAGE_ATTRIBUTE, WILDCARD,
@@ -17,6 +18,8 @@ use super::{
     },
     version::{Requested, Rich},
 };
+
+type Parsed<'a> = (&'a [Variant<'a>], Option<&'a str>, &'a [Attribute<'a>]);
 
 struct Arena<'a>(&'a Bump);
 
@@ -197,6 +200,9 @@ impl<'a> Arena<'a> {
                 capabilities: &[],
             });
         }
+        if variant.listed_last {
+            dependencies.clear();
+        }
         let listed = if dependencies.is_empty() {
             variant.dependencies
         } else {
@@ -234,22 +240,29 @@ pub fn parse<'a>(
     path: &Path,
     module: Coordinates<'a>,
     version: &'a str,
-) -> Result<(&'a [Variant<'a>], Option<&'a str>), String> {
+) -> Result<Parsed<'a>, String> {
     let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
     let text = arena.alloc_str(&text);
-    let file: ModuleFile<'a> = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    let file: ModuleFile<'a> = serde_json::from_str(text).map_err(|error| {
+        let mut text = error.to_string();
+        let position = format!(" at line {} column {}", error.line(), error.column());
+        if let Some(end) = text.strip_suffix(position.as_str()).map(str::len) {
+            text.truncate(end);
+        }
+        text
+    })?;
     let builder = Arena(arena);
-    let status = file
-        .component
-        .attributes
-        .into_iter()
-        .find_map(|(name, value)| match value {
-            AttributeJson::Text(text) if name == STATUS_ATTRIBUTE => Some(builder.text(text)),
-            AttributeJson::Text(_) | AttributeJson::Flag(_) | AttributeJson::Number(_) => None,
-        });
-    let format = file
-        .format_version
-        .ok_or_else(|| "Module metadata should contain a 'formatVersion' value.".to_owned())?;
+    let component = builder.attributes(file.component.attributes);
+    let status = component.iter().find_map(|&(name, value)| match value {
+        AttributeValue::Text(text) if name == STATUS_ATTRIBUTE => Some(text),
+        AttributeValue::Text(_) | AttributeValue::Flag(_) | AttributeValue::Number(_) => None,
+    });
+    let attributes = ArenaVec::from_iter_in(
+        component.iter().copied().filter(|&(name, _)| name != STATUS_ATTRIBUTE),
+        arena,
+    )
+    .into_bump_slice();
+    let format = file.format_version;
     let variants = file
         .variants
         .into_iter()
@@ -273,7 +286,7 @@ pub fn parse<'a>(
                 .any(|&(name, value)| name == CATEGORY_ATTRIBUTE && value == AttributeValue::Text(REGULAR_PLATFORM))
         })
         .for_each(|variant| all.push(enforced::variant(arena, variant, module, version)));
-    Ok((all.into_bump_slice(), status))
+    Ok((all.into_bump_slice(), status, attributes))
 }
 
 fn is_relative_file_url(url: &str) -> bool {

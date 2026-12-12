@@ -5,9 +5,10 @@ description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/1/a-1.pom\n<proje
 ## conflict
 g:a:2
   Variant runtime:
-    | Attribute Name   | Provided | Requested    |
-    |------------------|----------|--------------|
-    | org.gradle.usage |          | java-runtime |
+    | Attribute Name    | Provided | Requested    |
+    |-------------------|----------|--------------|
+    | org.gradle.status | release  |              |
+    | org.gradle.usage  |          | java-runtime |
    Selection reasons:
       - By conflict resolution: between versions 2 and 1
 
@@ -25,9 +26,10 @@ g:a:1 -> 2
 ## constraint
 g:b:1 (by constraint)
   Variant runtime:
-    | Attribute Name   | Provided | Requested    |
-    |------------------|----------|--------------|
-    | org.gradle.usage |          | java-runtime |
+    | Attribute Name    | Provided | Requested    |
+    |-------------------|----------|--------------|
+    | org.gradle.status | release  |              |
+    | org.gradle.usage  |          | java-runtime |
 
 g:b:1
 +--- runtime
@@ -39,9 +41,10 @@ g:b:1
 ## single path
 g:a:2
   Variant runtime:
-    | Attribute Name   | Provided | Requested    |
-    |------------------|----------|--------------|
-    | org.gradle.usage |          | java-runtime |
+    | Attribute Name    | Provided | Requested    |
+    |-------------------|----------|--------------|
+    | org.gradle.status | release  |              |
+    | org.gradle.usage  |          | java-runtime |
    Selection reasons:
       - By conflict resolution: between versions 2 and 1
 
@@ -66,7 +69,9 @@ g:missing:1 FAILED
 ## forced
 g:a:1 (forced)
   Variant runtime:
-
+    | Attribute Name    | Provided | Requested |
+    |-------------------|----------|-----------|
+    | org.gradle.status | release  |           |
 
 g:a:1
 \--- g:b:1
@@ -78,9 +83,10 @@ g:a:2 -> 1
 ## capability
 g:y:2
   Variant runtime:
-    | Attribute Name   | Provided     | Requested |
-    |------------------|--------------|-----------|
-    | org.gradle.usage | java-runtime |           |
+    | Attribute Name    | Provided     | Requested |
+    |-------------------|--------------|-----------|
+    | org.gradle.status | integration  |           |
+    | org.gradle.usage  | java-runtime |           |
    Selection reasons:
       - By conflict resolution: latest version of capability g:log
 

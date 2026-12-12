@@ -125,6 +125,7 @@ impl<'a> ResolveState<'a> {
         let state = &self.nodes[node];
         match (state.variant, self.components[state.component].resolved) {
             (Variant::Module(index), Resolved::Module(metadata)) => metadata.variants[index].attributes,
+            (Variant::Runtime, Resolved::Module(metadata)) => metadata.attributes,
             (Variant::Configuration(configuration), _) => {
                 let project = self.build.configurations().get(configuration).project();
                 let (ids, variants) = self.variants[usize::from(project)];

@@ -1,3 +1,5 @@
+use std::iter;
+
 mod list;
 mod parts;
 
@@ -10,7 +12,10 @@ use parts::merged;
 use super::{
     config::{self, LEGACY_CONFIGURATIONS, STATUS_ATTRIBUTE},
     derive,
-    descriptor::{self, Attribute, Capability, IvyConfiguration, Metadata, Variant, declared_attribute as attribute},
+    descriptor::{
+        self, Attribute, AttributeValue, Capability, IvyConfiguration, Metadata, Variant,
+        declared_attribute as attribute,
+    },
     error::{self, RuleError},
     version,
 };
@@ -181,12 +186,38 @@ pub fn apply<'a>(
         rewrite(arena, metadata, details, coordinates)?
     };
     if processed.status_scheme.contains(&processed.status) {
-        return Ok(processed);
+        return Ok(attributed(arena, processed));
     }
     Err(RuleError::Status {
         status: processed.status,
         scheme: processed.status_scheme,
         coordinates,
+    })
+}
+
+fn attributed<'a>(arena: &'a Bump, metadata: &'a Metadata<'a>) -> &'a Metadata<'a> {
+    let status = (STATUS_ATTRIBUTE, AttributeValue::Text(metadata.status));
+    let own = metadata
+        .attributes
+        .iter()
+        .copied()
+        .filter(|&(name, _)| name != STATUS_ATTRIBUTE);
+    let component = ArenaVec::from_iter_in(own.chain(iter::once(status)), arena).into_bump_slice();
+    let variants = arena.alloc_slice_fill_iter(metadata.variants.iter().map(|variant| {
+        let inherited = component
+            .iter()
+            .copied()
+            .filter(|(name, _)| !variant.attributes.iter().any(|(known, _)| known == name));
+        let attributes = ArenaVec::from_iter_in(inherited.chain(variant.attributes.iter().copied()), arena);
+        Variant {
+            attributes: attributes.into_bump_slice(),
+            ..*variant
+        }
+    }));
+    arena.alloc(Metadata {
+        attributes: component,
+        variants,
+        ..*metadata
     })
 }
 
@@ -260,6 +291,7 @@ fn rewrite<'a>(
         maven: metadata.maven,
         relocated: metadata.relocated,
         descriptors: metadata.descriptors,
+        attributes: metadata.attributes,
         variants,
     }))
 }

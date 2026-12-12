@@ -1,19 +1,66 @@
-use std::borrow::Cow;
+use std::{borrow::Cow, fmt};
 
 use indexmap::IndexMap;
-use serde::Deserialize;
+use serde::{
+    Deserialize, Deserializer,
+    de::{Error, IgnoredAny, MapAccess, Visitor},
+};
+
+use super::config::{AVAILABLE_AT, FORMAT_VERSION_KEY};
 
 pub(super) type Text<'a> = Cow<'a, str>;
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub(super) struct ModuleFile<'a> {
-    #[serde(borrow)]
-    pub(super) format_version: Option<Text<'a>>,
-    #[serde(default, borrow)]
+    pub(super) format_version: Text<'a>,
     pub(super) component: ComponentJson<'a>,
-    #[serde(default, borrow)]
     pub(super) variants: Vec<VariantJson<'a>>,
+}
+
+impl<'a> Deserialize<'a> for ModuleFile<'a> {
+    fn deserialize<D: Deserializer<'a>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(FileVisitor)
+    }
+}
+
+struct FileVisitor;
+
+impl<'a> Visitor<'a> for FileVisitor {
+    type Value = ModuleFile<'a>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("module metadata")
+    }
+
+    fn visit_map<M: MapAccess<'a>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+        let Some(first) = map.next_key::<Text<'a>>()? else {
+            return Err(M::Error::custom(
+                "Module metadata should contain a 'formatVersion' value.",
+            ));
+        };
+        if first != FORMAT_VERSION_KEY {
+            return Err(M::Error::custom(format_args!(
+                "The 'formatVersion' value should be the first value in a module metadata. Found '{first}' instead."
+            )));
+        }
+        let format_version = map
+            .next_value::<Text<'a>>()
+            .map_err(|_| M::Error::custom("The 'formatVersion' value should have a string value."))?;
+        let mut file = ModuleFile {
+            format_version,
+            component: ComponentJson::default(),
+            variants: Vec::new(),
+        };
+        while let Some(key) = map.next_key::<Text<'a>>()? {
+            match key.as_ref() {
+                "component" => file.component = map.next_value()?,
+                "variants" => file.variants = map.next_value()?,
+                _ => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(file)
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -32,23 +79,57 @@ pub(super) enum AttributeJson<'a> {
 
 pub(super) type Attributes<'a> = IndexMap<Text<'a>, AttributeJson<'a>>;
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default)]
 pub(super) struct VariantJson<'a> {
-    #[serde(borrow)]
     pub(super) name: Option<Text<'a>>,
-    #[serde(default, borrow)]
     pub(super) attributes: Attributes<'a>,
-    #[serde(default, borrow)]
     pub(super) files: Vec<FileJson<'a>>,
-    #[serde(default, borrow)]
     pub(super) dependencies: Vec<DependencyJson<'a>>,
-    #[serde(default, borrow)]
     pub(super) dependency_constraints: Vec<DependencyJson<'a>>,
-    #[serde(default, borrow)]
     pub(super) capabilities: Vec<CapabilityJson<'a>>,
-    #[serde(rename = "available-at", borrow)]
     pub(super) available_at: Option<LocationJson<'a>>,
+    pub(super) listed_last: bool,
+}
+
+impl<'a> Deserialize<'a> for VariantJson<'a> {
+    fn deserialize<D: Deserializer<'a>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(VariantVisitor)
+    }
+}
+
+struct VariantVisitor;
+
+impl<'a> Visitor<'a> for VariantVisitor {
+    type Value = VariantJson<'a>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a variant")
+    }
+
+    fn visit_map<M: MapAccess<'a>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+        let mut variant = VariantJson::default();
+        while let Some(key) = map.next_key::<Text<'a>>()? {
+            match key.as_ref() {
+                "name" => variant.name = map.next_value()?,
+                "attributes" => variant.attributes = map.next_value()?,
+                "files" => variant.files = map.next_value()?,
+                "dependencies" => {
+                    variant.dependencies = map.next_value()?;
+                    variant.listed_last = true;
+                }
+                "dependencyConstraints" => variant.dependency_constraints = map.next_value()?,
+                "capabilities" => variant.capabilities = map.next_value()?,
+                AVAILABLE_AT => {
+                    variant.available_at = map.next_value()?;
+                    variant.listed_last = false;
+                }
+                _ => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(variant)
+    }
 }
 
 #[derive(Deserialize)]

@@ -126,6 +126,7 @@ fn locate<'a>(
                 maven: None,
                 relocated: false,
                 descriptors: &[],
+                attributes: &[],
                 variants: &[],
             }));
         }
@@ -175,7 +176,7 @@ fn module_metadata<'a>(
     let file = format_args!("{}-{version}.{MODULE_EXTENSION}", module.name);
     let descriptors = ArenaVec::from_iter_in(described(arena, coordinates, file, path), arena).into_bump_slice();
     module::parse(arena, path, module, version)
-        .map(|(variants, status)| {
+        .map(|(variants, status, attributes)| {
             &*arena.alloc(Metadata {
                 repository,
                 changing: version.ends_with(SNAPSHOT_SUFFIX),
@@ -188,6 +189,7 @@ fn module_metadata<'a>(
                 maven: None,
                 relocated: false,
                 descriptors,
+                attributes,
                 variants,
             })
         })

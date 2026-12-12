@@ -242,6 +242,7 @@ pub struct Metadata<'a> {
     pub maven: Option<&'a [Scoped<'a>]>,
     pub relocated: bool,
     pub descriptors: &'a [Descriptor<'a>],
+    pub attributes: &'a [Attribute<'a>],
     pub variants: &'a [Variant<'a>],
 }
 
