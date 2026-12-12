@@ -14,7 +14,7 @@ use schema::Schema;
 
 use super::{
     config,
-    descriptor::{self, Attribute, Capability, CapabilitySelector, Coordinates, Dependency, Metadata, Variant},
+    descriptor::{self, Attribute, Capability, CapabilitySelector, Coordinates, Dependency, Variant},
     entities::{ComponentId, ComponentKey, EdgeId},
     state::ResolveState,
 };
@@ -83,36 +83,57 @@ impl<'a> ResolveState<'a> {
         Schema::new(strategies.has_jvm_ecosystem(project), strategies.schema(project))
     }
 
+    fn target_schema(&self, target: ComponentId) -> Schema<'a> {
+        let project = self.build.configurations().get(self.root).project();
+        let strategies = self.build.strategies();
+        let producer = match self.components[target].key {
+            ComponentKey::Project { project, .. } => strategies.has_jvm_ecosystem(project),
+            ComponentKey::Module { .. } => false,
+        };
+        Schema::new(
+            strategies.has_jvm_ecosystem(project) || producer,
+            strategies.schema(project),
+        )
+    }
+
     pub fn select_variant(
         &self,
         edge: EdgeId,
         target: ComponentId,
-        metadata: &'a Metadata<'a>,
+        variants: &'a [Variant<'a>],
     ) -> Result<usize, String> {
-        let ComponentKey::Module { module, version } = self.components[target].key else {
-            return Err(String::new());
-        };
+        let (ComponentKey::Module { module, version } | ComponentKey::Project { module, version, .. }) =
+            self.components[target].key;
         let requested = self.requested_attributes(edge);
+        if variants.is_empty() {
+            return Err(self.no_matching_variant(variants, requested, target));
+        }
         let selectors = self.edges[edge].dependency.capabilities;
         let capable = |index: &usize, lenient| {
             provides(
-                metadata.variants[*index].capabilities,
+                variants[*index].capabilities,
                 selectors,
                 (module.group, module.name),
                 lenient,
             )
         };
-        let providing = (0..metadata.variants.len())
+        let providing = (0..variants.len())
             .filter(|index| capable(index, true))
             .collect::<SmallVec<[usize; 8]>>();
         if providing.is_empty() {
-            return Err(no_variant_with_capabilities(metadata, selectors, module, version));
+            let display = self.component_display(target);
+            return Err(no_variant_with_capabilities(
+                variants,
+                selectors,
+                (module, version),
+                display,
+            ));
         }
         let attributes = providing
             .iter()
-            .map(|&index| metadata.variants[index].attributes)
+            .map(|&index| variants[index].attributes)
             .collect::<SmallVec<[&[Attribute<'_>]; 8]>>();
-        let schema = self.schema();
+        let schema = self.target_schema(target);
         let mut found = matches(schema, &attributes, requested);
         found.iter_mut().for_each(|index| *index = providing[*index]);
         if found.len() > 1 {
@@ -120,7 +141,7 @@ impl<'a> ResolveState<'a> {
             if found.len() > 1 {
                 let attributes = found
                     .iter()
-                    .map(|&index| metadata.variants[index].attributes)
+                    .map(|&index| variants[index].attributes)
                     .collect::<SmallVec<[&[Attribute<'_>]; 8]>>();
                 let mut narrowed = matches(schema, &attributes, requested);
                 narrowed.iter_mut().for_each(|index| *index = found[*index]);
@@ -129,40 +150,41 @@ impl<'a> ResolveState<'a> {
         }
         match found.as_slice() {
             &[single] => Ok(single),
-            [] => Err(self.no_matching_variant(metadata, requested, module, version)),
-            ambiguous => Err(self.ambiguous_variants(metadata, ambiguous, requested, module, version)),
+            [] => Err(self.no_matching_variant(variants, requested, target)),
+            ambiguous => Err(self.ambiguous_variants(variants, ambiguous, requested, target)),
         }
     }
 
     fn no_matching_variant(
         &self,
-        metadata: &Metadata<'_>,
+        variants: &[Variant<'_>],
         requested: &[Attribute<'_>],
-        module: Coordinates<'_>,
-        version: &str,
+        target: ComponentId,
     ) -> String {
-        let attributes = metadata.variants.iter().map(|variant| variant.attributes);
-        if let Some((wanted, minimum)) = self.schema().jvm_too_new(attributes, requested) {
+        let attributes = variants.iter().map(|variant| variant.attributes);
+        let schema = self.target_schema(target);
+        let target = self.component_display(target);
+        if let Some((wanted, minimum)) = schema.jvm_too_new(attributes, requested) {
             return format!(
-                "Dependency resolution is looking for a library compatible with JVM runtime version {wanted}, but '{module}:{version}' is only compatible with JVM runtime version {minimum} or newer."
+                "Dependency resolution is looking for a library compatible with JVM runtime version {wanted}, but '{target}' is only compatible with JVM runtime version {minimum} or newer."
             );
         }
         let mut tree = Tree(String::new());
         if requested.is_empty() {
-            tree.node(
-                0,
-                format_args!("Unable to find a matching variant of {module}:{version}"),
-            );
+            tree.node(0, format_args!("Unable to find a matching variant of {target}"));
         } else {
             tree.node(
                 0,
                 format_args!(
-                    "No matching variant of {module}:{version} was found. The consumer was configured to find {} but:",
+                    "No matching variant of {target} was found. The consumer was configured to find {} but:",
                     describe(&mut requested.to_owned())
                 ),
             );
         }
-        let mut variants = metadata.variants.iter().collect::<Vec<_>>();
+        if variants.is_empty() {
+            tree.node(1, "No variants exist.");
+        }
+        let mut variants = variants.iter().collect::<Vec<_>>();
         variants.sort_by(|left, right| left.name.cmp(right.name));
         variants.into_iter().for_each(|variant| {
             self.assess(
@@ -177,28 +199,28 @@ impl<'a> ResolveState<'a> {
 
     fn ambiguous_variants(
         &self,
-        metadata: &Metadata<'_>,
+        variants: &[Variant<'_>],
         ambiguous: &[usize],
         requested: &[Attribute<'_>],
-        module: Coordinates<'_>,
-        version: &str,
+        target: ComponentId,
     ) -> String {
+        let (ComponentKey::Module { module, version } | ComponentKey::Project { module, version, .. }) =
+            self.components[target].key;
+        let schema = self.target_schema(target);
+        let target = self.component_display(target);
         let mut tree = Tree(String::new());
-        let mut names = ambiguous
-            .iter()
-            .map(|&index| &metadata.variants[index])
-            .collect::<Vec<_>>();
+        let mut names = ambiguous.iter().map(|&index| &variants[index]).collect::<Vec<_>>();
         names.sort_by(|left, right| left.name.cmp(right.name));
         if requested.is_empty() {
             tree.node(
                 0,
-                format_args!("Cannot choose between the available variants of {module}:{version}:"),
+                format_args!("Cannot choose between the available variants of {target}:"),
             );
         } else {
             tree.node(
                 0,
                 format_args!(
-                    "The consumer was configured to find {}. However we cannot choose between the following variants of {module}:{version}:",
+                    "The consumer was configured to find {}. However we cannot choose between the following variants of {target}:",
                     describe(&mut requested.to_owned())
                 ),
             );
@@ -244,7 +266,7 @@ impl<'a> ResolveState<'a> {
         debug_assert!(
             names
                 .iter()
-                .all(|variant| is_matching(self.schema(), variant.attributes, requested))
+                .all(|variant| is_matching(schema, variant.attributes, requested))
         );
         tree.0
     }

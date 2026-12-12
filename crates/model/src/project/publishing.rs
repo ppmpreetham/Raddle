@@ -4,8 +4,8 @@ use serde::Deserialize;
 use typed_index_collections::TiVec;
 
 use super::{
-    Build, ConfigurationId, Configurations, ProjectId, PublicationId, RepositoryId,
-    config::{DEFAULT_VERSION, GROUP_PROPERTY, IDENTIFIER_CHARACTERS, JAVA_VARIANTS, MODULE_SEPARATOR, VERSION_PROPERTY},
+    Build, ConfigurationId, Configurations, ProjectId, PublicationId, RepositoryId, Scope,
+    config::{DEFAULT_VERSION, GROUP, IDENTIFIER_CHARACTERS, JAVA_VARIANTS, MODULE_SEPARATOR, VERSION},
     project_property,
 };
 
@@ -30,15 +30,30 @@ impl Component {
 
 #[derive(Debug)]
 pub struct Publication {
-    pub(crate) project: ProjectId,
-    pub(crate) name: String,
-    pub(crate) component: Option<Component>,
-    pub(crate) group: Option<String>,
-    pub(crate) artifact: Option<String>,
-    pub(crate) version: Option<String>,
+    project: ProjectId,
+    name: String,
+    component: Option<Component>,
+    group: Option<String>,
+    artifact: Option<String>,
+    version: Option<String>,
 }
 
 impl Publication {
+    pub(crate) const fn new(
+        (project, name): (ProjectId, String),
+        component: Option<Component>,
+        (group, artifact, version): (Option<String>, Option<String>, Option<String>),
+    ) -> Self {
+        Self {
+            project,
+            name,
+            component,
+            group,
+            artifact,
+            version,
+        }
+    }
+
     #[must_use]
     pub const fn project(&self) -> ProjectId {
         self.project
@@ -91,8 +106,8 @@ impl<'a> Coordinates<'a> {
     }
 
     fn group(build: &'a Build, project: ProjectId) -> Cow<'a, str> {
-        build.properties().get(project, GROUP_PROPERTY).map_or_else(
-            || Cow::Owned(project_property(build, project, GROUP_PROPERTY).to_string()),
+        build.properties().get(Scope::Project(project), GROUP).map_or_else(
+            || Cow::Owned(project_property(build, project, GROUP).to_string()),
             Cow::Borrowed,
         )
     }
@@ -100,7 +115,7 @@ impl<'a> Coordinates<'a> {
     fn version(build: &'a Build, project: ProjectId) -> &'a str {
         build
             .properties()
-            .get(project, VERSION_PROPERTY)
+            .get(Scope::Project(project), VERSION)
             .unwrap_or(DEFAULT_VERSION)
     }
 }
@@ -123,12 +138,21 @@ pub enum RepositoryRoot {
 
 #[derive(Debug)]
 pub struct PublishingRepository {
-    pub(crate) project: ProjectId,
-    pub(crate) name: String,
-    pub(crate) root: RepositoryRoot,
+    project: ProjectId,
+    name: String,
+    root: RepositoryRoot,
 }
 
 impl PublishingRepository {
+    pub(crate) const fn new(project: ProjectId, name: String, root: RepositoryRoot) -> Self {
+        Self { project, name, root }
+    }
+
+    #[must_use]
+    pub const fn project(&self) -> ProjectId {
+        self.project
+    }
+
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
@@ -181,6 +205,14 @@ impl Publications {
         (start..end).map(PublicationId::from)
     }
 
+    #[must_use]
+    pub fn is_identifier(text: &str) -> bool {
+        !text.is_empty()
+            && text
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || IDENTIFIER_CHARACTERS.contains(character))
+    }
+
     pub(crate) fn repositories_of(&self, project: ProjectId) -> impl Iterator<Item = RepositoryId> {
         let start: usize = self
             .repositories
@@ -192,12 +224,4 @@ impl Publications {
             .into();
         (start..end).map(RepositoryId::from)
     }
-}
-
-#[must_use]
-pub fn is_identifier(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || IDENTIFIER_CHARACTERS.contains(character))
 }

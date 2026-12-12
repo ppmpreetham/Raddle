@@ -1,0 +1,40 @@
+---
+source: crates/exec/tests/java.rs
+description: "--- settings.toml\nname = \"compat\"\n--- build.toml\nplugins = [\"java\"]\n[java]\nsource-compatibility = 10\ntarget-compatibility = \"11\"\n[tasks.compileTestJava]\noptions = { release = 17 }\n--- src/main/java/Main.java\npublic final class Main {}\n--- src/test/java/MainTest.java\nfinal class MainTest {\n    Main main;\n}\n"
+---
+2 actionable tasks: 2 executed
+-source
+10
+-target
+11
+-d
+<dir>/build/classes/java/main
+-h
+<dir>/build/generated/sources/headers/java/main
+-g
+-sourcepath
+""
+-proc:none
+-s
+<dir>/build/generated/sources/annotationProcessor/java/main
+-XDuseUnsharedTable=true
+-classpath
+""
+<dir>/src/main/java/Main.java
+
+--release
+17
+-d
+<dir>/build/classes/java/test
+-h
+<dir>/build/generated/sources/headers/java/test
+-g
+-sourcepath
+""
+-proc:none
+-s
+<dir>/build/generated/sources/annotationProcessor/java/test
+-XDuseUnsharedTable=true
+-classpath
+<dir>/build/classes/java/main:<dir>/build/resources/main
+<dir>/src/test/java/MainTest.java

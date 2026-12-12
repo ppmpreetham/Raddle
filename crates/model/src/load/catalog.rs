@@ -4,8 +4,8 @@ use itertools::Itertools;
 use serde::Deserialize;
 
 use super::{
-    Catalog, CatalogError, CatalogVersion, Library, Module, RichVersion, VersionConstraint, config::MODULE_SEPARATOR,
-    dependency::normalized,
+    Catalog, CatalogError, CatalogPlugin, CatalogVersion, Library, Module, RichVersion, VersionConstraint,
+    config::MODULE_SEPARATOR, dependency::normalized,
 };
 
 #[derive(Debug, Default, Deserialize)]
@@ -17,8 +17,8 @@ pub struct CatalogFile {
     libraries: BTreeMap<String, LibraryFile>,
     #[serde(default)]
     bundles: BTreeMap<String, Vec<String>>,
-    #[serde(default, rename = "plugins")]
-    _plugins: toml::Table,
+    #[serde(default)]
+    plugins: BTreeMap<String, PluginFile>,
     #[serde(default, rename = "metadata")]
     _metadata: toml::Table,
 }
@@ -53,6 +53,16 @@ enum LibraryFile {
 
 #[derive(Debug, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
+enum PluginFile {
+    Notation(String),
+    Table {
+        id: Option<String>,
+        version: Option<VersionFile>,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
 enum VersionFile {
     Plain(String),
     Reference {
@@ -70,7 +80,7 @@ impl TryFrom<CatalogFile> for Catalog {
             versions,
             libraries,
             bundles,
-            _plugins,
+            plugins,
             _metadata,
         } = file;
         let mut versions = versions
@@ -87,10 +97,16 @@ impl TryFrom<CatalogFile> for Catalog {
             })
             .collect::<Result<Vec<_>, CatalogError>>()?;
         libraries.sort_by(|(left, _), (right, _)| left.cmp(right));
+        let mut plugins = plugins
+            .into_iter()
+            .map(|(alias, file)| Ok((normalized(&alias), plugin(&alias, file, (&names, &versions))?)))
+            .collect::<Result<Vec<_>, CatalogError>>()?;
+        plugins.sort_by(|(left, _), (right, _)| left.cmp(right));
         let mut catalog = Self {
             versions,
             libraries,
             bundles: Vec::new(),
+            plugins,
         };
         catalog.bundles = bundles
             .into_iter()
@@ -168,6 +184,51 @@ fn library(alias: &str, file: LibraryFile, names: &[String]) -> Result<Library, 
         ),
         version,
     })
+}
+
+fn plugin(
+    alias: &str,
+    file: PluginFile,
+    (names, versions): (&[String], &[VersionConstraint]),
+) -> Result<CatalogPlugin, CatalogError> {
+    let (id, version) = match file {
+        PluginFile::Notation(notation) => {
+            let Some([id, version]) = parts(&notation) else {
+                return Err(CatalogError::PluginNotation {
+                    alias: alias.to_owned(),
+                    notation,
+                });
+            };
+            let versioned = required(&plain(alias, version.to_owned())?);
+            return Ok(CatalogPlugin {
+                id: id.to_owned(),
+                versioned,
+            });
+        }
+        PluginFile::Table { id, version } => (id, version),
+    };
+    let versioned = match version {
+        None => false,
+        Some(VersionFile::Plain(version)) if version.is_empty() => false,
+        Some(VersionFile::Plain(version)) => required(&plain(alias, version)?),
+        Some(VersionFile::Reference { reference }) => {
+            let reference = normalized(&reference);
+            let index = names
+                .binary_search(&reference)
+                .map_err(|_| CatalogError::Version(reference))?;
+            required(&versions[index])
+        }
+        Some(VersionFile::Rich(rich)) => required(&VersionConstraint::default().configured(&rich)),
+    };
+    let id = id.ok_or_else(|| CatalogError::PluginId {
+        alias: alias.to_owned(),
+    })?;
+    Ok(CatalogPlugin { id, versioned })
+}
+
+fn required(constraint: &VersionConstraint) -> bool {
+    let (required, _, strict, _) = constraint.parts();
+    !required.is_empty() || !strict.is_empty()
 }
 
 fn parts<const N: usize>(text: &str) -> Option<[&str; N]> {

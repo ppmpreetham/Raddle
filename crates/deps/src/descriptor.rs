@@ -1,12 +1,13 @@
-use std::fmt;
+use std::{fmt, slice};
 
 use bumpalo::Bump;
 use raddle_model::{
-    AttributeValue as DeclaredValue, CapabilityRequest, ConfigurationId, Exclude as DeclaredExclude, Module, ProjectId,
+    AttributeValue as DeclaredValue, Build, CapabilityRequest, ConfigurationId, Exclude as DeclaredExclude, Module,
+    ProjectId,
 };
 
 use super::{
-    config::{MODULE_SEPARATOR, WILDCARD},
+    config::{JVM_VERSION_ATTRIBUTE, MODULE_SEPARATOR, WILDCARD},
     version::Requested,
 };
 
@@ -42,6 +43,8 @@ pub enum Target<'a> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Artifact<'a> {
+    pub name: Option<&'a str>,
+    pub kind: Option<&'a str>,
     pub classifier: Option<&'a str>,
     pub extension: Option<&'a str>,
 }
@@ -122,6 +125,15 @@ pub fn selectors<'a>(arena: &'a Bump, requests: &'a [CapabilityRequest]) -> &'a 
         },
         CapabilityRequest::Feature(feature) => CapabilitySelector::Feature(feature),
     }))
+}
+
+pub fn configuration_attributes(build: &Build, id: ConfigurationId) -> impl Iterator<Item = Attribute<'_>> {
+    let declared = build.configurations().get(id).attributes();
+    let inferred = build
+        .target_jvm(id)
+        .filter(|_| declared.iter().all(|(name, _)| name != JVM_VERSION_ATTRIBUTE))
+        .map(|version| (JVM_VERSION_ATTRIBUTE, AttributeValue::Number(version.into())));
+    declared.iter().map(declared_attribute).chain(inferred)
 }
 
 pub fn declared_attribute((name, value): &(String, DeclaredValue)) -> Attribute<'_> {
@@ -216,7 +228,7 @@ pub struct Options<'a> {
 pub struct Dependency<'a> {
     pub target: Target<'a>,
     pub configuration: Option<ConfigurationId>,
-    pub artifact: Option<Artifact<'a>>,
+    pub artifacts: &'a [Artifact<'a>],
     pub transitive: bool,
     pub constraint: bool,
     pub options: Options<'a>,
@@ -242,6 +254,8 @@ pub struct Metadata<'a> {
     pub maven: Option<&'a [Scoped<'a>]>,
     pub relocated: bool,
     pub descriptors: &'a [Descriptor<'a>],
+    pub attributes: &'a [Attribute<'a>],
+    pub snapshot: Option<&'a str>,
     pub variants: &'a [Variant<'a>],
 }
 
@@ -254,6 +268,7 @@ pub enum SelectionCause {
     ConflictResolution,
     Constraint,
     ByAncestor,
+    Rejection,
 }
 
 impl SelectionCause {
@@ -272,6 +287,11 @@ impl SelectionCause {
             Self::ConflictResolution => "By conflict resolution",
             Self::Constraint => "By constraint",
             Self::ByAncestor => "By ancestor",
+            Self::Rejection => "Rejection",
         }
     }
+}
+
+pub fn single<'a>(arena: &'a Bump, artifact: Option<Artifact<'a>>) -> &'a [Artifact<'a>] {
+    artifact.map_or(&[], |artifact| slice::from_ref(arena.alloc(artifact)))
 }

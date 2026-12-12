@@ -16,12 +16,12 @@ use raddle_plan::NodeId;
 use wait_timeout::ChildExt;
 
 use super::{
-    ActionError, Outcome, TaskFailure, cache,
+    ActionError, Exited, Outcome, TaskFailure, cache,
     config::BUFFER,
     fingerprint,
     history::{Entry, Files, Record},
-    javac,
     job::{Chunk, Done, Execution, Job, Message, Shared, Stream},
+    jvm::{javac, javadoc, launch, scripts},
     operations,
 };
 
@@ -61,7 +61,7 @@ pub fn run<'a>(build: &'a Build, job: Job, shared: Shared<'_, 'a>) -> Done<'a> {
         session: shared.session,
         previous,
     };
-    let result = check(&run, previous.filter(|_| !rerun), shared.files)
+    let result = check(&run, previous.filter(|_| !rerun && action.can_be_up_to_date()), shared.files)
         .and_then(|check| match check {
             Check::NoSource => fingerprint::clean(run.dir, previous).map(|cleaned| Execution {
                 outcome: if cleaned { Outcome::Executed } else { Outcome::NoSource },
@@ -108,7 +108,6 @@ fn check(run: &TaskRun, previous: Option<&Record>, files: &Mutex<Files>) -> Resu
     Ok(match previous {
         Some(record)
             if spec.outputs().next().is_some()
-                && action.can_be_up_to_date()
                 && record.inputs == *inputs.as_bytes()
                 && record.outputs == *fingerprint::outputs(dir, spec, files)?.hash.as_bytes() =>
         {
@@ -135,7 +134,7 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
         && !rerun
         && cache::load(cache, key, shared.state, dir, spec.outputs(), task)?
     {
-        return record(run, inputs, Outcome::FromCache, shared.files);
+        return fingerprint::record((dir, spec), inputs, Outcome::FromCache, shared.files);
     }
     let did_work = match run.action {
         Action::Exec(command) => spawn(
@@ -143,15 +142,17 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
             dir,
             (spec.timeout(), run.node),
             shared,
-            |code| ActionError::Exit {
-                program: command.to_string(),
-                code,
+            |code| {
+                ActionError::Exit(Exited {
+                    program: command.to_string(),
+                    code,
+                })
             },
         )?,
         Action::Delete(paths) => operations::delete(dir, paths)?,
         Action::Clean(target) => operations::delete(dir, build.tasks().spec(*target).outputs())?,
         Action::Copy { from, into } => operations::copy(dir, fingerprint::roots((build, session), dir, from)?, into)?,
-        Action::Zip { from, archive } | Action::Jar { from, archive } => {
+        Action::Zip { from, archive } | Action::Jar { from, archive, .. } => {
             let manifest = matches!(run.action, Action::Jar { .. });
             operations::zip(dir, fingerprint::roots((build, session), dir, from)?, archive, manifest)?
         }
@@ -174,9 +175,34 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
                 |code| ActionError::Compilation { code },
             )?
         }
+        Action::Javadoc(javadoc) => {
+            let (process, executable, options) =
+                javadoc::command((build, session), dir, task.name().unwrap_or_default(), javadoc)?;
+            let program = executable.display();
+            spawn((process, &program), dir, (spec.timeout(), run.node), shared, |code| {
+                ActionError::Javadoc {
+                    options,
+                    exit: Exited {
+                        program: program.to_string(),
+                        code,
+                    },
+                }
+            })?
+        }
+        Action::JavaExec(java, args) => {
+            let (process, executable) = launch::command((build, session), dir, java, args)?;
+            let program = executable.display();
+            spawn((process, &program), dir, (spec.timeout(), run.node), shared, |code| {
+                ActionError::Exit(Exited {
+                    program: program.to_string(),
+                    code,
+                })
+            })?
+        }
+        Action::CreateStartScripts(start) => scripts::write((build, session), (dir, run.previous), start)?,
     };
     let outcome = if did_work { Outcome::Executed } else { Outcome::UpToDate };
-    let execution = record(run, inputs, outcome, shared.files)?;
+    let execution = fingerprint::record((dir, spec), inputs, outcome, shared.files)?;
     if let (Some(cache), Entry::Stored(record)) = (cache, &execution.entry) {
         cache::store(cache, key, dir, &record.produced, task)?;
     }
@@ -266,16 +292,4 @@ fn read(reader: &mut impl Read, bytes: &mut [u8]) -> io::Result<usize> {
             read => return read,
         }
     }
-}
-
-fn record(run: &TaskRun, inputs: Hash, outcome: Outcome, files: &Mutex<Files>) -> Result<Execution, ActionError> {
-    let outputs = fingerprint::outputs(run.dir, run.spec, files)?;
-    Ok(Execution {
-        outcome,
-        entry: Entry::Stored(Record {
-            inputs: *inputs.as_bytes(),
-            outputs: *outputs.hash.as_bytes(),
-            produced: outputs.files,
-        }),
-    })
 }

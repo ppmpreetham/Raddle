@@ -1,0 +1,10 @@
+---
+source: crates/model/tests/load.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"lib\"]\n--- gradle.properties\nrelease=true\nenv=dev\n--- lib/marker.txt\nmarked\n--- lib/build.toml\n[tasks.marked]\nonly-if = [{ exists = \"marker.txt\" }, { property = \"release\", equals = \"true\" }]\n--- build.toml\n[tasks.plain]\n[tasks.disabled]\nenabled = false\nonly-if = [{ property = \"missing\" }]\n[tasks.released]\nonly-if = [{ property = \"release\" }, { property = \"env\", equals = \"prod\", because = \"Deploying to production\" }]\n[tasks.unmarked]\nonly-if = [{ exists = \"lib/marker.txt\" }, { exists = \"marker.txt\" }]\n[tasks.broken]\nonly-if = [{ exists = \"a\\u0000b\" }, { property = \"missing\" }]\n"
+---
+:broken could not evaluate onlyIf
+:disabled 'Task is enabled' not satisfied
+:plain runs
+:released 'Deploying to production' not satisfied
+:unmarked 'Task satisfies onlyIf spec' not satisfied
+:lib:marked runs

@@ -8,12 +8,16 @@ use miette::Diagnostic;
 use strum::{EnumIter, IntoEnumIterator};
 use thiserror::Error;
 
-use super::config::{PREFIX, SHORT, VALUE};
+mod config;
+
+use config::{PREFIX, SHORT, VALUE};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, EnumIter)]
 pub enum TaskOption {
     All,
+    AllVariants,
     Configuration,
+    InsightConfiguration,
     Dependency,
     Property,
     Rerun,
@@ -31,7 +35,8 @@ impl TaskOption {
     const fn name(self) -> &'static str {
         match self {
             Self::All => "all",
-            Self::Configuration => "configuration",
+            Self::AllVariants => "all-variants",
+            Self::Configuration | Self::InsightConfiguration => "configuration",
             Self::Dependency => "dependency",
             Self::Property => "property",
             Self::Rerun => "rerun",
@@ -44,8 +49,10 @@ impl TaskOption {
     pub const fn description(self) -> &'static str {
         match self {
             Self::All => "Show additional tasks and detail.",
+            Self::AllVariants => "Show all variants of each dependency",
             Self::Configuration => "The configuration to generate the report for.",
             Self::Dependency => "Shows the details of given dependency.",
+            Self::InsightConfiguration => "Looks for the dependency in given configuration.",
             Self::Property => "A specific property to output",
             Self::Rerun => "Causes the task to be re-run even if up-to-date.",
             Self::SinglePath => "Show at most one path to each dependency",
@@ -56,7 +63,7 @@ impl TaskOption {
     const fn takes_value(self) -> bool {
         matches!(
             self,
-            Self::Configuration | Self::Dependency | Self::Property | Self::Task
+            Self::Configuration | Self::Dependency | Self::InsightConfiguration | Self::Property | Self::Task
         )
     }
 }
@@ -89,6 +96,13 @@ pub enum OptionError {
 }
 
 impl OptionError {
+    #[must_use]
+    pub fn dependency(notation: &str) -> Self {
+        Self::Invalid(format!(
+            "Cannot convert the provided notation to an object of type Spec: {notation}.\nThe following types/formats are supported:\n  - Instances of Spec.\n  - Closure that returns boolean and takes a single DependencyResult as a parameter.\n  - Non-empty String or CharSequence value, for example 'some-lib' or 'org.libs:some-lib'.\n\nPlease check the input for the DependencyInsight.dependency element."
+        ))
+    }
+
     #[must_use]
     pub fn unknown(token: Token) -> Self {
         Self::Unknown(match token {
@@ -196,7 +210,8 @@ impl Builtin {
         match self {
             Self::Dependencies => &[TaskOption::Configuration, TaskOption::Rerun],
             Self::DependencyInsight => &[
-                TaskOption::Configuration,
+                TaskOption::AllVariants,
+                TaskOption::InsightConfiguration,
                 TaskOption::Dependency,
                 TaskOption::Rerun,
                 TaskOption::SinglePath,

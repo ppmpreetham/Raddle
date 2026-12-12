@@ -1,4 +1,4 @@
-use raddle_model::{Build, ProjectId, Relation, StartParameter, load};
+use raddle_model::{Build, ProjectId, Relation, StartParameter, Work, load};
 use raddle_testing::{assert_fixture_snapshot, indoc, unpack};
 use strum::IntoEnumIterator;
 
@@ -345,6 +345,190 @@ fn dependency_declarations_are_validated_like_gradle() {
     ];
     let out = fixtures.map(|fixture| render(fixture, "")).join("\n");
     assert_fixture_snapshot!(fixtures.join("\n"), out);
+}
+
+#[test]
+fn catalog_plugins_apply_by_alias_like_gradle() {
+    let catalog = indoc! {r#"
+        [versions]
+        java = "1.0"
+        [plugins]
+        java = { id = "java" }
+        pinned = "java:1.0"
+        referenced = { id = "java", version.ref = "java" }
+        custom = { id = "org.example.custom", version = "2.0" }
+        preferred = { id = "java", version = { prefer = "1.0" } }
+    "#};
+    let fixture = |plugins: &str| {
+        format!(
+            "--- settings.toml\nname = \"demo\"\n--- gradle/libs.versions.toml\n{catalog}--- build.toml\nplugins = {plugins}\n"
+        )
+    };
+    let out = [
+        r#"[{ alias = "java" }]"#,
+        r#"[{ alias = "pinned" }]"#,
+        r#"[{ alias = "referenced" }]"#,
+        r#"[{ alias = "custom" }]"#,
+        r#"[{ alias = "preferred" }]"#,
+        r#"[{ alias = "missing" }]"#,
+    ]
+    .map(|plugins| {
+        let fixture = fixture(plugins);
+        let dir = unpack(&fixture).expect("fixture unpacks");
+        let outcome = match load(dir.path(), StartParameter::default()) {
+            Ok((build, _)) => {
+                let tasks = build.tasks();
+                let java = tasks.ids().any(|task| tasks.path(task).to_string() == ":compileJava");
+                format!("applied java: {java}")
+            }
+            Err(error) => format!("error: {error}"),
+        };
+        format!("{plugins}\n{outcome}\n")
+    })
+    .concat();
+    let invalid = indoc! {r#"
+        --- settings.toml
+        name = "demo"
+        --- gradle/libs.versions.toml
+        [plugins]
+        broken = "java"
+        --- build.toml
+    "#};
+    assert_fixture_snapshot!(invalid, format!("{out}{}\n", render(invalid, "")));
+}
+
+#[test]
+fn build_needed_and_dependents_reach_other_projects_like_gradle() {
+    let fixture = indoc! {r#"
+        --- settings.toml
+        name = "demo"
+        include = ["app", "lib", "core"]
+        --- app/build.toml
+        plugins = ["java"]
+        [dependencies]
+        implementation = [{ project = ":lib" }]
+        --- lib/build.toml
+        plugins = ["java"]
+        [dependencies]
+        testImplementation = [{ project = ":core" }]
+        --- core/build.toml
+        plugins = ["java"]
+    "#};
+    let dir = unpack(fixture).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let tasks = build.tasks();
+    let out = tasks
+        .ids()
+        .filter(|&task| {
+            let path = tasks.path(task).to_string();
+            path.ends_with(":buildNeeded") || path.ends_with(":buildDependents")
+        })
+        .map(|task| {
+            let related = tasks
+                .related(task, Relation::DependsOn)
+                .iter()
+                .map(|&other| tasks.path(other).to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{} -> {related}", tasks.path(task))
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_fixture_snapshot!(fixture, format!("{out}\n"));
+}
+
+#[test]
+fn application_plugin_wires_its_tasks_like_gradle() {
+    let fixtures = [
+        indoc! {r#"
+            --- settings.toml
+            name = "demo"
+            --- build.toml
+            plugins = ["application"]
+            [application]
+            main-class = "app.Main"
+        "#},
+        indoc! {r#"
+            --- build.toml
+            plugins = ["java"]
+            [application]
+            main-class = "app.Main"
+        "#},
+        indoc! {r#"
+            --- build.toml
+            [tasks.hello]
+            command = ["java"]
+            main-class = "app.Main"
+        "#},
+        indoc! {r#"
+            --- build.toml
+            plugins = ["application"]
+            [tasks.run]
+            type = "Exec"
+            command = ["java"]
+        "#},
+    ];
+    let out = fixtures.map(|fixture| render(fixture, "")).join("\n");
+    assert_fixture_snapshot!(fixtures.join("\n"), out);
+}
+
+#[test]
+fn only_if_names_the_first_unsatisfied_spec_like_gradle() {
+    let fixture = indoc! {r#"
+        --- settings.toml
+        name = "demo"
+        include = ["lib"]
+        --- gradle.properties
+        release=true
+        env=dev
+        --- lib/marker.txt
+        marked
+        --- lib/build.toml
+        [tasks.marked]
+        only-if = [{ exists = "marker.txt" }, { property = "release", equals = "true" }]
+        --- build.toml
+        [tasks.plain]
+        [tasks.disabled]
+        enabled = false
+        only-if = [{ property = "missing" }]
+        [tasks.released]
+        only-if = [{ property = "release" }, { property = "env", equals = "prod", because = "Deploying to production" }]
+        [tasks.unmarked]
+        only-if = [{ exists = "lib/marker.txt" }, { exists = "marker.txt" }]
+        [tasks.broken]
+        only-if = [{ exists = "a\u0000b" }, { property = "missing" }]
+    "#};
+    let dir = unpack(fixture).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let tasks = build.tasks();
+    let out = tasks
+        .ids()
+        .filter(|&task| !matches!(tasks.spec(task).work(), Work::Builtin(_)))
+        .map(|task| {
+            let project = tasks.project(task);
+            let unsatisfied = tasks
+                .spec(task)
+                .unsatisfied(build.properties(), project, build.projects().dir(project));
+            match unsatisfied {
+                Ok(None) => format!("{} runs\n", tasks.path(task)),
+                Ok(Some(reason)) => format!("{} '{reason}' not satisfied\n", tasks.path(task)),
+                Err(_) => format!("{} could not evaluate onlyIf\n", tasks.path(task)),
+            }
+        })
+        .collect::<String>();
+    assert_fixture_snapshot!(fixture, out);
+}
+
+#[test]
+fn only_if_rejects_unknown_specs() {
+    let fixture = indoc! {r#"
+        --- settings.toml
+        name = "demo"
+        --- build.toml
+        [tasks.mixed]
+        only-if = [{ property = "release", exists = "marker.txt" }]
+    "#};
+    assert_fixture_snapshot!(fixture, render(fixture, ""));
 }
 
 #[test]

@@ -1,0 +1,6 @@
+---
+source: crates/help/tests/reports.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"lib\"]\n--- lib/build.toml\n[configurations.default]\n[dependencies]\ndefault = [{ project = \":\" }]\n--- build.toml\n[configurations.default]\n[dependencies]\ndefault = [{ project = \":lib\" }]\n"
+---
+Could not resolve all files for configuration ':default'.
+ > Cannot select root node 'configuration ':default'' as a variant. Configurations should not act as both a resolution root and a variant simultaneously. Be sure to mark configurations meant for resolution as canBeConsumed=false or use the 'resolvable(String)' configuration factory method to create them.

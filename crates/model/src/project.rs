@@ -12,10 +12,8 @@ mod properties;
 mod publishing;
 
 pub use project_property::{project_properties, project_property};
-pub use properties::{Network, Properties, Property, StartParameter, Writes};
-pub use publishing::{
-    Component, Coordinates, Publication, Publications, PublishingRepository, RepositoryRoot, is_identifier,
-};
+pub use properties::{Network, Properties, Property, Scope, StartParameter, Writes};
+pub use publishing::{Component, Coordinates, Publication, Publications, PublishingRepository, RepositoryRoot};
 
 use super::{
     Build, ConfigurationId, Configurations, LoadError, LoadErrorKind, Path, ProjectId, PublicationId, RepositoryId,
@@ -48,7 +46,7 @@ impl Projects {
 
     #[must_use]
     pub fn name(&self, id: ProjectId) -> &str {
-        self.path[id].name().unwrap_or(&self.root_name)
+        name(&self.path[id], &self.root_name)
     }
 
     #[must_use]
@@ -139,6 +137,10 @@ impl Layout {
         &self.dir
     }
 
+    pub(crate) fn named(&self) -> impl Iterator<Item = (&PathBuf, &str)> {
+        self.dir.iter().zip(self.path.iter().map(|path| name(path, &self.root_name)))
+    }
+
     pub(crate) fn into_root_name(self) -> String {
         self.root_name
     }
@@ -173,6 +175,10 @@ impl Layout {
             status,
         }
     }
+}
+
+fn name<'a>(path: &'a Path, root_name: &'a str) -> &'a str {
+    path.name().unwrap_or(root_name)
 }
 
 fn dir(root: &FsPath, path: &Path) -> PathBuf {

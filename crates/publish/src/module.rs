@@ -1,6 +1,6 @@
 use std::{borrow::Cow, fs, io};
 
-use raddle_deps::Checksum;
+use raddle_deps::{Checksum, configuration_attributes, declared_attribute};
 use raddle_model::{Build, CapabilityRequest, Coordinates, Declared, PublicationId, VersionConstraint};
 
 use super::{
@@ -62,11 +62,13 @@ fn local<'a>(
     let declared = move || configurations.dependencies(variant.configuration);
     Ok(LocalVariant {
         name: variant.name,
-        attributes: Attributes(configurations.get(variant.configuration).attributes()),
+        attributes: configuration_attributes(build, variant.configuration).collect(),
         dependencies: declared()
             .filter_map(|dependency| self::dependency(build, dependency).transpose())
             .collect::<Result<_, _>>()?,
-        dependency_constraints: declared().filter_map(constraint).collect(),
+        dependency_constraints: declared()
+            .filter_map(|dependency| constraint(build, dependency).transpose())
+            .collect::<Result<_, _>>()?,
         files: component::artifacts(build, variant.configuration)
             .map(|artifact| file(coordinates, artifact))
             .collect::<Result<_, _>>()?,
@@ -91,7 +93,7 @@ fn dependency<'a>(build: &'a Build, declared: Declared<'a>) -> Result<Option<Dep
             module: module.name(),
             version: self::version(version),
             excludes: Excludes::of(transitive, excludes),
-            attributes: Attributes(attributes),
+            attributes: attributes.iter().map(declared_attribute).collect(),
             requested_capabilities: capabilities
                 .iter()
                 .map(|capability| match capability {
@@ -116,43 +118,51 @@ fn dependency<'a>(build: &'a Build, declared: Declared<'a>) -> Result<Option<Dep
                 },
             }),
         },
-        Declared::Project(target) => {
+        Declared::Project(project, _, reason) => {
             let Coordinates {
                 group,
                 artifact,
                 version,
-            } = component::project_coordinates(build, build.configurations().get(target).project())?;
+            } = component::project_coordinates(build, project)?;
             Dependency {
                 group,
                 module: artifact,
-                version: Some(Version {
-                    strictly: None,
-                    requires: Some(version),
-                    prefers: None,
-                    rejects: None,
-                }),
+                version: Some(Version::required(version)),
                 excludes: Excludes::Listed(&[]),
-                attributes: Attributes(&[]),
+                attributes: Attributes::default(),
                 requested_capabilities: Vec::new(),
                 endorse_strict_versions: false,
-                reason: None,
+                reason: reason.filter(|reason| !reason.is_empty()),
                 third_party_compatibility: None,
             }
         }
-        Declared::Files(_) | Declared::Constraint { .. } => return Ok(None),
+        Declared::Files(_) | Declared::Constraint { .. } | Declared::ProjectConstraint(..) => return Ok(None),
     }))
 }
 
-fn constraint(declared: Declared<'_>) -> Option<Constraint<'_>> {
-    match declared {
+fn constraint<'a>(build: &'a Build, declared: Declared<'a>) -> Result<Option<Constraint<'a>>, Failure> {
+    Ok(match declared {
         Declared::Constraint { module, version, reason } => Some(Constraint {
-            group: module.group(),
+            group: Cow::Borrowed(module.group()),
             module: module.name(),
             version: self::version(version),
             reason: reason.filter(|reason| !reason.is_empty()),
         }),
-        Declared::Module { .. } | Declared::Project(_) | Declared::Files(_) => None,
-    }
+        Declared::ProjectConstraint(project, reason) => {
+            let Coordinates {
+                group,
+                artifact,
+                version,
+            } = component::project_coordinates(build, project)?;
+            Some(Constraint {
+                group,
+                module: artifact,
+                version: Some(Version::required(version)),
+                reason: reason.filter(|reason| !reason.is_empty()),
+            })
+        }
+        Declared::Module { .. } | Declared::Project(..) | Declared::Files(_) => None,
+    })
 }
 
 fn version(constraint: &VersionConstraint) -> Option<Version<'_>> {

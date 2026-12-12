@@ -4,7 +4,7 @@ use std::os::unix::ffi::OsStringExt;
 use std::os::windows::ffi::OsStringExt;
 use std::{ffi::OsString, fmt::Write};
 
-use raddle_model::{StartParameter, load};
+use raddle_model::{Scope, StartParameter, load};
 use raddle_testing::{assert_fixture_snapshot, indoc, unpack};
 
 const LAYERED: &str = indoc! {r"
@@ -67,7 +67,7 @@ fn render(fixture: &str) -> String {
     });
     ["org.gradle.parallel", "org.gradle.workers.max", "fromCommandLine"]
         .iter()
-        .try_for_each(|name| writeln!(out, "build option {name}: {:?}", properties.build_option(name)))
+        .try_for_each(|name| writeln!(out, "build option {name}: {:?}", properties.get(Scope::Build, name)))
         .map_or_else(|_| String::new(), |()| out)
 }
 

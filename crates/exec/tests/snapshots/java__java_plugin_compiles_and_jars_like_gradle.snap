@@ -1,6 +1,6 @@
 ---
 source: crates/exec/tests/java.rs
-description: "--- settings.toml\nname = \"app\"\ninclude = [\"lib\"]\n--- lib/build.toml\nplugins = [\"java\"]\n--- lib/src/main/java/lib/Greeting.java\npackage lib;\n\npublic final class Greeting {\n    public static String text() {\n        return \"hello\";\n    }\n}\n--- build.toml\nplugins = [\"java\"]\n[dependencies]\nimplementation = [{ project = \":lib\" }]\n--- src/main/java/app/Main.java\npackage app;\n\npublic final class Main {\n    public static void main(String[] args) {\n        System.out.println(lib.Greeting.text());\n    }\n}\n--- src/main/resources/app.properties\nname=app\n--- src/main/resources/META-INF/MANIFEST.MF\nIgnored: true\n"
+description: "--- settings.toml\nname = \"app\"\ninclude = [\"lib\"]\n--- lib/build.toml\nplugins = [\"java\"]\nversion = \"1.0\"\n--- lib/src/main/java/lib/Greeting.java\npackage lib;\n\npublic final class Greeting {\n    public static String text() {\n        return \"hello\";\n    }\n}\n--- build.toml\nplugins = [\"java\"]\n[dependencies]\nimplementation = [{ project = \":lib\" }]\n--- src/main/java/app/Main.java\npackage app;\n\npublic final class Main {\n    public static void main(String[] args) {\n        System.out.println(lib.Greeting.text());\n    }\n}\n--- src/main/resources/app.properties\nname=app\n--- src/main/resources/META-INF/MANIFEST.MF\nIgnored: true\n"
 ---
 5 actionable tasks: 5 executed
 -source
@@ -19,10 +19,10 @@ description: "--- settings.toml\nname = \"app\"\ninclude = [\"lib\"]\n--- lib/bu
 <dir>/build/generated/sources/annotationProcessor/java/main
 -XDuseUnsharedTable=true
 -classpath
-<dir>/lib/build/libs/lib.jar
+<dir>/lib/build/libs/lib-1.0.jar
 <dir>/src/main/java/app/Main.java
 
 app.jar: META-INF/ META-INF/MANIFEST.MF app/ app/Main.class app.properties
-lib.jar: META-INF/ META-INF/MANIFEST.MF lib/ lib/Greeting.class
+lib-1.0.jar: META-INF/ META-INF/MANIFEST.MF lib/ lib/Greeting.class
 manifest: "Manifest-Version: 1.0\r\n\r\n"
 5 actionable tasks: 5 up-to-date

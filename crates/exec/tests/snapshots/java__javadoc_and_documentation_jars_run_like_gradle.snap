@@ -1,0 +1,16 @@
+---
+source: crates/exec/tests/java.rs
+description: "--- settings.toml\nname = \"docs\"\n--- gradle.properties\nversion = 1.0\n--- build.toml\nplugins = [\"java\"]\n[java]\nwith-javadoc-jar = true\nwith-sources-jar = true\n--- src/main/java/docs/Greeting.java\npackage docs;\n\n/** Greets the caller. */\npublic final class Greeting {\n    private Greeting() {}\n\n    /** Returns the greeting. @return the greeting */\n    public static String text() {\n        return \"hello\";\n    }\n}\n--- src/main/resources/docs.properties\nname=docs\n"
+---
+6 actionable tasks: 6 executed
+-classpath '<dir>/build/classes/java/main:<dir>/build/resources/main'
+-quiet 
+-d '<dir>/build/docs/javadoc'
+-windowtitle 'docs 1.0 API'
+-doctitle 'docs 1.0 API'
+-notimestamp 
+'<dir>/src/main/java/docs/Greeting.java'
+
+documented: true
+docs-1.0-sources.jar: META-INF/ META-INF/MANIFEST.MF docs.properties docs/ docs/Greeting.java
+3 actionable tasks: 3 up-to-date

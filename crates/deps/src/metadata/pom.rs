@@ -11,7 +11,7 @@ use super::{
         self, ABSENT_PROPERTY, IMPORT_SCOPE, JAR_EXTENSION, JAR_TYPES, KNOWN_SCOPES, MAVEN_SELECTORS, POM_ROOTS,
         RUNTIME_SCOPES, TRUE, TYPE_CLASSIFIERS, WILDCARD,
     },
-    descriptor::{Artifact, Coordinates as Module, Dependency, Exclude, Options, Scoped, Target},
+    descriptor::{Artifact, Coordinates as Module, Dependency, Exclude, Options, Scoped, Target, single},
     version::Requested,
 };
 
@@ -212,10 +212,15 @@ pub fn dependency<'a>(arena: &'a Bump, declared: &PomDependency) -> Dependency<'
             version: Requested::Required(arena.alloc_str(selector)),
         },
         configuration: None,
-        artifact: artifact_named.then(|| Artifact {
-            classifier: classifier.map(|classifier| &*arena.alloc_str(classifier)),
-            extension: Some(arena.alloc_str(extension)),
-        }),
+        artifacts: single(
+            arena,
+            artifact_named.then(|| Artifact {
+                name: None,
+                kind: None,
+                classifier: classifier.map(|classifier| &*arena.alloc_str(classifier)),
+                extension: Some(arena.alloc_str(extension)),
+            }),
+        ),
         transitive: true,
         constraint: false,
         options: Options::default(),

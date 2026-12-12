@@ -22,7 +22,7 @@ fn encoded(action: &Action) -> Vec<u8> {
 }
 
 fn pattern(path: &str) -> FilePattern {
-    FilePattern::try_from(path.to_owned()).expect("pattern is valid")
+    FilePattern::try_from(path.to_owned()).expect("path is a valid pattern")
 }
 
 fn copy(from: &[&str], into: &str) -> Action {

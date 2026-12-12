@@ -200,3 +200,185 @@ fn ivy_repositories_resolve_like_gradle() {
         .join("\n");
     assert_fixture_snapshot!(IVY, format!("{report}\n{files}\n"));
 }
+
+const STATUS_CONFLICT: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- ivy-repo/org/lib/1.0-rc1/ivy-1.0-rc1.xml
+    <ivy-module version="2.0"><info organisation="org" module="lib" revision="1.0-rc1" status="integration"/></ivy-module>
+    --- ivy-repo/org/lib/1.0-alpha/ivy-1.0-alpha.xml
+    <ivy-module version="2.0"><info organisation="org" module="lib" revision="1.0-alpha" status="release"/></ivy-module>
+    --- build.toml
+    repositories = [{ ivy = "ivy-repo" }]
+    [configurations.runtime]
+    [dependencies]
+    runtime = ["org:lib:1.0-rc1", "org:lib:1.0-alpha"]
+"#};
+
+#[test]
+fn conflicts_prefer_release_status_like_gradle() {
+    let dir = unpack(STATUS_CONFLICT).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let report = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::Dependencies { configuration: None },
+    );
+    assert_fixture_snapshot!(STATUS_CONFLICT, report);
+}
+
+const DEPENDENCY_ARTIFACTS: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- ivy-repo/org/app/1.0/ivy-1.0.xml
+    <ivy-module version="2.0" xmlns:e="http://ant.apache.org/ivy/extra">
+      <info organisation="org" module="app" revision="1.0"/>
+      <configurations><conf name="default"/></configurations>
+      <dependencies>
+        <dependency org="org" name="tools" rev="1.0" conf="default->default">
+          <artifact name="tools" type="jar" e:classifier="api"/>
+          <artifact name="tools-extra" type="jar"/>
+        </dependency>
+      </dependencies>
+    </ivy-module>
+    --- ivy-repo/org/app/1.0/app-1.0.jar
+    app
+    --- ivy-repo/org/tools/1.0/ivy-1.0.xml
+    <ivy-module version="2.0"><info organisation="org" module="tools" revision="1.0"/></ivy-module>
+    --- ivy-repo/org/tools/1.0/tools-1.0-api.jar
+    api
+    --- ivy-repo/org/tools/1.0/tools-extra-1.0.jar
+    extra
+    --- ivy-repo/org/tools/1.0/tools-1.0.jar
+    tools
+    --- build.toml
+    repositories = [{ ivy = "ivy-repo" }]
+    [configurations.runtime]
+    [dependencies]
+    runtime = ["org:app:1.0", "org:tools:1.0"]
+"#};
+
+#[test]
+fn ivy_dependencies_keep_every_artifact_like_gradle() {
+    let dir = unpack(DEPENDENCY_ARTIFACTS).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let id = build
+        .configurations()
+        .of(Projects::ROOT)
+        .next()
+        .expect("runtime exists");
+    let names = match raddle_deps::files(&build, id) {
+        Ok(files) => files
+            .iter()
+            .filter_map(|file| match file {
+                raddle_deps::File::Path(path) => path.file_name().map(|name| name.to_string_lossy().into_owned()),
+                raddle_deps::File::Pattern(..) => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+        Err(error) => error.to_string(),
+    };
+    assert_fixture_snapshot!(DEPENDENCY_ARTIFACTS, format!("{names}\n"));
+}
+
+const IVY_REDIRECT: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- ivy-repo/org/lib/1.0/ivy-1.0.xml
+    <ivy-module version="2.0">
+      <!-- do-not-remove: published-with-gradle-metadata -->
+      <info organisation="org" module="lib" revision="1.0"/>
+    </ivy-module>
+    --- ivy-repo/org/lib/1.0/lib-1.0.module
+    {
+      "formatVersion": "1.1",
+      "component": { "group": "org", "module": "lib", "version": "1.0" },
+      "variants": [{ "name": "runtime", "files": [{ "name": "lib-from-module.jar", "url": "lib-from-module.jar" }] }]
+    }
+    --- ivy-repo/org/lib/1.0/lib-from-module.jar
+    module
+    --- ivy-repo/org/lib/1.0/lib-1.0.jar
+    ivy
+    --- build.toml
+    repositories = [
+      { ivy = "ivy-repo" },
+      { ivy = { url = "ivy-repo", metadata-sources = ["ivy-descriptor", "ignore-gradle-metadata-redirection"] } },
+    ]
+    [configurations.runtime]
+    [dependencies]
+    runtime = ["org:lib:1.0"]
+"#};
+
+#[test]
+fn ivy_repositories_follow_gradle_metadata_like_gradle() {
+    let dir = unpack(IVY_REDIRECT).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let id = build
+        .configurations()
+        .of(Projects::ROOT)
+        .next()
+        .expect("runtime exists");
+    let names = match raddle_deps::files(&build, id) {
+        Ok(files) => files
+            .iter()
+            .filter_map(|file| match file {
+                raddle_deps::File::Path(path) => path.file_name().map(|name| name.to_string_lossy().into_owned()),
+                raddle_deps::File::Pattern(..) => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+        Err(error) => error.to_string(),
+    };
+    assert_fixture_snapshot!(IVY_REDIRECT, format!("{names}\n"));
+}
+
+const IVY_INCLUDE: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- ivy-repo/org/lib/1.0/ivy-1.0.xml
+    <ivy-module version="2.0">
+      <info organisation="org" module="lib" revision="1.0"/>
+      <configurations><include file="confs.xml"/></configurations>
+      <publications><artifact name="lib" conf="runtime"/></publications>
+      <dependencies><dependency org="org" name="helper" rev="1.0" conf="runtime"/></dependencies>
+    </ivy-module>
+    --- ivy-repo/org/lib/1.0/confs.xml
+    <configurations defaultconfmapping="runtime->default">
+      <conf name="runtime"/>
+      <conf name="default" extends="runtime"/>
+    </configurations>
+    --- ivy-repo/org/lib/1.0/lib-1.0.jar
+    lib
+    --- ivy-repo/org/helper/1.0/ivy-1.0.xml
+    <ivy-module version="2.0"><info organisation="org" module="helper" revision="1.0"/></ivy-module>
+    --- ivy-repo/org/helper/1.0/helper-1.0.jar
+    helper
+    --- build.toml
+    repositories = [{ ivy = "ivy-repo" }]
+    [configurations.runtime]
+    [dependencies]
+    runtime = ["org:lib:1.0"]
+"#};
+
+#[test]
+fn ivy_include_files_add_configurations_like_gradle() {
+    let dir = unpack(IVY_INCLUDE).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let id = build
+        .configurations()
+        .of(Projects::ROOT)
+        .next()
+        .expect("runtime exists");
+    let names = match raddle_deps::files(&build, id) {
+        Ok(files) => files
+            .iter()
+            .filter_map(|file| match file {
+                raddle_deps::File::Path(path) => path.file_name().map(|name| name.to_string_lossy().into_owned()),
+                raddle_deps::File::Pattern(..) => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+        Err(error) => error.to_string(),
+    };
+    assert_fixture_snapshot!(IVY_INCLUDE, format!("{names}\n"));
+}

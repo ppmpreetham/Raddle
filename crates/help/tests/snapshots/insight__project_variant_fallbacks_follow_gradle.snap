@@ -1,0 +1,50 @@
+---
+source: crates/help/tests/insight.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"java\", \"legacy\", \"bare\"]\n--- java/build.toml\nplugins = [\"java\"]\n--- legacy/build.toml\nplugins = [\"base\"]\n--- bare/build.toml\n[configurations.internal]\ncan-be-consumed = false\n--- build.toml\n[configurations.plain]\n[dependencies]\nplain = [{ project = \":java\" }, { project = \":legacy\" }, { project = \":bare\" }]\n"
+---
+project ':java'
+  Variant runtimeElements:
+    | Attribute Name                 | Provided     | Requested |
+    |--------------------------------|--------------|-----------|
+    | org.gradle.category            | library      |           |
+    | org.gradle.dependency.bundling | external     |           |
+    | org.gradle.jvm.version         | 21           |           |
+    | org.gradle.libraryelements     | jar          |           |
+    | org.gradle.usage               | java-runtime |           |
+
+project :java
+\--- plain
+
+A web-based, searchable dependency report is available by adding the --scan option.
+
+project ':legacy'
+-------------------
+Selected Variant(s)
+-------------------
+
+  Variant default:
+
+
+---------------------
+Unselected Variant(s)
+---------------------
+
+  Variant archives:
+
+
+
+project :legacy
+\--- plain
+
+A web-based, searchable dependency report is available by adding the --scan option.
+
+project :bare FAILED
+   Failures:
+      - Could not resolve project :bare.
+          - Unable to find a matching variant of project ':bare'
+              - No variants exist.
+
+project :bare FAILED
+\--- plain
+
+A web-based, searchable dependency report is available by adding the --scan option.

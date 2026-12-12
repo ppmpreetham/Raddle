@@ -1,18 +1,18 @@
-use std::{borrow::Cow, fmt, iter::Peekable, time::Duration};
+use std::{borrow::Cow, fmt, io, iter::Peekable, path::Path as FsPath, time::Duration};
 
 use enum_map::{Enum, EnumMap};
-use itertools::Either;
+use raddle_option::{self as option, Argument, OptionError, TaskOption};
 use raddle_rows::Rows;
+use serde::Deserialize;
 use strum::{EnumCount, EnumIter};
 use typed_index_collections::TiVec;
 
 use super::{
-    Builtin, Configurations, Path, ProjectId, TaskId,
-    action::{Action, FilePattern, FileSource},
-    config::HELP_GROUP,
+    Action, Builtin, FilePattern, FileSource, Path, ProjectId, Properties, Scope, TaskId, Toolchain,
+    config::{ENABLED_SPEC, HELP_GROUP, ONLY_IF_SPEC},
     error::MissingValue,
+    java,
     name::TaskType,
-    option::{self, Argument, OptionError, TaskOption},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Enum, EnumIter)]
@@ -31,7 +31,6 @@ pub enum Role {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Work<'a> {
-    Disabled,
     Lifecycle,
     Action(&'a Action),
     Builtin(Builtin),
@@ -55,6 +54,7 @@ pub struct TaskSpec {
     pub(crate) outputs: Vec<FilePattern>,
     pub(crate) destroys: Vec<FilePattern>,
     pub(crate) enabled: bool,
+    pub(crate) only_if: Vec<OnlyIf>,
     pub(crate) cacheable: bool,
     pub(crate) timeout: Option<Duration>,
 }
@@ -77,25 +77,35 @@ impl TaskSpec {
 
     #[must_use]
     pub fn role(&self) -> Option<Role> {
-        if self.is_rule() {
-            return Some(Role::Destroyer);
-        }
-        match (self.destroys().next(), self.outputs().next()) {
-            (Some(_), _) => Some(Role::Destroyer),
-            (None, Some(_)) => Some(Role::Producer),
-            (None, None) => None,
+        let destroys = self.is_rule() || self.destroys().next().is_some();
+        match (destroys, self.outputs().next()) {
+            (true, _) => Some(Role::Destroyer),
+            (false, Some(_)) => Some(Role::Producer),
+            (false, None) => None,
         }
     }
 
     #[must_use]
     pub const fn work(&self) -> Work<'_> {
-        match (&self.implementation, self.enabled) {
-            (_, false) => Work::Disabled,
-            (None, true) => Work::Lifecycle,
-            (Some(Implementation::Action(action)), true) => Work::Action(action),
-            (Some(Implementation::Builtin(builtin)), true) => Work::Builtin(*builtin),
-            (Some(Implementation::Invalid(missing)), true) => Work::Invalid(*missing),
+        match &self.implementation {
+            None => Work::Lifecycle,
+            Some(Implementation::Action(action)) => Work::Action(action),
+            Some(Implementation::Builtin(builtin)) => Work::Builtin(*builtin),
+            Some(Implementation::Invalid(missing)) => Work::Invalid(*missing),
         }
+    }
+
+    pub fn unsatisfied(&self, properties: &Properties, project: ProjectId, dir: &FsPath) -> io::Result<Option<&str>> {
+        (!self.enabled)
+            .then_some(Ok(ENABLED_SPEC))
+            .or_else(|| {
+                self.only_if.iter().find_map(|spec| {
+                    spec.is_satisfied(properties, project, dir)
+                        .map(|satisfied| (!satisfied).then(|| spec.reason()))
+                        .transpose()
+                })
+            })
+            .transpose()
     }
 
     const fn action(&self) -> Option<&Action> {
@@ -139,30 +149,29 @@ impl TaskSpec {
     }
 
     pub(crate) const fn clean_rule(target: TaskId) -> Self {
-        Self {
-            description: None,
-            group: None,
-            implementation: Some(Implementation::Action(Action::Clean(target))),
-            inputs: Vec::new(),
-            sources: Vec::new(),
-            outputs: Vec::new(),
-            destroys: Vec::new(),
-            enabled: true,
-            cacheable: false,
-            timeout: None,
-        }
+        Self::generated((None, None), Some(Implementation::Action(Action::Clean(target))), true)
     }
 
     pub(crate) fn builtin_spec(builtin: Builtin, project: impl fmt::Display, has_children: bool) -> Self {
+        let named = (Some(builtin.description(project, has_children)), Some(Cow::Borrowed(HELP_GROUP)));
+        Self::generated(named, Some(Implementation::Builtin(builtin)), true)
+    }
+
+    pub(crate) const fn generated(
+        (description, group): (Option<Cow<'static, str>>, Option<Cow<'static, str>>),
+        implementation: Option<Implementation>,
+        enabled: bool,
+    ) -> Self {
         Self {
-            description: Some(builtin.description(project, has_children)),
-            group: Some(Cow::Borrowed(HELP_GROUP)),
-            implementation: Some(Implementation::Builtin(builtin)),
+            description,
+            group,
+            implementation,
             inputs: Vec::new(),
             sources: Vec::new(),
             outputs: Vec::new(),
             destroys: Vec::new(),
-            enabled: true,
+            enabled,
+            only_if: Vec::new(),
             cacheable: false,
             timeout: None,
         }
@@ -182,36 +191,28 @@ impl TaskSpec {
         self.timeout
     }
 
-    pub(crate) fn wired(&self, configurations: &Configurations) -> impl Iterator<Item = TaskId> {
-        self.inputs().chain(self.sources()).flat_map(|source| match source {
-            FileSource::Pattern(_) => Either::Left(None.into_iter()),
-            FileSource::Outputs(task) => Either::Left(Some(*task).into_iter()),
-            FileSource::Configuration(configuration) => {
-                Either::Right(configurations.build_dependencies(*configuration).into_iter())
-            }
-        })
-    }
-
     pub fn inputs(&self) -> impl Iterator<Item = &FileSource> + Clone {
         self.inputs
             .iter()
             .chain(self.action().into_iter().flat_map(Action::inputs))
     }
 
-    #[must_use]
-    pub fn classifier(&self) -> Option<&str> {
-        self.action().and_then(Action::classifier)
-    }
-
     pub fn outputs(&self) -> impl Iterator<Item = &FilePattern> + Clone {
         self.outputs.iter().chain(self.action().and_then(Action::outputs))
     }
 
-    pub fn destroys(&self) -> impl Iterator<Item = &FilePattern> + Clone {
+    fn destroys(&self) -> impl Iterator<Item = &FilePattern> + Clone {
         self.destroys
             .iter()
             .chain(self.action().map_or_default(Action::destroys))
     }
+}
+
+pub(crate) fn toolchain(tasks: &Tasks) -> Option<Toolchain> {
+    let jdk = tasks
+        .ids()
+        .any(|task| tasks.spec(task).action().is_some_and(Action::uses_jdk));
+    jdk.then(java::toolchain).flatten()
 }
 
 #[derive(Debug)]
@@ -261,5 +262,36 @@ impl Tasks {
     #[must_use]
     pub fn related(&self, id: TaskId, relation: Relation) -> &[TaskId] {
         self.relations[relation].get(id)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(crate) enum OnlyIf {
+    Property {
+        property: String,
+        equals: Option<String>,
+        because: Option<String>,
+    },
+    File {
+        exists: String,
+        because: Option<String>,
+    },
+}
+
+impl OnlyIf {
+    fn reason(&self) -> &str {
+        match self {
+            Self::Property { because, .. } | Self::File { because, .. } => because.as_deref().unwrap_or(ONLY_IF_SPEC),
+        }
+    }
+
+    fn is_satisfied(&self, properties: &Properties, project: ProjectId, dir: &FsPath) -> io::Result<bool> {
+        match self {
+            Self::Property { property, equals, .. } => Ok(properties
+                .get(Scope::Project(project), property)
+                .is_some_and(|value| equals.as_deref().is_none_or(|equals| equals == value))),
+            Self::File { exists, .. } => dir.join(exists).try_exists(),
+        }
     }
 }

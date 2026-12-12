@@ -88,7 +88,7 @@ impl fmt::Display for Summary<'_> {
         let failed = self
             .failures
             .iter()
-            .filter(|failure| matches!(failure, BuildFailure::Task(_) | BuildFailure::Invalid(_)))
+            .filter(|failure| !matches!(failure, BuildFailure::Stalled(_)))
             .count();
         let total = self.executed + self.from_cache + self.up_to_date + failed;
         if total == 0 {

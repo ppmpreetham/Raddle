@@ -1,20 +1,23 @@
 use std::fmt::{self, Write};
 
 use raddle_deps::{Arena, ComponentId, EdgeId, Entry, Header, Insight, Requested, Row, Section};
-use raddle_model::{Build, Builtin, ProjectId};
+use raddle_model::{Build, Builtin, Configuration, OptionError, ProjectId};
 use raddle_plan::NameMatcher;
 use raddle_text::forest;
 
 use super::{
     Problem,
-    config::{CONFIGURATION, CONFIGURATIONS, REPEATED_LEGEND},
+    config::{
+        COMPILE_CLASSPATH, CONFIGURATION, CONFIGURATIONS, REPEATED_LEGEND, SCAN_HINT, SELECTED_VARIANTS,
+        UNSELECTED_VARIANTS,
+    },
 };
 
 pub fn report(
     out: &mut impl Write,
     build: &Build,
     project: ProjectId,
-    (configuration, dependency, single_path): (Option<&str>, Option<&str>, bool),
+    (configuration, dependency, single_path, all_variants): (Option<&str>, Option<&str>, bool, bool),
 ) -> Result<(), Problem> {
     let path = build.projects().path(project);
     let task = if path.to_string().ends_with(':') {
@@ -22,7 +25,18 @@ pub fn report(
     } else {
         format!("{path}:{}", Builtin::DependencyInsight.name())
     };
-    let Some(name) = configuration else {
+    let configurations = build.configurations();
+    let java = build.strategies().has_jvm_ecosystem(project).then(|| {
+        configurations
+            .of(project)
+            .map(|id| configurations.get(id))
+            .find(|configuration| {
+                configuration.name() == COMPILE_CLASSPATH
+                    && !configuration.is_consumable()
+                    && !configuration.is_declarable()
+            })
+    });
+    let Some(name) = configuration.or_else(|| java.flatten().map(Configuration::name)) else {
         return Err(Problem::Invalid(format!(
             "Dependency insight report cannot be generated because the input configuration was not specified. \nIt can be specified from the command line, e.g: '{task} --configuration someConf --dependency someDep'"
         )));
@@ -32,13 +46,9 @@ pub fn report(
             "Dependency insight report cannot be generated because the dependency to show was not specified.\nIt can be specified from the command line, e.g: '{task} --dependency someDep'"
         )));
     };
-    if dependency.trim().is_empty() {
-        return Ok(writeln!(
-            out,
-            "Please check the input for the DependencyInsight.dependency element."
-        )?);
+    if dependency.trim_matches(|c: char| c <= ' ').is_empty() {
+        return Err(Problem::Invalid(OptionError::dependency(dependency).to_string()));
     }
-    let configurations = build.configurations();
     let candidates = configurations.of(project).map(|id| (configurations.get(id).name(), id));
     let id = match NameMatcher::new(name).map(|matcher| matcher.find(candidates)) {
         Ok(Ok(id)) => id,
@@ -49,7 +59,7 @@ pub fn report(
     };
     let arena = Arena::new();
     let resolution = raddle_deps::resolve(build, &arena, id);
-    let insight = Insight::new(&resolution);
+    let insight = Insight::new(&resolution).showing_all_variants(all_variants);
     let entries = insight.entries(build, dependency, single_path);
     if entries.is_empty() {
         return Ok(writeln!(
@@ -65,7 +75,7 @@ pub fn report(
             out.write_char('\n')?;
         }
         match entry {
-            Entry::Header(header) => self::header(out, header),
+            Entry::Header(header) => self::header(out, header, all_variants),
             Entry::Requested(requested) => {
                 repeated |= self::requested(out, &insight, requested, (configuration, single_path))?;
                 Ok(())
@@ -75,10 +85,10 @@ pub fn report(
     if repeated {
         writeln!(out, "\n{REPEATED_LEGEND}")?;
     }
-    Ok(())
+    Ok(writeln!(out, "\n{SCAN_HINT}")?)
 }
 
-fn header(out: &mut impl Write, header: &Header) -> fmt::Result {
+fn header(out: &mut impl Write, header: &Header, all_variants: bool) -> fmt::Result {
     out.write_str(&header.name)?;
     if let Some(description) = &header.description {
         write!(out, " ({description})")?;
@@ -86,9 +96,21 @@ fn header(out: &mut impl Write, header: &Header) -> fmt::Result {
     if header.failed {
         out.write_str(" FAILED")?;
     }
+    let has_variants = !header.variants.is_empty() || !header.unselected.is_empty();
+    if all_variants && has_variants {
+        write!(out, "\n{SELECTED_VARIANTS}\n")?;
+    }
     header.variants.iter().try_for_each(|variant| {
         write!(out, "\n  Variant {}:\n", variant.name)?;
         table(out, &variant.rows)
+    })?;
+    if all_variants && has_variants {
+        write!(out, "\n\n{UNSELECTED_VARIANTS}\n")?;
+    }
+    header.unselected.iter().try_for_each(|variant| {
+        write!(out, "\n  Variant {}:\n", variant.name)?;
+        table(out, &variant.rows)?;
+        out.write_char('\n')
     })?;
     sections(out, &header.sections, 1)?;
     out.write_char('\n')

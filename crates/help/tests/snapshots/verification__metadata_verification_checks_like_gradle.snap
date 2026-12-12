@@ -13,6 +13,8 @@ checked
 parented
 \--- g:p:1
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 checked: a-1.jar
 Dependency verification failed for configuration ':parented'
 One artifact failed verification: parent-1.pom (g:parent:1) from repository maven

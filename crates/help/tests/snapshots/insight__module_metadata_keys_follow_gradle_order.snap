@@ -1,0 +1,46 @@
+---
+source: crates/help/tests/insight.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/1/a-1.pom\n<project>\n  <!-- do_not_remove: published-with-gradle-metadata -->\n  <groupId>g</groupId><artifactId>a</artifactId><version>1</version>\n</project>\n--- repo/g/a/1/a-1.module\n{\n  \"formatVersion\": \"1.1\",\n  \"component\": { \"group\": \"g\", \"module\": \"a\", \"version\": \"1\", \"attributes\": { \"org.gradle.status\": \"release\", \"custom\": \"kept\" } },\n  \"variants\": [\n    {\n      \"name\": \"runtime\",\n      \"attributes\": { \"org.gradle.usage\": \"java-runtime\" },\n      \"available-at\": { \"url\": \"../../b/1/b-1.module\", \"group\": \"g\", \"module\": \"b\", \"version\": \"1\" },\n      \"dependencies\": [{ \"group\": \"g\", \"module\": \"c\", \"version\": { \"requires\": \"1\" } }]\n    }\n  ]\n}\n--- repo/g/c/1/c-1.pom\n<project><groupId>g</groupId><artifactId>c</artifactId><version>1</version></project>\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.runtime]\nattributes = { \"org.gradle.usage\" = \"java-runtime\" }\n[dependencies]\nruntime = [\"g:a:1\"]\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+runtime
+\--- g:a:1
+     \--- g:c:1
+
+A web-based, searchable dependency report is available by adding the --scan option.
+
+g:a:1
+  Variant runtime:
+    | Attribute Name    | Provided     | Requested    |
+    |-------------------|--------------|--------------|
+    | custom            | kept         |              |
+    | org.gradle.status | release      |              |
+    | org.gradle.usage  | java-runtime | java-runtime |
+
+g:a:1
+\--- runtime
+
+A web-based, searchable dependency report is available by adding the --scan option.
+
+Could not resolve all files for configuration ':runtime'.
+ > Could not resolve g:a:1.
+   Required by:
+       root project 'demo'
+    > Could not resolve g:a:1.
+       > Could not parse module metadata <dir>/repo/g/a/1/a-1.module: Module metadata should contain a 'formatVersion' value.
+Could not resolve all files for configuration ':runtime'.
+ > Could not resolve g:a:1.
+   Required by:
+       root project 'demo'
+    > Could not resolve g:a:1.
+       > Could not parse module metadata <dir>/repo/g/a/1/a-1.module: The 'formatVersion' value should be the first value in a module metadata. Found 'component' instead.
+Could not resolve all files for configuration ':runtime'.
+ > Could not resolve g:a:1.
+   Required by:
+       root project 'demo'
+    > Could not resolve g:a:1.
+       > Could not parse module metadata <dir>/repo/g/a/1/a-1.module: The 'formatVersion' value should have a string value.

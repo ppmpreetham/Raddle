@@ -4,7 +4,9 @@ description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/1/a-1.pom\n<proje
 ---
 g:a:1
   Variant runtime:
-
+    | Attribute Name    | Provided | Requested |
+    |-------------------|----------|-----------|
+    | org.gradle.status | release  |           |
    Selection reasons:
       - By ancestor
       - By constraint: version resolved in configuration ':compile' by consistent resolution
@@ -15,6 +17,8 @@ g:a:{strictly 1} -> 1
 g:a:2 -> 1
 \--- g:b:1
      \--- runtime
+
+A web-based, searchable dependency report is available by adding the --scan option.
 
 Could not resolve all files for configuration ':unresolvable'.
  > You can't use configuration ':scope' as a consistent resolution source for configuration ':unresolvable' because it isn't a resolvable configuration.

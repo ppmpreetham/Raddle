@@ -1,8 +1,7 @@
 use std::{borrow::Cow, fmt::Display, ops::Not};
 
-use itertools::Itertools;
-use raddle_deps::Digest;
-use raddle_model::{AttributeValue, VersionConstraint};
+use raddle_deps::{Attribute, Digest, VariantValue};
+use raddle_model::VersionConstraint;
 use serde::{Serialize, Serializer};
 
 use super::component::{Excludes, FileName};
@@ -77,7 +76,7 @@ pub struct Dependency<'a> {
 
 #[derive(Serialize)]
 pub struct Constraint<'a> {
-    pub group: &'a str,
+    pub group: Cow<'a, str>,
     pub module: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<Version<'a>>,
@@ -98,6 +97,17 @@ pub struct Version<'a> {
 }
 
 pub struct Rejects<'a>(pub &'a VersionConstraint);
+
+impl<'a> Version<'a> {
+    pub const fn required(version: &'a str) -> Self {
+        Self {
+            strictly: None,
+            requires: Some(version),
+            prefers: None,
+            rejects: None,
+        }
+    }
+}
 
 impl Serialize for Rejects<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -144,8 +154,16 @@ pub struct File<'a> {
     pub md5: Digest,
 }
 
-#[derive(Clone, Copy)]
-pub struct Attributes<'a>(pub &'a [(String, AttributeValue)]);
+#[derive(Default)]
+pub struct Attributes<'a>(Vec<Attribute<'a>>);
+
+impl<'a> FromIterator<Attribute<'a>> for Attributes<'a> {
+    fn from_iter<I: IntoIterator<Item = Attribute<'a>>>(attributes: I) -> Self {
+        let mut sorted = Vec::from_iter(attributes);
+        sorted.sort_unstable_by_key(|&(name, _)| name);
+        Self(sorted)
+    }
+}
 
 impl Attributes<'_> {
     const fn is_empty(&self) -> bool {
@@ -155,23 +173,18 @@ impl Attributes<'_> {
 
 impl Serialize for Attributes<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_map(
-            self.0
-                .iter()
-                .sorted_by(|(left, _), (right, _)| left.cmp(right))
-                .map(|(name, value)| (name, Value(value))),
-        )
+        serializer.collect_map(self.0.iter().map(|(name, value)| (name, Value(value))))
     }
 }
 
-pub struct Value<'a>(&'a AttributeValue);
+struct Value<'a>(&'a VariantValue<'a>);
 
 impl Serialize for Value<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self.0 {
-            AttributeValue::Flag(flag) => serializer.serialize_bool(*flag),
-            AttributeValue::Number(number) => serializer.serialize_i64(*number),
-            AttributeValue::Text(text) => serializer.serialize_str(text),
+            VariantValue::Flag(flag) => serializer.serialize_bool(*flag),
+            VariantValue::Number(number) => serializer.serialize_i64(*number),
+            VariantValue::Text(text) => serializer.serialize_str(text),
         }
     }
 }

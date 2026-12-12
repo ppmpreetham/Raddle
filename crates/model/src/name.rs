@@ -1,4 +1,4 @@
-use std::marker::PhantomData;
+use std::{borrow::Borrow, marker::PhantomData};
 
 use derive_more::Into;
 use itertools::Itertools;
@@ -19,11 +19,27 @@ pub enum TaskProperty {
     From,
     Into,
     Archive,
+    #[strum(serialize = "archiveClassifier")]
+    ArchiveClassifier,
     Source,
     Classpath,
     #[strum(serialize = "destinationDirectory")]
     DestinationDirectory,
     Options,
+    Title,
+    #[strum(serialize = "mainClass")]
+    MainClass,
+    #[strum(serialize = "jvmArgs")]
+    JvmArgs,
+    Args,
+    #[strum(serialize = "applicationName")]
+    ApplicationName,
+    #[strum(serialize = "executableDir")]
+    ExecutableDir,
+    #[strum(serialize = "defaultJvmOpts")]
+    DefaultJvmOpts,
+    #[strum(serialize = "outputDirectory")]
+    OutputDirectory,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, IntoStaticStr, Display)]
@@ -35,6 +51,9 @@ pub enum TaskType {
     Zip,
     Jar,
     JavaCompile,
+    Javadoc,
+    JavaExec,
+    CreateStartScripts,
     #[serde(skip)]
     GenerateMavenPom,
     #[serde(skip)]
@@ -55,6 +74,9 @@ impl TaskType {
             Self::Zip => "raddle.Zip",
             Self::Jar => "raddle.Jar",
             Self::JavaCompile => "raddle.JavaCompile",
+            Self::Javadoc => "raddle.Javadoc",
+            Self::JavaExec => "raddle.JavaExec",
+            Self::CreateStartScripts => "raddle.CreateStartScripts",
             Self::GenerateMavenPom => "raddle.GenerateMavenPom",
             Self::GenerateModuleMetadata => "raddle.GenerateModuleMetadata",
             Self::PublishToMavenRepository => "raddle.PublishToMavenRepository",
@@ -72,12 +94,37 @@ impl TaskType {
             Self::Exec => &[TaskProperty::Command],
             Self::Delete => &[TaskProperty::Delete],
             Self::Copy => &[TaskProperty::From, TaskProperty::Into],
-            Self::Zip | Self::Jar => &[TaskProperty::From, TaskProperty::Archive],
+            Self::Zip => &[TaskProperty::From, TaskProperty::Archive],
+            Self::Jar => &[
+                TaskProperty::From,
+                TaskProperty::Archive,
+                TaskProperty::ArchiveClassifier,
+            ],
             Self::JavaCompile => &[
                 TaskProperty::Source,
                 TaskProperty::Classpath,
                 TaskProperty::DestinationDirectory,
                 TaskProperty::Options,
+            ],
+            Self::Javadoc => &[
+                TaskProperty::Source,
+                TaskProperty::Classpath,
+                TaskProperty::DestinationDirectory,
+                TaskProperty::Title,
+            ],
+            Self::JavaExec => &[
+                TaskProperty::Classpath,
+                TaskProperty::MainClass,
+                TaskProperty::JvmArgs,
+                TaskProperty::Args,
+            ],
+            Self::CreateStartScripts => &[
+                TaskProperty::Classpath,
+                TaskProperty::MainClass,
+                TaskProperty::ApplicationName,
+                TaskProperty::ExecutableDir,
+                TaskProperty::DefaultJvmOpts,
+                TaskProperty::OutputDirectory,
             ],
         }
     }
@@ -118,6 +165,16 @@ pub struct Name<N> {
 impl<N: Noun> Name<N> {
     pub fn into_string(self) -> String {
         self.text
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
+}
+
+impl<N> Borrow<str> for Name<N> {
+    fn borrow(&self) -> &str {
+        &self.text
     }
 }
 

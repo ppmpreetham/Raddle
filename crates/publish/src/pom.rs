@@ -162,20 +162,26 @@ fn convert<'a>(build: &'a Build, variant: Variant<'a>, dependency: Declared<'a>)
             Some(variant.scope),
             Excludes::of(transitive, excludes),
         )),
-        Declared::Project(target) => {
+        Declared::Project(project, ..) | Declared::ProjectConstraint(project, _) => {
             let Coordinates {
                 group,
                 artifact,
                 version,
-            } = component::project_coordinates(build, build.configurations().get(target).project())?;
-            Converted::Dependency(entry(
+            } = component::project_coordinates(build, project)?;
+            let constraint = matches!(dependency, Declared::ProjectConstraint(..));
+            let entry = entry(
                 group,
                 artifact,
                 Some(Cow::Borrowed(version)),
                 (None, None),
-                Some(variant.scope),
+                (!constraint).then_some(variant.scope),
                 Excludes::Listed(&[]),
-            ))
+            );
+            if constraint {
+                Converted::Constraint(entry)
+            } else {
+                Converted::Dependency(entry)
+            }
         }
         Declared::Constraint { module, version, .. } => {
             component::requested(version).map_or(Converted::Skipped, |requested| {

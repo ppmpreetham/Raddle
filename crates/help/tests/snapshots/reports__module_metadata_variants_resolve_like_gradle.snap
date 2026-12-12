@@ -22,6 +22,8 @@ wrong
 /--- g:lib:1 FAILED
 
 (c) - A dependency constraint, not a dependency. The dependency affected by the constraint occurs elsewhere in the tree.
+A web-based, searchable dependency report is available by adding the --scan option.
+
 api: 1 files
 
 Could not resolve all files for configuration ':plain'.
@@ -35,11 +37,13 @@ Could not resolve all files for configuration ':plain'.
         - Variant 'apiElements' capability 'g:lib:1':
             - Unmatched attributes:
                 - Provides org.gradle.category 'library' but the consumer didn't ask for it
+                - Provides org.gradle.status 'integration' but the consumer didn't ask for it
                 - Provides org.gradle.usage 'java-api' but the consumer didn't ask for it
         - Variant 'runtimeElements' capability 'g:lib:1':
             - Unmatched attributes:
                 - Provides org.gradle.category 'library' but the consumer didn't ask for it
                 - Provides org.gradle.libraryelements 'jar' but the consumer didn't ask for it
+                - Provides org.gradle.status 'integration' but the consumer didn't ask for it
                 - Provides org.gradle.usage 'java-runtime' but the consumer didn't ask for it
 
 runtime: 2 files

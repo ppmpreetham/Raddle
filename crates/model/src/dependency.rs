@@ -1,20 +1,23 @@
 mod catalog;
+mod configuration;
 mod module;
 mod repository;
 mod rules;
 mod version;
 
-use std::{fmt, iter, path::PathBuf, slice};
+use std::{iter, path::PathBuf, slice};
 
 use itertools::Either;
 use serde::Deserialize;
 
 use fixedbitset::FixedBitSet;
 use raddle_rows::Rows;
-use typed_index_collections::{TiSlice, TiVec};
+use typed_index_collections::TiVec;
 
 pub(crate) use catalog::normalized;
-pub(crate) use catalog::{Catalog, CatalogVersion, Library};
+pub(crate) use catalog::{Catalog, CatalogPlugin, CatalogVersion, Library};
+pub(crate) use configuration::position;
+pub use configuration::{Configuration, Usage};
 pub use module::{CapabilityRequest, Exclude, Module, ModuleDependency};
 pub use repository::{
     Content, ContentMatch, ContentSpec, Credentials, Exclusive, IvyRepository, IvyRoot, MavenContent, MetadataSource,
@@ -33,6 +36,8 @@ use super::{ConfigurationId, FilePattern, NotationError, ProjectId, Projects, Ta
 pub(crate) struct Options {
     pub(crate) transitive: Option<bool>,
     pub(crate) excludes: Vec<Exclude>,
+    pub(crate) reason: Option<String>,
+    pub(crate) versions: Vec<VersionConstraint>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,7 +54,8 @@ pub enum Declared<'a> {
         capabilities: &'a [CapabilityRequest],
         reason: Option<&'a str>,
     },
-    Project(ConfigurationId),
+    Project(ProjectId, Option<ConfigurationId>, Option<&'a str>),
+    ProjectConstraint(ProjectId, Option<&'a str>),
     Files(&'a [FilePattern]),
     Constraint {
         module: &'a Module,
@@ -63,10 +69,11 @@ pub(crate) enum Dependency {
     Module(ModuleDependency),
     Library { library: usize, options: Options },
     Bundle { bundle: usize, options: Options },
-    Project(ConfigurationId),
+    Project(ProjectId, Option<ConfigurationId>, Option<String>),
     Files(Vec<FilePattern>),
     Constraint(Module, VersionConstraint, Option<String>),
-    LibraryConstraint(usize),
+    LibraryConstraint(usize, Option<VersionConstraint>, Option<String>),
+    ProjectConstraint(ProjectId, Option<String>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -75,17 +82,6 @@ pub enum AttributeValue {
     Flag(bool),
     Number(i64),
     Text(String),
-}
-
-#[derive(Debug)]
-pub struct Configuration {
-    pub(crate) project: ProjectId,
-    pub(crate) name: String,
-    pub(crate) description: Option<String>,
-    pub(crate) transitive: bool,
-    pub(crate) resolvable: bool,
-    pub(crate) attributes: Vec<(String, AttributeValue)>,
-    pub(crate) consistent: Option<ConfigurationId>,
 }
 
 #[derive(Debug)]
@@ -136,7 +132,28 @@ impl Configurations {
         &self.declared[id]
     }
 
-    fn hierarchy(&self, id: ConfigurationId) -> Vec<ConfigurationId> {
+    pub fn variants(&self, project: ProjectId) -> impl Iterator<Item = ConfigurationId> {
+        let mut attributed = self
+            .of(project)
+            .filter(|&id| self.declared[id].usage.consumable && !self.declared[id].attributes.is_empty())
+            .peekable();
+        let legacy = attributed
+            .peek()
+            .is_none()
+            .then(|| {
+                self.of(project).find(|&id| {
+                    self.declared[id].name == config::DEFAULT_CONFIGURATION && self.declared[id].usage.consumable
+                })
+            })
+            .flatten();
+        attributed.chain(legacy)
+    }
+
+    pub fn hierarchy(&self, id: ConfigurationId) -> impl Iterator<Item = &Configuration> {
+        self.hierarchy_ids(id).into_iter().map(|id| &self.declared[id])
+    }
+
+    fn hierarchy_ids(&self, id: ConfigurationId) -> Vec<ConfigurationId> {
         let mut seen = FixedBitSet::with_capacity(self.declared.len());
         let mut pending = vec![id];
         let mut hierarchy = Vec::new();
@@ -151,7 +168,7 @@ impl Configurations {
 
     pub fn dependencies(&self, id: ConfigurationId) -> impl Iterator<Item = Declared<'_>> {
         let mut seen: Vec<&Dependency> = Vec::new();
-        self.hierarchy(id)
+        self.hierarchy_ids(id)
             .into_iter()
             .flat_map(|configuration| self.dependencies.get(configuration))
             .filter(move |dependency| {
@@ -165,8 +182,13 @@ impl Configurations {
     fn declared<'a>(&'a self, dependency: &'a Dependency) -> impl Iterator<Item = Declared<'a>> {
         let (members, options): (&[usize], _) = match dependency {
             Dependency::Module(module) => return Either::Left(iter::once(module.declared())),
-            Dependency::Project(target) => return Either::Left(iter::once(Declared::Project(*target))),
+            Dependency::Project(project, target, reason) => {
+                return Either::Left(iter::once(Declared::Project(*project, *target, reason.as_deref())));
+            }
             Dependency::Files(patterns) => return Either::Left(iter::once(Declared::Files(patterns))),
+            Dependency::ProjectConstraint(project, reason) => {
+                return Either::Left(iter::once(Declared::ProjectConstraint(*project, reason.as_deref())));
+            }
             Dependency::Constraint(module, version, reason) => {
                 return Either::Left(iter::once(Declared::Constraint {
                     module,
@@ -174,19 +196,21 @@ impl Configurations {
                     reason: reason.as_deref(),
                 }));
             }
-            Dependency::LibraryConstraint(library) => {
+            Dependency::LibraryConstraint(library, rich, reason) => {
                 let (module, version) = self.catalog.library(*library);
+                let version = rich.as_ref().unwrap_or(version);
                 return Either::Left(iter::once(Declared::Constraint {
                     module,
                     version,
-                    reason: None,
+                    reason: reason.as_deref(),
                 }));
             }
             Dependency::Library { library, options } => (slice::from_ref(library), options),
             Dependency::Bundle { bundle, options } => (self.catalog.bundle(*bundle), options),
         };
-        Either::Right(members.iter().map(move |&library| {
+        Either::Right(members.iter().enumerate().map(move |(index, &library)| {
             let (module, version) = self.catalog.library(library);
+            let version = options.versions.get(index).unwrap_or(version);
             Declared::Module {
                 module,
                 version,
@@ -197,7 +221,7 @@ impl Configurations {
                 excludes: &options.excludes,
                 attributes: &[],
                 capabilities: &[],
-                reason: None,
+                reason: options.reason.as_deref(),
             }
         }))
     }
@@ -212,11 +236,17 @@ impl Configurations {
             }
             seen.push(next);
             self.dependencies(next).for_each(|dependency| {
-                if let Declared::Project(target) = dependency {
-                    tasks.extend(self.artifacts(target));
-                    if self.get(target).is_transitive() {
-                        pending.push(target);
-                    }
+                if let Declared::Project(project, target, _) = dependency {
+                    let targets = target.map_or_else(
+                        || Either::Right(self.variants(project)),
+                        |target| Either::Left(iter::once(target)),
+                    );
+                    targets.for_each(|target| {
+                        tasks.extend(self.artifacts(target));
+                        if self.get(target).is_transitive() {
+                            pending.push(target);
+                        }
+                    });
                 }
             });
         }
@@ -224,7 +254,7 @@ impl Configurations {
     }
 
     pub fn artifacts(&self, id: ConfigurationId) -> impl Iterator<Item = TaskId> {
-        self.hierarchy(id)
+        self.hierarchy_ids(id)
             .into_iter()
             .flat_map(|part| self.artifacts.get(part).iter().copied())
     }
@@ -238,58 +268,4 @@ impl Configurations {
     pub fn repository_names(&self, project: ProjectId) -> &[String] {
         self.repository_names.get(project)
     }
-}
-
-impl Configuration {
-    #[must_use]
-    pub fn display<'a>(&'a self, projects: &'a Projects) -> impl fmt::Display {
-        fmt::from_fn(move |f| write!(f, "configuration '{}'", projects.path(self.project).child(&self.name)))
-    }
-
-    #[must_use]
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    #[must_use]
-    pub fn description(&self) -> Option<&str> {
-        self.description.as_deref()
-    }
-
-    #[must_use]
-    pub const fn project(&self) -> ProjectId {
-        self.project
-    }
-
-    #[must_use]
-    pub const fn is_transitive(&self) -> bool {
-        self.transitive
-    }
-
-    #[must_use]
-    pub const fn is_resolvable(&self) -> bool {
-        self.resolvable
-    }
-
-    #[must_use]
-    pub const fn consistent_with(&self) -> Option<ConfigurationId> {
-        self.consistent
-    }
-
-    #[must_use]
-    pub fn attributes(&self) -> &[(String, AttributeValue)] {
-        &self.attributes
-    }
-}
-
-pub(crate) fn position(
-    configurations: &TiSlice<ConfigurationId, Configuration>,
-    project: ProjectId,
-    name: &str,
-) -> Option<ConfigurationId> {
-    configurations
-        .raw
-        .binary_search_by(|configuration| (configuration.project, configuration.name.as_str()).cmp(&(project, name)))
-        .ok()
-        .map(ConfigurationId::from)
 }

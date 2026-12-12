@@ -2,10 +2,8 @@ mod platform;
 mod strict;
 
 use super::{
-    config, declared, descriptor,
-    descriptor::Target,
-    entities,
-    entities::{EdgeId, EdgeState, ModuleId, NodeId, ROOT, Rule, StrictVersions, Variant, Visited},
+    config, declared, descriptor, entities,
+    entities::{EdgeId, EdgeState, ModuleId, ModuleKey, NodeId, ROOT, Rule, StrictVersions, Variant, Visited},
     exclude,
     exclude::ExcludeSpec,
     state,
@@ -17,9 +15,6 @@ impl<'a> ResolveState<'a> {
     pub fn module_resolution_filter(&mut self, node: NodeId) -> ExcludeSpec<'a> {
         let state = &self.nodes[node];
         let incoming = (state.incoming.len(), state.incoming_hash);
-        if incoming.0 == 0 {
-            return ExcludeSpec::NOTHING;
-        }
         if let Some(cached) = state.filter.filter(|_| state.previous_incoming == incoming) {
             return cached;
         }
@@ -32,17 +27,18 @@ impl<'a> ResolveState<'a> {
             Some(intersection.map_or(exclusions, |known| self.exclusions.all_of(known, exclusions)))
         });
         let edges = edge_exclusions.unwrap_or(ExcludeSpec::NOTHING);
-        let result = match self.node_excludes(node) {
-            [] => edges,
-            excludes => {
-                let own = self.exclusions.exclude_any(excludes);
-                self.exclusions.any_of(edges, own)
-            }
-        };
+        let result = self
+            .own_exclusions(node)
+            .map_or(edges, |own| self.exclusions.any_of(edges, own));
         let state = &mut self.nodes[node];
         state.previous_incoming = incoming;
         state.filter = Some(result);
         result
+    }
+
+    fn own_exclusions(&mut self, node: NodeId) -> Option<ExcludeSpec<'a>> {
+        let excludes = self.node_excludes(node);
+        (!excludes.is_empty()).then(|| self.exclusions.exclude_any(excludes))
     }
 
     pub fn visit_outgoing_dependencies(&mut self, node: NodeId, discovered: &mut Vec<EdgeId>) {
@@ -247,9 +243,9 @@ impl<'a> ResolveState<'a> {
     }
 
     fn is_excluded(&self, filter: ExcludeSpec<'a>, edge: EdgeId) -> bool {
-        match self.edges[edge].dependency.target {
-            Target::Module { module, .. } => filter.excludes(module),
-            Target::Project(_) => false,
+        match self.module_key(self.edges[edge].dependency.target.module()) {
+            ModuleKey::Module(module) => filter.excludes(module),
+            ModuleKey::Project(_) => false,
         }
     }
 

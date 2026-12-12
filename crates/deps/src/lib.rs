@@ -16,6 +16,7 @@ use raddle_model::{Build, ConfigurationId, Declared, VersionConstraint};
 use builder::DependencyGraphBuilder;
 pub use builder::{ComponentId, EdgeId, NodeId, ROOT, Resolution};
 pub use bumpalo::Bump as Arena;
+pub use descriptor::{Attribute, AttributeValue as VariantValue, configuration_attributes, declared_attribute};
 pub use error::Failure;
 pub use repository::maven_local;
 pub use result::{
@@ -92,8 +93,7 @@ pub fn declared(build: &Build, configuration: ConfigurationId) -> impl Iterator<
                 Declared::Module { module, version, .. } | Declared::Constraint { module, version, .. } => {
                     write!(f, "{module}{MODULE_SEPARATOR}{version}")
                 }
-                Declared::Project(target) => {
-                    let project = build.configurations().get(target).project();
+                Declared::Project(project, ..) | Declared::ProjectConstraint(project, _) => {
                     write!(f, "project {}", build.projects().path(project))
                 }
                 Declared::Files(_) => Ok(()),

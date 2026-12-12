@@ -1,6 +1,8 @@
 mod attributes;
 mod component;
+mod configuration;
 mod content;
+mod credentials;
 mod repository;
 mod rules;
 mod transform;
@@ -16,8 +18,8 @@ use thiserror::Error;
 use toml::Spanned;
 
 use super::{
-    AttributeValue, CapabilityRequest, Credentials, Exclude, IvyRepository, IvyRoot, Module, ModuleDependency,
-    NotationError, Repository, RichVersion,
+    AttributeValue, CapabilityRequest, Compatibility, Credentials, Exclude, Feature, IvyRepository, IvyRoot,
+    JavaVersion, Module, ModuleDependency, NotationError, Repository, RichVersion, config,
     config::{
         DEFAULT_REPOSITORY_NAME, FLAT_DIR_NAME, GOOGLE_NAME, GOOGLE_URL, GRADLE_ARTIFACT_PATTERN, GRADLE_IVY_PATTERN,
         IVY_ARTIFACT_PATTERN, IVY_REPOSITORY_NAME, JVM_PRECEDENCE, MAVEN_CENTRAL_NAME, MAVEN_CENTRAL_URL,
@@ -25,7 +27,7 @@ use super::{
     },
     dependency::{
         ArtifactSelection, AttributeRule, AttributeSchema, Content, ContentMatch, ContentSpec, Exclusive, MavenContent,
-        MetadataSource, Patterns, Pick, PlatformCategory, Transform, TransformAction,
+        MetadataSource, Patterns, Pick, PlatformCategory, Transform, TransformAction, Usage,
     },
     name::{Configuration as ConfigurationNoun, Name},
     resolution::{FailOn, LockMode},
@@ -36,52 +38,14 @@ pub use component::{
     CapabilityRulesFile, ComponentFile, DependencyRulesFile, FileRuleFile, FilesRulesFile, ModificationFile,
     RuleDependencyFile, RuleDependencyTable, VariantRuleFile,
 };
+pub use configuration::{ConfigurationFile, JavaFile};
 pub use content::{ContentFile, ExclusiveFile};
+pub use credentials::CredentialsFile;
 pub use repository::RepositoryFile;
 pub use rules::{
     CapabilityChoice, CapabilityRuleFile, EachDependencyFile, SelectorFile, StrategyFile, SubstitutionFile,
 };
 pub use transform::TransformFile;
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
-pub struct ConfigurationFile {
-    pub description: Option<String>,
-    #[serde(default)]
-    pub extends_from: Vec<Spanned<String>>,
-    pub transitive: Option<bool>,
-    pub can_be_resolved: Option<bool>,
-    #[serde(default)]
-    pub artifacts: Vec<Spanned<String>>,
-    pub resolution_strategy: Option<StrategyFile>,
-    #[serde(default)]
-    pub attributes: IndexMap<String, AttributeValue>,
-    pub resolve_consistently_with: Option<Spanned<String>>,
-}
-
-impl ConfigurationFile {
-    pub(crate) fn configure(mut self, configuration: Self) -> Self {
-        let Self {
-            description,
-            extends_from,
-            transitive,
-            can_be_resolved,
-            artifacts,
-            resolution_strategy,
-            attributes,
-            resolve_consistently_with,
-        } = configuration;
-        self.description = description.or(self.description);
-        self.extends_from.extend(extends_from);
-        self.transitive = transitive.or(self.transitive);
-        self.can_be_resolved = can_be_resolved.or(self.can_be_resolved);
-        self.artifacts.extend(artifacts);
-        self.resolution_strategy = resolution_strategy.or(self.resolution_strategy);
-        self.attributes.extend(attributes);
-        self.resolve_consistently_with = resolve_consistently_with.or(self.resolve_consistently_with);
-        self
-    }
-}
 
 #[derive(Debug, Default)]
 pub struct DependencyFile {
@@ -131,10 +95,13 @@ pub enum DependencyNotation {
         alias: Spanned<String>,
         transitive: Option<bool>,
         excludes: Vec<Exclude>,
+        reason: Option<String>,
+        version: Option<RichVersion>,
     },
     Project {
         project: Spanned<String>,
         configuration: Option<Spanned<String>>,
+        reason: Option<String>,
     },
     Files(Vec<String>),
 }
@@ -173,9 +140,11 @@ pub enum NotationProblem {
     Configuration,
     #[error("'transitive' and 'exclude' apply to 'module', 'library' and 'bundle' dependencies.")]
     Options,
-    #[error("Only a 'module' dependency declares a rich 'version', 'changing' or 'endorse-strict-versions'.")]
+    #[error(
+        "Only a 'module', 'library' or 'bundle' dependency declares a rich 'version', and only a 'module' dependency 'changing' or 'endorse-strict-versions'."
+    )]
     Version,
-    #[error("Only a 'module' dependency declares 'attributes', 'capabilities', 'features' or 'because'.")]
+    #[error("Only a 'module' dependency declares 'attributes', 'capabilities' or 'features'.")]
     Requested,
     #[error(transparent)]
     Module(#[from] NotationError),
@@ -212,12 +181,12 @@ impl TryFrom<DependencyTable> for DependencyNotation {
             features,
             because,
         } = table;
-        let requesting =
-            !attributes.is_empty() || !capabilities.is_empty() || !features.is_empty() || because.is_some();
+        let requesting = !attributes.is_empty() || !capabilities.is_empty() || !features.is_empty();
         if requesting && module.is_none() {
             return Err(NotationProblem::Requested);
         }
-        if (version.is_some() || changing || endorse_strict_versions) && module.is_none() {
+        let external = module.is_some() || library.is_some() || bundle.is_some();
+        if (version.is_some() && !external) || ((changing || endorse_strict_versions) && module.is_none()) {
             return Err(NotationProblem::Version);
         }
         let configurable = transitive.is_none() && exclude.is_empty();
@@ -257,9 +226,15 @@ impl TryFrom<DependencyTable> for DependencyNotation {
                 alias,
                 transitive,
                 excludes: exclude,
+                reason: because,
+                version,
             },
             (None, None, Some(project), None) if configurable => {
-                return Ok(Self::Project { project, configuration });
+                return Ok(Self::Project {
+                    project,
+                    configuration,
+                    reason: because,
+                });
             }
             (None, None, None, Some(files)) if configurable => Self::Files(files),
             (None, None, Some(_), None) | (None, None, None, Some(_)) => {

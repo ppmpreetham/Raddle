@@ -4,14 +4,14 @@ use super::{
     config::{
         CONSTRAINT_PATH, DEPENDENCY_PATH, MODULE_SEPARATOR, NULL_VERSION, PATH_ARROW, PLATFORM_VARIANT, RUNTIME_VARIANT,
     },
-    descriptor::{Capability, Pin, SelectionCause, Target},
-    entities::{Cause, ComponentId, ComponentKey, EdgeId, ModuleId, ModuleKey, NodeId, ROOT, Resolved, Rule, Variant},
+    descriptor::{Attribute, Pin, Target},
+    entities::{ComponentId, ComponentKey, EdgeId, ModuleId, ModuleKey, NodeId, Resolved, Rule, Variant},
     error::{Failure, Reason},
     state::ResolveState,
     version::Constraint,
 };
 
-impl ResolveState<'_> {
+impl<'a> ResolveState<'a> {
     pub fn rejection(&self, module: ModuleId) -> String {
         let reject_all = self.modules[module].selectors.list.iter().any(|&selector| {
             self.selectors[selector]
@@ -97,6 +97,46 @@ impl ResolveState<'_> {
         })
     }
 
+    pub fn component_variants(&self, component: ComponentId) -> impl Iterator<Item = (&'a str, &'a [Attribute<'a>])> {
+        let (variants, project) = match (self.components[component].resolved, self.components[component].key) {
+            (Resolved::Module(metadata), _) => (metadata.variants, None),
+            (Resolved::Project, ComponentKey::Project { project, .. }) => {
+                let variants = self.variants[usize::from(project)].1;
+                let attributed = variants.first().is_some_and(|variant| !variant.attributes.is_empty());
+                (if attributed { variants } else { &[][..] }, Some(project))
+            }
+            (Resolved::Pending | Resolved::Project | Resolved::Virtual | Resolved::Failed(_), _) => (&[][..], None),
+        };
+        let configurations = self.build.configurations();
+        let unattributed = project.into_iter().flat_map(move |project| {
+            configurations
+                .of(project)
+                .map(|id| configurations.get(id))
+                .filter(|configuration| configuration.is_consumable() && configuration.attributes().is_empty())
+                .map(|configuration| (configuration.name(), &[][..]))
+        });
+        variants
+            .iter()
+            .map(|variant| (variant.name, variant.attributes))
+            .chain(unattributed)
+    }
+
+    pub fn variant_attributes(&self, node: NodeId) -> &'a [Attribute<'a>] {
+        let state = &self.nodes[node];
+        match (state.variant, self.components[state.component].resolved) {
+            (Variant::Module(index), Resolved::Module(metadata)) => metadata.variants[index].attributes,
+            (Variant::Runtime, Resolved::Module(metadata)) => metadata.attributes,
+            (Variant::Configuration(configuration), _) => {
+                let project = self.build.configurations().get(configuration).project();
+                let (ids, variants) = self.variants[usize::from(project)];
+                ids.iter()
+                    .position(|&id| id == configuration)
+                    .map_or(&[], |index| variants[index].attributes)
+            }
+            _ => &[],
+        }
+    }
+
     pub fn variant_name(&self, node: NodeId) -> &str {
         let state = &self.nodes[node];
         match state.variant {
@@ -140,7 +180,7 @@ impl ResolveState<'_> {
     pub fn component_display(&self, component: ComponentId) -> impl fmt::Display {
         fmt::from_fn(move |f| match self.components[component].key {
             ComponentKey::Module { module, version } => write!(f, "{module}{MODULE_SEPARATOR}{version}"),
-            ComponentKey::Project(project) => write!(f, "{}", self.build.projects().display(project)),
+            ComponentKey::Project { project, .. } => write!(f, "{}", self.build.projects().display(project)),
         })
     }
 
@@ -159,7 +199,7 @@ impl ResolveState<'_> {
         })
     }
 
-    fn conflict_versions(&self, selected: ComponentId) -> impl fmt::Display {
+    pub fn conflict_versions(&self, selected: ComponentId) -> impl fmt::Display {
         fmt::from_fn(move |f| {
             f.write_str("between versions ")?;
             let candidates = &self.components[selected].conflict;
@@ -197,50 +237,7 @@ impl ResolveState<'_> {
         self.edges[edge].failure = Some(failure);
     }
 
-    pub fn selection_reasons(&self, component: ComponentId) -> Vec<(SelectionCause, Option<String>)> {
-        if component == self.nodes[ROOT].component {
-            return vec![(SelectionCause::Root, None)];
-        }
-        let mut reasons: Vec<(SelectionCause, Option<String>)> = Vec::new();
-        let mut add = |reason: (SelectionCause, Option<String>)| {
-            if !reasons.contains(&reason) {
-                reasons.push(reason);
-            }
-        };
-        let module = self.components[component].module;
-        let incoming = self.modules[module]
-            .selected
-            .into_iter()
-            .flat_map(|selected| &self.components[selected].nodes)
-            .flat_map(|&node| &self.nodes[node].incoming)
-            .chain(&self.modules[module].unattached);
-        for &edge in incoming {
-            let state = &self.edges[edge];
-            let by_ancestor = state
-                .selector
-                .is_some_and(|selector| self.selectors[selector].by_ancestor);
-            let because = self.dependency_reason(edge);
-            add(match (by_ancestor, state.dependency.constraint) {
-                (true, _) => (SelectionCause::ByAncestor, because),
-                (false, true) => (SelectionCause::Constraint, because),
-                (false, false) => (SelectionCause::Requested, because),
-            });
-            if let Rule::Selected(becauses) = state.rule {
-                becauses
-                    .iter()
-                    .for_each(|because| add((SelectionCause::SelectedByRule, because.map(str::to_owned))));
-            }
-            if state.forced {
-                add((SelectionCause::Forced, None));
-            }
-        }
-        for &cause in &self.components[component].causes {
-            add(self.cause_reason(component, cause));
-        }
-        reasons
-    }
-
-    fn dependency_reason(&self, edge: EdgeId) -> Option<String> {
+    pub fn dependency_reason(&self, edge: EdgeId) -> Option<String> {
         let dependency = self.edges[edge].dependency;
         match dependency.options.pin {
             Pin::Aligned { platform, .. } => Some(format!(
@@ -271,36 +268,5 @@ impl ResolveState<'_> {
                 f.write_str(reason)
             })
         })
-    }
-
-    fn cause_reason(&self, component: ComponentId, cause: Cause<'_>) -> (SelectionCause, Option<String>) {
-        let capability =
-            |capability: Capability<'_>| format!("{}:{}{}", capability.group, capability.name, capability.appendix);
-        match cause {
-            Cause::VersionConflict => (
-                SelectionCause::ConflictResolution,
-                Some(self.conflict_versions(component).to_string()),
-            ),
-            Cause::Replaced { from, to } => (
-                SelectionCause::SelectedByRule,
-                Some(format!("{} replaced with {to}", self.module_display(from))),
-            ),
-            Cause::LatestCapability(found) => (
-                SelectionCause::ConflictResolution,
-                Some(format!("latest version of capability {}", capability(found))),
-            ),
-            Cause::ExplicitCapability(node) => (
-                SelectionCause::ConflictResolution,
-                Some(format!(
-                    "Explicit selection of {} variant {}",
-                    self.component_display(self.nodes[node].component),
-                    self.variant_name(node)
-                )),
-            ),
-            Cause::CapabilityBecause(found, reason) => (
-                SelectionCause::ConflictResolution,
-                Some(format!("On capability {} {reason}", capability(found))),
-            ),
-        }
     }
 }

@@ -1,0 +1,90 @@
+---
+source: crates/model/tests/init.rs
+description: "--- settings.toml\nname = 'demo'\ninclude = ['lib']\n--- build.toml\nplugins = [\"base\"]\nrepositories = [{ maven = \"https://root.example/\" }]\n--- gradle.properties\nversion=root\nfromBuild=root\n--- lib/notes.txt\nlib\n--- scripts/first.toml\n[allprojects]\nrepositories = [\"maven-central\", { maven = \"https://first.example/\" }]\n[allprojects.properties]\nversion = \"first\"\nfromFirst = \"first\"\n--- scripts/unknown.toml\n[allprojects]\nplugins = [\"org.example.unknown\"]\n--- scripts/invalid.toml\n[settings]\n--- home/init.toml\n[allprojects]\nrepositories = [{ maven = \"https://home.example/\" }]\n[allprojects.properties]\nversion = \"home\"\n--- home/init.d/b.toml\n[allprojects.properties]\nversion = \"b\"\n--- home/init.d/.toml\n[allprojects.properties]\nfromDot = \"dot\"\n--- home/init.d/a.toml\n[allprojects]\nplugins = [\"base\"]\n--- home/init.d/ignored.txt\n[allprojects]\nplugins = [\"org.example.ignored\"]\n"
+---
+-I []
+:: repositories ["maven", "maven2"] [Remote("https://home.example/", None), Remote("https://root.example/", None)], version b, fromFirst null, fromBuild root, fromDot dot, gradle version Some("root")
+:lib: repositories ["maven"] [Remote("https://home.example/", None)], version b, fromFirst null, fromBuild root, fromDot dot, gradle version Some("root")
+:assemble
+:build
+:check
+:clean
+:cleanAssemble
+:cleanBuild
+:cleanCheck
+:cleanClean
+:cleanDependencies
+:cleanDependencyInsight
+:cleanHelp
+:cleanProjects
+:cleanProperties
+:cleanTasks
+:dependencies
+:dependencyInsight
+:help
+:projects
+:properties
+:tasks
+:lib:assemble
+:lib:build
+:lib:check
+:lib:clean
+:lib:cleanAssemble
+:lib:cleanBuild
+:lib:cleanCheck
+:lib:cleanClean
+:lib:cleanDependencies
+:lib:cleanDependencyInsight
+:lib:cleanHelp
+:lib:cleanProjects
+:lib:cleanProperties
+:lib:cleanTasks
+:lib:dependencies
+:lib:dependencyInsight
+:lib:help
+:lib:projects
+:lib:properties
+:lib:tasks
+-I ["scripts/../scripts/first.toml"]
+:: repositories ["MavenRepo", "maven", "maven2", "maven3"] [Remote("https://repo.maven.apache.org/maven2/", None), Remote("https://first.example/", None), Remote("https://home.example/", None), Remote("https://root.example/", None)], version b, fromFirst first, fromBuild root, fromDot dot, gradle version Some("root")
+:lib: repositories ["MavenRepo", "maven", "maven2"] [Remote("https://repo.maven.apache.org/maven2/", None), Remote("https://first.example/", None), Remote("https://home.example/", None)], version b, fromFirst first, fromBuild root, fromDot dot, gradle version Some("root")
+:assemble
+:build
+:check
+:clean
+:cleanAssemble
+:cleanBuild
+:cleanCheck
+:cleanClean
+:cleanDependencies
+:cleanDependencyInsight
+:cleanHelp
+:cleanProjects
+:cleanProperties
+:cleanTasks
+:dependencies
+:dependencyInsight
+:help
+:projects
+:properties
+:tasks
+:lib:assemble
+:lib:build
+:lib:check
+:lib:clean
+:lib:cleanAssemble
+:lib:cleanBuild
+:lib:cleanCheck
+:lib:cleanClean
+:lib:cleanDependencies
+:lib:cleanDependencyInsight
+:lib:cleanHelp
+:lib:cleanProjects
+:lib:cleanProperties
+:lib:cleanTasks
+:lib:dependencies
+:lib:dependencyInsight
+:lib:help
+:lib:projects
+:lib:properties
+:lib:tasks

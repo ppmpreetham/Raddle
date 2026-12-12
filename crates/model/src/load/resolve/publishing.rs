@@ -1,13 +1,45 @@
-use std::borrow::Cow;
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, btree_map::Entry},
+};
 
 use enum_map::EnumMap;
 use raddle_text::capitalized;
+use typed_index_collections::TiSlice;
 
 use super::{
-    Action, Configurations, FilePattern, Implementation, ProjectId, PublicationId, Publications, Publish, Relation,
-    Relations, RepositoryId, TaskId, TaskSpec,
+    Action, Configurations, Convention, Draft, FilePattern, Implementation, LoadError, LoadErrorKind, Plugin,
+    ProjectId, PublicationId, Publications, Publish, Relation, Relations, RepositoryId, Slot, TaskId, TaskSpec,
     config::{MODULE_FILE, POM_FILE, PUBLICATIONS_DIRECTORY, PUBLISH_GROUP, PUBLISH_LOCAL_TASK, PUBLISH_TASK},
 };
+
+pub fn declare(
+    declared: &mut BTreeMap<Cow<'static, str>, Slot>,
+    (publications, project): (&Publications, ProjectId),
+    plugins: &[Plugin],
+) -> Result<(), LoadError> {
+    let applies = |convention| plugins.iter().any(|plugin| plugin.applies(convention));
+    let flags = (applies(Convention::Publishing), applies(Convention::MavenPublications));
+    PublishingTask::of(publications, project, flags).try_for_each(|kind| match declared.entry(kind.name(publications)) {
+        Entry::Occupied(slot) => Err(LoadError::from(LoadErrorKind::DuplicateTask(slot.remove_entry().0))),
+        Entry::Vacant(slot) => {
+            slot.insert((Draft::Publishing(kind), None));
+            Ok(())
+        }
+    })
+}
+
+pub fn declared(drafts: &TiSlice<TaskId, Draft>) -> Vec<(PublishingTask, TaskId)> {
+    let mut declared = drafts
+        .iter_enumerated()
+        .filter_map(|(task, draft)| match draft {
+            Draft::Publishing(kind) => Some((*kind, task)),
+            Draft::File | Draft::Builtin(_) | Draft::Rule(_) => None,
+        })
+        .collect::<Vec<_>>();
+    declared.sort_unstable();
+    declared
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PublishingTask {
@@ -105,8 +137,14 @@ impl PublishingTask {
         self,
         publications: &Publications,
         configurations: &Configurations,
-        task: impl Fn(Self) -> Option<TaskId>,
+        declared: &[(Self, TaskId)],
     ) -> (TaskSpec, Relations) {
+        let task = |kind: Self| {
+            declared
+                .binary_search_by_key(&kind, |&(known, _)| known)
+                .ok()
+                .map(|index| declared[index].1)
+        };
         let file = |id: PublicationId, name: &str| {
             FilePattern::path(format!("{PUBLICATIONS_DIRECTORY}/{}/{name}", publications.get(id).name()))
         };
@@ -118,16 +156,16 @@ impl PublishingTask {
                 .flat_map(move |component| component.variants(configurations, publication.project()))
                 .flat_map(move |variant| configurations.artifacts(variant))
         };
-        let declared = |kind: Self| task(kind).expect("publication tasks are declared together");
+        let generator = |kind: Self| task(kind).expect("publication tasks are declared together");
         let publish = |publication: PublicationId, repository: Option<RepositoryId>| {
             let publish = Publish {
                 publication,
                 repository,
-                pom: declared(Self::Pom(publication)),
+                pom: generator(Self::Pom(publication)),
                 metadata: publications
                     .get(publication)
                     .component()
-                    .map(|_| declared(Self::Metadata(publication))),
+                    .map(|_| generator(Self::Metadata(publication))),
             };
             let generators = [Some(publish.pom), publish.metadata].into_iter().flatten();
             (
@@ -159,7 +197,7 @@ impl PublishingTask {
                 None,
                 true,
                 publications
-                    .of(publications.repository(target).project)
+                    .of(publications.repository(target).project())
                     .map(|publication| Self::Remote(publication, target))
                     .filter_map(&task)
                     .collect(),
@@ -183,18 +221,11 @@ impl PublishingTask {
             Self::Local(publication) => publish(publication, None),
             Self::Remote(publication, target) => publish(publication, Some(target)),
         };
-        let spec = TaskSpec {
-            description: Some(self.description(publications)),
-            group: Some(Cow::Borrowed(PUBLISH_GROUP)),
-            implementation: action.map(Implementation::Action),
-            inputs: Vec::new(),
-            sources: Vec::new(),
-            outputs: Vec::new(),
-            destroys: Vec::new(),
+        let spec = TaskSpec::generated(
+            (Some(self.description(publications)), Some(Cow::Borrowed(PUBLISH_GROUP))),
+            action.map(Implementation::Action),
             enabled,
-            cacheable: false,
-            timeout: None,
-        };
+        );
         let mut relations = EnumMap::default();
         relations[Relation::DependsOn] = depends_on;
         (spec, relations)

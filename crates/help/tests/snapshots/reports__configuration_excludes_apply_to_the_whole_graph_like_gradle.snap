@@ -1,0 +1,17 @@
+---
+source: crates/help/tests/reports.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version>\n  <dependencies>\n    <dependency><groupId>g</groupId><artifactId>b</artifactId><version>1</version></dependency>\n    <dependency><groupId>g</groupId><artifactId>c</artifactId><version>1</version></dependency>\n  </dependencies>\n</project>\n--- repo/g/b/1/b-1.pom\n<project><groupId>g</groupId><artifactId>b</artifactId><version>1</version></project>\n--- repo/g/c/1/c-1.pom\n<project><groupId>g</groupId><artifactId>c</artifactId><version>1</version></project>\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.base]\nexclude = [{ group = \"g\", module = \"b\" }]\n[configurations.child]\nextends-from = [\"base\"]\nexclude = [{ module = \"c\" }]\n[dependencies]\nbase = [\"g:a:1\"]\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+base
+\--- g:a:1
+     \--- g:c:1
+
+child
+\--- g:a:1
+
+A web-based, searchable dependency report is available by adding the --scan option.

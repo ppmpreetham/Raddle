@@ -2349,6 +2349,7 @@ dependencies = [
  "itertools",
  "java-properties",
  "miette",
+ "raddle-option",
  "raddle-rows",
  "raddle-testing",
  "raddle-text",
@@ -2358,6 +2359,15 @@ dependencies = [
  "thiserror",
  "toml",
  "typed-index-collections",
+]
+
+[[package]]
+name = "raddle-option"
+version = "0.1.0"
+dependencies = [
+ "miette",
+ "strum",
+ "thiserror",
 ]
 
 [[package]]

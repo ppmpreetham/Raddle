@@ -16,3 +16,13 @@ requested: [":"] excluded: []
 error: Cannot locate tasks that match ':'. The path should include a task name (for example ':help' or 'help').
 requested: [" "] excluded: []
 error: Cannot locate matching tasks for an empty path. The path should include a task name (for example ':help' or 'help').
+requested: ["dependencyInsight", "--dependency", " "] excluded: []
+error: Problem configuring task :dependencyInsight from command line. > Cannot convert the provided notation to an object of type Spec:  .
+The following types/formats are supported:
+  - Instances of Spec.
+  - Closure that returns boolean and takes a single DependencyResult as a parameter.
+  - Non-empty String or CharSequence value, for example 'some-lib' or 'org.libs:some-lib'.
+
+Please check the input for the DependencyInsight.dependency element.
+requested: ["dependencyInsight", "--configuration"] excluded: []
+error: Problem configuring task :dependencyInsight from command line. > No argument was provided for command-line option '--configuration' with description: 'Looks for the dependency in given configuration.'

@@ -1,0 +1,9 @@
+---
+source: crates/exec/tests/java.rs
+description: "--- build.toml\nplugins = [\"java\"]\n[tasks.compileJava]\noptions = { release = 17, compiler-args = [\"--release\", \"17\"] }\n--- src/main/java/Main.java\nclass Main {}\n\n--- build.toml\nplugins = [\"java\"]\n[java]\nsource-compatibility = \"x\"\n\n--- build.toml\nplugins = [\"base\"]\n[java]\ntarget-compatibility = 17\n"
+---
+1 actionable task: 1 executed
+Execution failed for task ':compileJava'.
+> Cannot specify --release via `CompileOptions.compilerArgs` when using `CompileOptions.release`.
+Could not determine Java version from 'x'.
+Unresolved reference: java

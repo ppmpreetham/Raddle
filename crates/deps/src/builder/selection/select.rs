@@ -1,7 +1,14 @@
+use std::fmt::{self, Write};
+
+use raddle_model::project_property;
+use smallvec::SmallVec;
+
 use super::{
-    entities::{Cause, Choice, ComponentId, IdResult, ModuleId, SelectorId},
+    config::{RELEASE_STATUS, SNAPSHOT_SUFFIX, STATUS_PROPERTY},
+    descriptor::Target,
+    entities::{Cause, Choice, ComponentId, ComponentKey, IdResult, ModuleId, Resolved, SelectorId},
     state::ResolveState,
-    version::{Selector, compare, latest},
+    version::{Selector, Status, compare, latest},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +24,22 @@ struct Registration {
 }
 
 impl<'a> ResolveState<'a> {
+    pub fn resolve_component(&mut self, component: ComponentId) -> Resolved<'a> {
+        if let Resolved::Pending = self.components[component].resolved {
+            let resolved = match self.components[component].key {
+                ComponentKey::Project { .. } => Resolved::Project,
+                ComponentKey::Module { .. } if self.is_virtual_platform(self.components[component].module) => {
+                    Resolved::Virtual
+                }
+                ComponentKey::Module { module, version } => self
+                    .component_metadata(module, version)
+                    .map_or_else(|failure| Resolved::Failed(self.fail(failure)), Resolved::Module),
+            };
+            self.components[component].resolved = resolved;
+        }
+        self.components[component].resolved
+    }
+
     pub fn select_best(&mut self, module: ModuleId) -> Result<ComponentId, usize> {
         let mut candidates = Vec::new();
         self.resolve_selectors(module, &mut candidates)?;
@@ -180,7 +203,11 @@ impl<'a> ResolveState<'a> {
         };
         let state = &self.selectors[selector];
         match state.constraint {
-            None => candidate.component.module() == state.target.module(),
+            None => match (state.target, candidate.component) {
+                (Target::Project(project), ComponentKey::Project { project: actual, .. }) => project == actual,
+                (Target::Project(_), ComponentKey::Module { .. }) => false,
+                (Target::Module { .. }, _) => candidate.component.module() == state.target.module(),
+            },
             Some(constraint) => {
                 let required = constraint.required();
                 if !locked && !required.can_short_circuit() {
@@ -201,17 +228,43 @@ impl<'a> ResolveState<'a> {
         component
     }
 
+    fn status(&mut self, candidate: ComponentId) -> Status {
+        let version = self.components[candidate].key.version();
+        match (self.resolve_component(candidate), self.components[candidate].key) {
+            (Resolved::Module(metadata), _) if metadata.status == RELEASE_STATUS => Status::Release,
+            (Resolved::Module(metadata), _)
+                if (metadata.snapshot.is_some() || version.ends_with(SNAPSHOT_SUFFIX))
+                    && self.repositories.is_maven(metadata.repository) =>
+            {
+                Status::Snapshot
+            }
+            (Resolved::Project, ComponentKey::Project { project, .. }) => {
+                let mut status = Equals(RELEASE_STATUS);
+                let release = write!(status, "{}", project_property(self.build, project, STATUS_PROPERTY)).is_ok()
+                    && status.0.is_empty();
+                if release { Status::Release } else { Status::Other }
+            }
+            (
+                Resolved::Module(_) | Resolved::Pending | Resolved::Project | Resolved::Virtual | Resolved::Failed(_),
+                _,
+            ) => Status::Other,
+        }
+    }
+
     fn resolve_conflicts(&mut self, candidates: &[ComponentId]) -> ComponentId {
-        let best = latest(
+        let project = |candidate: ComponentId| matches!(self.components[candidate].key, ComponentKey::Project { .. });
+        let preferred = self.build.strategies().strategy(self.root).prefer_project_modules
+            && candidates.iter().any(|&candidate| project(candidate));
+        let eligible = || {
             candidates
                 .iter()
-                .map(|&candidate| self.components[candidate].key.version()),
-        );
-        let selected = candidates
-            .iter()
-            .copied()
-            .find(|&candidate| Some(self.components[candidate].key.version()) == best)
-            .unwrap_or(candidates[0]);
+                .copied()
+                .filter(move |&candidate| !preferred || project(candidate))
+        };
+        let versions = eligible()
+            .map(|candidate| (self.components[candidate].key.version(), candidate))
+            .collect::<SmallVec<[_; 4]>>();
+        let selected = latest(versions, |candidate| self.status(candidate)).unwrap_or(candidates[0]);
         if !self.components[selected].causes.contains(&Cause::VersionConflict) {
             self.components[selected].causes.push(Cause::VersionConflict);
         }
@@ -226,5 +279,14 @@ impl<'a> ResolveState<'a> {
             });
         }
         selected
+    }
+}
+
+struct Equals<'t>(&'t str);
+
+impl fmt::Write for Equals<'_> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        self.0 = self.0.strip_prefix(text).ok_or(fmt::Error)?;
+        Ok(())
     }
 }

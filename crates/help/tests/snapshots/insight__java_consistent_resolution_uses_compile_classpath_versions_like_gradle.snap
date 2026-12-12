@@ -1,0 +1,105 @@
+---
+source: crates/help/tests/insight.rs
+description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n--- repo/g/a/2/a-2.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>2</version></project>\n--- build.toml\nplugins = [\"java\"]\nrepositories = [{ maven = \"repo\" }]\n[java]\nconsistent-resolution = \"use-compile-classpath-versions\"\n[dependencies]\nimplementation = [\"g:a:1\"]\nruntimeOnly = [\"g:a:2\"]\ntestImplementation = [\"g:a:2\"]\n"
+---
+## runtimeClasspath
+g:a:1 FAILED
+   Failures:
+      - Could not resolve g:a:1.
+          - Cannot find a version of 'g:a' that satisfies the version constraints:
+               Dependency path: root project 'demo' (runtimeClasspath) --> 'g:a:2'
+               Dependency path: root project 'demo' (runtimeClasspath) --> 'g:a:1'
+               Constraint path: root project 'demo' (runtimeClasspath) --> 'g:a:{strictly 1}' because of the following reason: version resolved in configuration ':compileClasspath' by consistent resolution
+
+g:a:1 FAILED
+\--- runtimeClasspath
+
+g:a:{strictly 1} FAILED
+   Failures:
+      - Could not resolve g:a:{strictly 1}.
+          - Cannot find a version of 'g:a' that satisfies the version constraints:
+               Dependency path: root project 'demo' (runtimeClasspath) --> 'g:a:2'
+               Dependency path: root project 'demo' (runtimeClasspath) --> 'g:a:1'
+               Constraint path: root project 'demo' (runtimeClasspath) --> 'g:a:{strictly 1}' because of the following reason: version resolved in configuration ':compileClasspath' by consistent resolution
+
+g:a:{strictly 1} FAILED
+\--- runtimeClasspath
+
+g:a:2 FAILED
+   Failures:
+      - Could not resolve g:a:2.
+          - Cannot find a version of 'g:a' that satisfies the version constraints:
+               Dependency path: root project 'demo' (runtimeClasspath) --> 'g:a:2'
+               Dependency path: root project 'demo' (runtimeClasspath) --> 'g:a:1'
+               Constraint path: root project 'demo' (runtimeClasspath) --> 'g:a:{strictly 1}' because of the following reason: version resolved in configuration ':compileClasspath' by consistent resolution
+
+g:a:2 FAILED
+\--- runtimeClasspath
+
+A web-based, searchable dependency report is available by adding the --scan option.
+
+## testCompileClasspath
+g:a:1 FAILED
+   Failures:
+      - Could not resolve g:a:1.
+          - Cannot find a version of 'g:a' that satisfies the version constraints:
+               Dependency path: root project 'demo' (testCompileClasspath) --> 'g:a:2'
+               Dependency path: root project 'demo' (testCompileClasspath) --> 'g:a:1'
+               Constraint path: root project 'demo' (testCompileClasspath) --> 'g:a:{strictly 1}' because of the following reason: version resolved in configuration ':compileClasspath' by consistent resolution
+
+g:a:1 FAILED
+\--- testCompileClasspath
+
+g:a:{strictly 1} FAILED
+   Failures:
+      - Could not resolve g:a:{strictly 1}.
+          - Cannot find a version of 'g:a' that satisfies the version constraints:
+               Dependency path: root project 'demo' (testCompileClasspath) --> 'g:a:2'
+               Dependency path: root project 'demo' (testCompileClasspath) --> 'g:a:1'
+               Constraint path: root project 'demo' (testCompileClasspath) --> 'g:a:{strictly 1}' because of the following reason: version resolved in configuration ':compileClasspath' by consistent resolution
+
+g:a:{strictly 1} FAILED
+\--- testCompileClasspath
+
+g:a:2 FAILED
+   Failures:
+      - Could not resolve g:a:2.
+          - Cannot find a version of 'g:a' that satisfies the version constraints:
+               Dependency path: root project 'demo' (testCompileClasspath) --> 'g:a:2'
+               Dependency path: root project 'demo' (testCompileClasspath) --> 'g:a:1'
+               Constraint path: root project 'demo' (testCompileClasspath) --> 'g:a:{strictly 1}' because of the following reason: version resolved in configuration ':compileClasspath' by consistent resolution
+
+g:a:2 FAILED
+\--- testCompileClasspath
+
+A web-based, searchable dependency report is available by adding the --scan option.
+
+## testRuntimeClasspath
+g:a:2
+  Variant runtime:
+    | Attribute Name                 | Provided     | Requested    |
+    |--------------------------------|--------------|--------------|
+    | org.gradle.status              | release      |              |
+    | org.gradle.category            | library      | library      |
+    | org.gradle.libraryelements     | jar          | jar          |
+    | org.gradle.usage               | java-runtime | java-runtime |
+    | org.gradle.dependency.bundling |              | external     |
+    | org.gradle.jvm.environment     |              | standard-jvm |
+    | org.gradle.jvm.version         |              | 21           |
+   Selection reasons:
+      - By constraint: version resolved in configuration ':testCompileClasspath' by consistent resolution
+      - By conflict resolution: between versions 2 and 1
+
+g:a:2
+\--- testRuntimeClasspath
+
+g:a:{strictly 2} -> 2
+\--- testRuntimeClasspath
+
+g:a:1 -> 2
+\--- testRuntimeClasspath
+
+A web-based, searchable dependency report is available by adding the --scan option.
+
+## without java
+Unresolved reference: java

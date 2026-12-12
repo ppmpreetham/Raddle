@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 regex.workspace = true
+raddle-option.workspace = true
 raddle-rows.workspace = true
 raddle-text.workspace = true
 derive_more.workspace = true

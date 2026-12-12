@@ -23,6 +23,8 @@ pub struct StrategyFile {
     #[serde(default, with = "humantime_serde")]
     pub cache_changing_modules_for: Option<Duration>,
     #[serde(default)]
+    pub prefer_project_modules: bool,
+    #[serde(default)]
     pub capabilities: Vec<CapabilityRuleFile>,
     pub dependency_locking: Option<bool>,
 }

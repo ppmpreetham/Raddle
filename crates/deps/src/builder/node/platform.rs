@@ -55,7 +55,7 @@ impl<'a> ResolveState<'a> {
                 version: Requested::Required(owner.version),
             },
             configuration: None,
-            artifact: None,
+            artifacts: &[],
             transitive: true,
             constraint: false,
             options: Options::default(),
@@ -235,6 +235,7 @@ impl<'a> ResolveState<'a> {
             (Variant::Module(index), Resolved::Module(metadata)) => {
                 metadata.variants[index].ivy.map_or(&[][..], |ivy| ivy.excludes)
             }
+            (Variant::Configuration(configuration), _) => self.excludes[usize::from(configuration)],
             _ => &[],
         }
     }
@@ -265,7 +266,7 @@ fn aligned<'a>(target: PlatformId<'a>, platform: PlatformId<'a>, forced: bool, c
             version: Requested::Required(target.version),
         },
         configuration: None,
-        artifact: None,
+        artifacts: &[],
         transitive: !constraint,
         constraint,
         options: Options {

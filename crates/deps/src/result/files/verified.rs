@@ -7,6 +7,8 @@ use std::{
 
 use roxmltree::Document;
 
+use raddle_model::Scope;
+
 use super::super::transform::{Chain, Pending, Selected};
 use super::{
     Build, ConfigurationId, Coordinates, Failure, File, MODULE_SEPARATOR, Metadata, Projects, ResolveError,
@@ -76,7 +78,7 @@ impl fmt::Display for Failed<'_> {
 
 pub fn text(build: &Build) -> Result<Option<String>, VerificationError> {
     let writing = !build.properties().writes().verification.is_empty();
-    let off = build.properties().build_option(VERIFICATION_PROPERTY) == Some(VERIFICATION_OFF);
+    let off = build.properties().get(Scope::Build, VERIFICATION_PROPERTY) == Some(VERIFICATION_OFF);
     if off && !writing {
         return Ok(None);
     }
@@ -99,6 +101,13 @@ impl<'b, 'r> Sink<'b, 'r> {
         (path, name, signature): (PathBuf, &'r str, Option<PathBuf>),
         (module, version, repository): (Coordinates<'r>, &'r str, usize),
     ) {
+        if self
+            .files
+            .iter()
+            .any(|file| matches!(file, File::Path(known) if *known == path))
+        {
+            return;
+        }
         self.origins.push(Origin {
             index: self.files.len(),
             name,
@@ -171,7 +180,7 @@ impl<'b, 'r> Sink<'b, 'r> {
         mut download: impl FnMut(&str, &str) -> Result<Option<PathBuf>, Failure>,
     ) -> Result<Vec<File<'b>>, ResolveError> {
         let kinds = build.properties().writes().verification;
-        let mode = build.properties().build_option(VERIFICATION_PROPERTY);
+        let mode = build.properties().get(Scope::Build, VERIFICATION_PROPERTY);
         let root = build.projects().dir(Projects::ROOT);
         if !kinds.is_empty() {
             written::write(root, kinds, document, self.entries().map(|((entry, _), _)| entry))?;

@@ -5,17 +5,27 @@ use std::{
 };
 
 use enum_map::EnumMap;
-use itertools::Itertools;
+use itertools::{Either, Itertools};
 use strum::IntoEnumIterator;
 use typed_index_collections::{TiSlice, TiVec};
 
+mod context;
+mod lifecycle;
+mod publishing;
+
+use context::Context;
+use publishing::PublishingTask;
+
 use super::{
-    Builtin, ConfigurationId, Configurations, Convention, LoadError, LoadErrorKind, Path, Plugin, ProjectId, Projects,
-    Publications, ReferenceError, Relation, TaskId, TaskSpec, Tasks,
+    Action, Builtin, Compatibility, ConfigurationId, Configurations, Convention, FilePattern, FileSource, LoadError,
+    LoadErrorKind, Path, Plugin, ProjectId, Projects, Properties, PublicationId, Publications, Publish, ReferenceError,
+    Relation, RepositoryId, Scope, TaskId, TaskSpec, Tasks,
     apply::{self, TaskFiles},
+    config, dependency,
     error::Source,
-    file::{self, Invalid, Reference, Relations, Resolve, TaskFile, UnknownProperty, Unresolved},
-    publishing::PublishingTask,
+    file::{self, Invalid, PublishingFile, Reference, Relations, TaskFile, UnknownProperty, Unresolved},
+    plugin::BaseFile,
+    task::Implementation,
 };
 
 type Column<T> = TiVec<TaskId, T>;
@@ -35,20 +45,23 @@ pub struct Declared {
     path: Column<Path>,
     drafts: Column<Draft>,
     files: Vec<TaskFile>,
+    archives: TiVec<ProjectId, Option<(BaseFile, Option<Compatibility>)>>,
+    publications: Publications,
 }
 
 pub fn declare(
     projects: &Projects,
     tasks: TiVec<ProjectId, TaskFiles>,
-    plugins: &TiSlice<ProjectId, Vec<Plugin>>,
-    publications: &Publications,
+    (plugins, publishing): (&TiSlice<ProjectId, Vec<Plugin>>, TiVec<ProjectId, Option<PublishingFile>>),
+    bases: TiVec<ProjectId, Option<(BaseFile, Compatibility)>>,
 ) -> Result<Declared, LoadError> {
+    let publications = file::publications(projects, publishing, plugins)?;
     let mut first = 0;
     let mut files = Vec::new();
     let (project, path, drafts) = tasks
         .into_iter_enumerated()
         .map(|(id, tasks)| {
-            let declared = declare_project(projects, (id, tasks), &plugins[id], publications, first)?;
+            let declared = declare_project(projects, (id, tasks), (&plugins[id], &publications), first)?;
             first += declared.len();
             Ok::<_, LoadError>(declared.into_iter().map(move |(path, slot)| (id, path, slot)))
         })
@@ -61,11 +74,17 @@ pub fn declare(
                 })
                 .multiunzip()
         })?;
+    let archives = bases
+        .into_iter_enumerated()
+        .map(|(id, base)| base.map(|(base, java)| (base, plugins[id].contains(&Plugin::Java).then_some(java))))
+        .collect();
     Ok(Declared {
         project,
         path,
         drafts,
         files,
+        archives,
+        publications,
     })
 }
 
@@ -79,42 +98,32 @@ impl Declared {
 
     pub fn finish(
         self,
-        projects: &Projects,
+        (projects, properties): (&Projects, &Properties),
         configurations: &Configurations,
-        publications: &Publications,
         sources: &mut TiVec<ProjectId, Option<Source>>,
-    ) -> Result<Tasks, LoadError> {
+    ) -> Result<(Tasks, Publications), LoadError> {
         let Self {
             project,
             path,
             drafts,
             files,
+            archives,
+            publications,
         } = self;
         let mut files = files.into_iter();
-        let mut publishing = drafts
-            .iter_enumerated()
-            .filter_map(|(task, draft)| match draft {
-                Draft::Publishing(kind) => Some((*kind, task)),
-                Draft::File | Draft::Builtin(_) | Draft::Rule(_) => None,
-            })
-            .collect::<Vec<_>>();
-        publishing.sort_unstable();
-        let published = |kind: PublishingTask| {
-            publishing
-                .binary_search_by_key(&kind, |&(known, _)| known)
-                .ok()
-                .map(|index| publishing[index].1)
-        };
+        let published = publishing::declared(&drafts);
         let (spec, mut relations): (Column<_>, Column<Relations>) = drafts
             .into_iter_enumerated()
             .map(|(task, draft)| {
                 let owner = project[task];
                 let context = Context {
                     projects,
+                    properties,
                     project: &project,
                     path: &path,
                     configurations,
                     owner,
+                    archives: archives[owner].as_ref(),
                 };
                 let (spec, mut relations) = match draft {
                     Draft::Builtin(builtin) => {
@@ -123,7 +132,7 @@ impl Declared {
                         (spec, EnumMap::default())
                     }
                     Draft::Rule(target) => (TaskSpec::clean_rule(target), EnumMap::default()),
-                    Draft::Publishing(kind) => kind.spec(publications, configurations, &published),
+                    Draft::Publishing(kind) => kind.spec(&publications, configurations, &published),
                     Draft::File => {
                         let file = files.next().expect("every file draft owns a task file");
                         file::split(file, &context).map_err(|invalid| {
@@ -132,55 +141,40 @@ impl Declared {
                         })?
                     }
                 };
-                relations[Relation::DependsOn].extend(spec.wired(configurations));
+                relations[Relation::DependsOn].extend(wired(&spec, configurations));
                 Ok::<_, LoadError>((spec, relations))
             })
             .process_results(|specs| specs.unzip())?;
+        lifecycle::link(
+            (projects, configurations),
+            |owner, name| task(projects, &project, &path, owner, name).ok(),
+            &mut relations,
+        );
+        relations
+            .iter_mut()
+            .flat_map(|related| related.values_mut())
+            .for_each(|related| {
+                related.sort_unstable();
+                related.dedup();
+            });
         let relations = EnumMap::from_fn(|relation| {
             relations
                 .iter_mut()
-                .map(|related| {
-                    let mut related = mem::take(&mut related[relation]);
-                    related.sort_unstable();
-                    related.dedup();
-                    related
-                })
+                .map(|related| mem::take(&mut related[relation]))
                 .collect()
         });
-        Ok(Tasks::new(path, project, spec, relations))
+        Ok((Tasks::new(path, project, spec, relations), publications))
     }
 }
 
-struct Context<'a> {
-    projects: &'a Projects,
-    project: &'a TiSlice<TaskId, ProjectId>,
-    path: &'a TiSlice<TaskId, Path>,
-    configurations: &'a Configurations,
-    owner: ProjectId,
-}
-
-impl Resolve for Context<'_> {
-    fn task(&self, reference: &Reference) -> Result<TaskId, Unresolved> {
-        located_reference(
-            reference,
-            task(self.projects, self.project, self.path, self.owner, reference.get_ref()),
-        )
-    }
-
-    fn archives_name(&self) -> &str {
-        self.projects.name(self.owner)
-    }
-
-    fn configuration(&self, reference: &Reference) -> Result<ConfigurationId, Unresolved> {
-        let name = reference.get_ref();
-        located_reference(
-            reference,
-            self.configurations
-                .of(self.owner)
-                .find(|&id| self.configurations.get(id).name() == name)
-                .ok_or_else(|| ReferenceError::Configuration(name.to_owned())),
-        )
-    }
+fn wired(spec: &TaskSpec, configurations: &Configurations) -> impl Iterator<Item = TaskId> {
+    spec.inputs().chain(spec.sources()).flat_map(|source| match source {
+        FileSource::Pattern(_) => Either::Left(None.into_iter()),
+        FileSource::Outputs(task) => Either::Left(Some(*task).into_iter()),
+        FileSource::Configuration(configuration) => {
+            Either::Right(configurations.build_dependencies(*configuration).into_iter())
+        }
+    })
 }
 
 fn located_reference<T>(reference: &Reference, found: Result<T, ReferenceError>) -> Result<T, Unresolved> {
@@ -222,30 +216,25 @@ fn task(
 fn declare_project(
     projects: &Projects,
     (project, tasks): (ProjectId, TaskFiles),
-    plugins: &[Plugin],
-    publications: &Publications,
+    (plugins, publications): (&[Plugin], &Publications),
     first: usize,
 ) -> Result<Vec<(Path, Slot)>, LoadError> {
     let mut declared = tasks
         .into_iter()
         .map(|(name, task)| (Cow::Owned(name.into_string()), (Draft::File, Some(task))))
         .collect::<BTreeMap<_, Slot>>();
-    let builtins = Builtin::iter().map(|builtin| (Cow::Borrowed(builtin.name()), Draft::Builtin(builtin)));
-    let applies = |convention| plugins.iter().any(|plugin| plugin.applies(convention));
-    let flags = (applies(Convention::Publishing), applies(Convention::MavenPublications));
-    let publishing = PublishingTask::of(publications, project, flags)
-        .map(|kind| (kind.name(publications), Draft::Publishing(kind)));
-    builtins
-        .chain(publishing)
-        .try_for_each(|(name, draft)| match declared.entry(name) {
-            Entry::Occupied(slot) => Err(LoadError::from(LoadErrorKind::DuplicateTask(slot.remove_entry().0))),
-            Entry::Vacant(slot) => {
-                slot.insert((draft, None));
-                Ok(())
-            }
-        })?;
+    Builtin::iter().try_for_each(|builtin| match declared.entry(Cow::Borrowed(builtin.name())) {
+        Entry::Occupied(_) => Err(LoadError::from(LoadErrorKind::DuplicateTask(Cow::Borrowed(
+            builtin.name(),
+        )))),
+        Entry::Vacant(slot) => {
+            slot.insert((Draft::Builtin(builtin), None));
+            Ok(())
+        }
+    })?;
+    publishing::declare(&mut declared, (publications, project), plugins)?;
     let declared = declared.into_iter().collect::<Vec<_>>();
-    let rules = if applies(Convention::CleanRule) {
+    let rules = if plugins.iter().any(|plugin| plugin.applies(Convention::CleanRule)) {
         rules(&declared, first)
     } else {
         Vec::new()

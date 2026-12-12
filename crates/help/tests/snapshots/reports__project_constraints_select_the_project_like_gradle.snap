@@ -1,0 +1,15 @@
+---
+source: crates/help/tests/reports.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"lib\"]\n--- lib/build.toml\ngroup = \"org.demo\"\nversion = \"2.0\"\n[configurations.default]\n--- repo/org/demo/lib/1.0/lib-1.0.pom\n<project><groupId>org.demo</groupId><artifactId>lib</artifactId><version>1.0</version></project>\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.runtime]\n[dependencies]\nruntime = [\"org.demo:lib:1.0\"]\n[constraints]\nruntime = [{ project = \":lib\", because = \"use the local build\" }]\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+runtime
++--- org.demo:lib:1.0 -> project ':lib'
+\--- project :lib (c)
+
+(c) - A dependency constraint, not a dependency. The dependency affected by the constraint occurs elsewhere in the tree.
+A web-based, searchable dependency report is available by adding the --scan option.

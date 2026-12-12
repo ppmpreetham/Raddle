@@ -29,6 +29,7 @@ struct Overrides {
 #[derive(Debug, Default)]
 pub struct StartParameter<'a> {
     user_home: Option<&'a FsPath>,
+    init_scripts: Vec<PathBuf>,
     network: Network,
     locks: Locks,
     overrides: Overrides,
@@ -94,10 +95,21 @@ impl<'a> StartParameter<'a> {
         };
         Self {
             user_home,
+            init_scripts: Vec::new(),
             network: Network::default(),
             locks: Locks::default(),
             overrides,
         }
+    }
+
+    #[must_use]
+    pub fn init_scripts(mut self, scripts: Vec<PathBuf>) -> Self {
+        self.init_scripts = scripts;
+        self
+    }
+
+    pub(crate) fn init(&self) -> (&[PathBuf], Option<&'a FsPath>) {
+        (&self.init_scripts, self.user_home)
     }
 
     #[must_use]
@@ -131,18 +143,31 @@ impl<'a> StartParameter<'a> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    Project(ProjectId),
+    Gradle(ProjectId),
+    Build,
+}
+
 #[derive(Debug)]
 pub struct Properties {
     overrides: Overrides,
     gradle_user_home: Option<PathBuf>,
     network: Network,
     locks: Locks,
+    init: Layer,
     user_home: Layer,
     projects: TiVec<ProjectId, Layer>,
+    assigned: TiVec<ProjectId, Layer>,
 }
 
 impl Properties {
-    pub(crate) fn load(projects: &Projects, start: StartParameter) -> Result<Self, LoadError> {
+    pub(crate) fn load(
+        projects: &Projects,
+        start: StartParameter,
+        (assigned, init): (TiVec<ProjectId, Vec<Property>>, Layer),
+    ) -> Result<Self, LoadError> {
         let user_home = start.user_home.map(read).transpose()?.unwrap_or_default();
         let projects = projects
             .ids()
@@ -153,8 +178,10 @@ impl Properties {
             gradle_user_home: start.user_home.map(FsPath::to_path_buf),
             network: start.network,
             locks: start.locks,
+            init,
             user_home,
             projects,
+            assigned: assigned.into_iter().map(|pairs| pairs.into_iter().collect()).collect(),
         })
     }
 
@@ -178,16 +205,15 @@ impl Properties {
     }
 
     #[must_use]
-    pub fn get(&self, project: ProjectId, name: &str) -> Option<&str> {
-        find(self.project_layers(project), name)
-    }
-
-    #[must_use]
-    pub fn build_option(&self, name: &str) -> Option<&str> {
-        find(
-            [&self.overrides.system, &self.user_home, &self.projects[Projects::ROOT]].into_iter(),
-            name,
-        )
+    pub fn get(&self, scope: Scope, name: &str) -> Option<&str> {
+        match scope {
+            Scope::Project(project) => find(self.project_layers(project), name),
+            Scope::Gradle(project) => find(self.gradle_layers(project), name),
+            Scope::Build => find(
+                [&self.overrides.system, &self.user_home, &self.projects[Projects::ROOT]].into_iter(),
+                name,
+            ),
+        }
     }
 
     pub fn entries(&self, project: ProjectId) -> impl Iterator<Item = (&str, &str)> {
@@ -204,6 +230,12 @@ impl Properties {
     }
 
     fn project_layers(&self, project: ProjectId) -> impl Iterator<Item = &Layer> {
+        [&self.assigned[project], &self.init]
+            .into_iter()
+            .chain(self.gradle_layers(project))
+    }
+
+    fn gradle_layers(&self, project: ProjectId) -> impl Iterator<Item = &Layer> {
         [
             &self.overrides.project,
             &self.overrides.system_project,

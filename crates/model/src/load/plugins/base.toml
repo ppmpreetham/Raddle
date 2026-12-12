@@ -16,3 +16,11 @@ group = "verification"
 description = "Assembles and tests this project."
 group = "build"
 depends-on = ["assemble", "check"]
+
+[configurations.archives]
+description = "Configuration for archive artifacts."
+role = "consumable"
+
+[configurations.default]
+description = "Configuration for default artifacts."
+role = "consumable"

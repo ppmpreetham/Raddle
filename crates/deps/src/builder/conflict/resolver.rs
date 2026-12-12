@@ -100,7 +100,7 @@ impl<'a> ResolveState<'a> {
                 module: candidate,
                 version,
             } => Some((candidate, version)),
-            ComponentKey::Project(_) => None,
+            ComponentKey::Project { .. } => None,
         };
         let nodes = candidates.iter().map(|&(node, _)| node);
         if let Some(variant) = select.variant.as_deref() {

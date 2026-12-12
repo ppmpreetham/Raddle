@@ -8,6 +8,7 @@ use std::{
 use itertools::Itertools;
 use raddle_model::{
     AttributeValue, Build, ConfigurationId, Coordinates, Exclude, ProjectId, Publication, TaskId, VersionConstraint,
+    Work,
 };
 
 use super::{
@@ -62,13 +63,17 @@ impl Artifact<'_> {
 pub fn task_artifacts(build: &Build, task: TaskId) -> impl Iterator<Item = Artifact<'_>> {
     let (tasks, dir) = (build.tasks(), build.projects().dir(build.tasks().project(task)));
     let spec = tasks.spec(task);
+    let classifier = match spec.work() {
+        Work::Action(action) => action.classifier(),
+        Work::Lifecycle | Work::Builtin(_) | Work::Invalid(_) => None,
+    };
     spec.outputs().map(move |pattern| Artifact {
         file: dir.join(pattern.as_ref()),
         extension: Path::new(pattern.as_ref())
             .extension()
             .and_then(OsStr::to_str)
             .unwrap_or_default(),
-        classifier: spec.classifier(),
+        classifier,
     })
 }
 
