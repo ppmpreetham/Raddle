@@ -2,7 +2,7 @@ use std::{num::NonZeroUsize, path::Path, thread};
 
 use clap::Args;
 use miette::{Result, miette};
-use raddle_exec::Options;
+use raddle_exec::{Options, Verbosity};
 use raddle_model::{Properties, compare_ignoring_case};
 
 use super::config::{CACHING_PROPERTY, PARALLEL_PROPERTY, TRUE, WORKERS_HINT, WORKERS_PROPERTY};
@@ -54,7 +54,7 @@ pub fn options<'c>(
     execution: &Execution,
     properties: &Properties,
     build_cache: Option<&'c Path>,
-    quiet: bool,
+    verbosity: Verbosity,
 ) -> Result<Options<'c>> {
     let Parallelism {
         parallel,
@@ -84,7 +84,7 @@ pub fn options<'c>(
         workers: if parallel { available } else { NonZeroUsize::MIN },
         keep_going: execution.keep_going,
         rerun: execution.rerun_tasks,
-        quiet,
+        verbosity,
         build_cache: build_cache.filter(|_| caching),
     })
 }

@@ -6,7 +6,7 @@ use miette::SourceSpan;
 use serde::Deserialize;
 
 use super::{
-    Action, Command, Compile, FileNotation, FilePattern, FileSource, Implementation, MissingValue, Reference,
+    Action, Command, Compile, FileNotation, FilePattern, FileSource, Implementation, MissingValue, OnlyIf, Reference,
     ReferenceError, Relation, Relations, Resolve, TaskFile, TaskProperty, TaskSpec, TaskType,
     config::{JAR_EXTENSION, LIBS_DIRECTORY},
     extended,
@@ -199,6 +199,7 @@ pub fn split(task: TaskFile, resolver: &impl Resolve) -> Result<(TaskSpec, Relat
         outputs,
         destroys,
         enabled,
+        only_if,
         cacheable,
         timeout,
         depends_on,
@@ -232,6 +233,7 @@ pub fn split(task: TaskFile, resolver: &impl Resolve) -> Result<(TaskSpec, Relat
         outputs,
         destroys,
         enabled: enabled.unwrap_or(true),
+        only_if,
         cacheable,
         timeout,
     };

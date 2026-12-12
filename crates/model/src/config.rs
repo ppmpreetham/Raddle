@@ -1,4 +1,6 @@
 pub const HELP_GROUP: &str = "help";
+pub(crate) const ENABLED_SPEC: &str = "Task is enabled";
+pub(crate) const ONLY_IF_SPEC: &str = "Task satisfies onlyIf spec";
 pub const SETTINGS_FILE: &str = "settings.toml";
 pub const BUILD_FILE: &str = "build.toml";
 pub(crate) const BUILD_SRC: &str = "buildSrc";

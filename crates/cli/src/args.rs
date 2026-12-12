@@ -111,12 +111,12 @@ impl Launch {
         user_home: Option<&Path>,
         level: LogLevel,
     ) -> Result<Summary<'a>> {
-        let quiet = !level.shows_lifecycle();
+        let verbosity = level.verbosity();
         let build_cache = user_home.map(|home| home.join(BUILD_CACHE));
-        let options = options(&self.execution, build.properties(), build_cache.as_deref(), quiet)?;
+        let options = options(&self.execution, build.properties(), build_cache.as_deref(), verbosity)?;
         let plan = raddle_plan::plan(build, current, &self.tasks, &self.excluded)?;
         if self.dry_run {
-            raddle_exec::dry_run(build, &plan, quiet);
+            raddle_exec::dry_run(build, &plan, verbosity);
             return Ok(Summary::default());
         }
         Ok(raddle_exec::execute(build, &plan, options)?)

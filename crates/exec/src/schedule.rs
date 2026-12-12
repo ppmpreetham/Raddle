@@ -8,7 +8,7 @@ use crossbeam_channel::Sender;
 use fixedbitset::FixedBitSet;
 use parking_lot::Mutex;
 use raddle_deps::Session;
-use raddle_model::{Action, Build, Work};
+use raddle_model::{Action, Build, TaskId, Work};
 use raddle_plan::{ExecutionPlan, NodeId, Progress};
 use raddle_text::terse;
 use smallvec::SmallVec;
@@ -18,7 +18,7 @@ use super::{
     Options, Outcome, Summary, action,
     config::RECYCLED,
     console::Console,
-    error::{ActionError, Invalid, Stalled, TaskFailure},
+    error::{ActionError, Invalid, Predicate, Stalled, TaskFailure},
     history::{Entry, Files, Tasks},
     job::{Chunk, Done, Job, Message, Shared},
     readiness::Readiness,
@@ -107,7 +107,7 @@ impl<'a: 'p, 'p> Scheduler<'a, 'p> {
             running: 0,
             aborted: false,
             summary: Summary::default(),
-            console: Console::new(options.quiet, nodes, recycle),
+            console: Console::new(options.verbosity, nodes, recycle),
         }
     }
 
@@ -139,6 +139,35 @@ impl<'a: 'p, 'p> Scheduler<'a, 'p> {
         self.readiness.start(self.plan, node);
         let task = self.plan.tasks()[node];
         let tasks = self.build.tasks();
+        let project = tasks.project(task);
+        let unsatisfied = tasks
+            .spec(task)
+            .unsatisfied(self.build.properties(), project, self.build.projects().dir(project));
+        let outcome = match unsatisfied {
+            Ok(None) => return self.execute(node, task, jobs),
+            Ok(Some(reason)) => {
+                self.console.finish(node, tasks.path(task), Outcome::Skipped, None);
+                self.console.info(format_args!(
+                    "Skipping task '{}' as task onlyIf '{reason}' is false.",
+                    tasks.path(task)
+                ));
+                Outcome::Skipped
+            }
+            Err(source) => {
+                self.summary.fail(Predicate {
+                    task: tasks.path(task),
+                    source,
+                });
+                self.aborted = !self.options.keep_going;
+                self.console.finish(node, tasks.path(task), Outcome::Failed, None);
+                Outcome::Failed
+            }
+        };
+        self.readiness.settle(self.plan, node, outcome.into());
+    }
+
+    fn execute(&mut self, node: NodeId, task: TaskId, jobs: &Sender<Job<'p>>) {
+        let tasks = self.build.tasks();
         let work = tasks.spec(task).work();
         let outcome = match work {
             Work::Action(action) => return self.submit(node, action, jobs),
@@ -150,7 +179,6 @@ impl<'a: 'p, 'p> Scheduler<'a, 'p> {
                 self.aborted = !self.options.keep_going;
                 Outcome::Failed
             }
-            Work::Disabled => Outcome::Skipped,
             Work::Lifecycle
                 if self
                     .plan

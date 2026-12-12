@@ -1,4 +1,4 @@
-use raddle_model::{Build, ProjectId, Relation, StartParameter, load};
+use raddle_model::{Build, ProjectId, Relation, StartParameter, Work, load};
 use raddle_testing::{assert_fixture_snapshot, indoc, unpack};
 use strum::IntoEnumIterator;
 
@@ -345,4 +345,63 @@ fn dependency_declarations_are_validated_like_gradle() {
     ];
     let out = fixtures.map(|fixture| render(fixture, "")).join("\n");
     assert_fixture_snapshot!(fixtures.join("\n"), out);
+}
+
+#[test]
+fn only_if_names_the_first_unsatisfied_spec_like_gradle() {
+    let fixture = indoc! {r#"
+        --- settings.toml
+        name = "demo"
+        include = ["lib"]
+        --- gradle.properties
+        release=true
+        env=dev
+        --- lib/marker.txt
+        marked
+        --- lib/build.toml
+        [tasks.marked]
+        only-if = [{ exists = "marker.txt" }, { property = "release", equals = "true" }]
+        --- build.toml
+        [tasks.plain]
+        [tasks.disabled]
+        enabled = false
+        only-if = [{ property = "missing" }]
+        [tasks.released]
+        only-if = [{ property = "release" }, { property = "env", equals = "prod", because = "Deploying to production" }]
+        [tasks.unmarked]
+        only-if = [{ exists = "lib/marker.txt" }, { exists = "marker.txt" }]
+        [tasks.broken]
+        only-if = [{ exists = "a\u0000b" }, { property = "missing" }]
+    "#};
+    let dir = unpack(fixture).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let tasks = build.tasks();
+    let out = tasks
+        .ids()
+        .filter(|&task| !matches!(tasks.spec(task).work(), Work::Builtin(_)))
+        .map(|task| {
+            let project = tasks.project(task);
+            let unsatisfied = tasks
+                .spec(task)
+                .unsatisfied(build.properties(), project, build.projects().dir(project));
+            match unsatisfied {
+                Ok(None) => format!("{} runs\n", tasks.path(task)),
+                Ok(Some(reason)) => format!("{} '{reason}' not satisfied\n", tasks.path(task)),
+                Err(_) => format!("{} could not evaluate onlyIf\n", tasks.path(task)),
+            }
+        })
+        .collect::<String>();
+    assert_fixture_snapshot!(fixture, out);
+}
+
+#[test]
+fn only_if_rejects_unknown_specs() {
+    let fixture = indoc! {r#"
+        --- settings.toml
+        name = "demo"
+        --- build.toml
+        [tasks.mixed]
+        only-if = [{ property = "release", exists = "marker.txt" }]
+    "#};
+    assert_fixture_snapshot!(fixture, render(fixture, ""));
 }

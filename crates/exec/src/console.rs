@@ -15,8 +15,15 @@ use super::{
     job::{Chunk, Stream},
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Verbosity {
+    Info,
+    Lifecycle,
+    Quiet,
+}
+
 pub struct Console {
-    quiet: bool,
+    verbosity: Verbosity,
     closed: bool,
     owner: Option<NodeId>,
     announced: FixedBitSet,
@@ -25,9 +32,9 @@ pub struct Console {
 }
 
 impl Console {
-    pub fn new(quiet: bool, nodes: usize, recycle: Sender<Vec<u8>>) -> Self {
+    pub fn new(verbosity: Verbosity, nodes: usize, recycle: Sender<Vec<u8>>) -> Self {
         Self {
-            quiet,
+            verbosity,
             closed: false,
             owner: None,
             announced: FixedBitSet::with_capacity(nodes),
@@ -60,25 +67,33 @@ impl Console {
     }
 
     pub fn warn(&mut self, message: fmt::Arguments<'_>) {
-        if !self.quiet {
-            self.attempt(|| writeln!(io::stdout().lock(), "{message}"));
-        }
+        self.log(Verbosity::Lifecycle, message);
+    }
+
+    pub fn info(&mut self, message: fmt::Arguments<'_>) {
+        self.log(Verbosity::Info, message);
     }
 
     pub fn skipped(&mut self, task: &Path) {
-        if !self.quiet {
+        if self.verbosity <= Verbosity::Lifecycle {
             self.attempt(|| writeln!(io::stdout().lock(), "{task} {}", Outcome::Skipped));
         }
     }
 
     fn announce(&mut self, node: NodeId, task: &Path, outcome: Outcome) {
-        if self.quiet || self.announced.put(node.into()) {
+        if self.verbosity == Verbosity::Quiet || self.announced.put(node.into()) {
             return;
         }
         self.attempt(|| match outcome {
             Outcome::Executed => writeln!(io::stdout().lock(), "> Task {task}"),
             outcome => writeln!(io::stdout().lock(), "> Task {task} {outcome}"),
         });
+    }
+
+    fn log(&mut self, level: Verbosity, message: fmt::Arguments<'_>) {
+        if self.verbosity <= level {
+            self.attempt(|| writeln!(io::stdout().lock(), "{message}"));
+        }
     }
 
     fn flush(&mut self, node: NodeId) {

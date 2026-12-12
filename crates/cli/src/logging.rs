@@ -1,5 +1,6 @@
 use clap::{ArgAction, ArgMatches, Args, Command, FromArgMatches, arg};
 use miette::{Result, miette};
+use raddle_exec::Verbosity;
 use raddle_model::Properties;
 
 use super::config::{LEVEL_FLAGS, LOG_LEVEL_HINT, LOG_LEVEL_NAMES, LOG_LEVEL_PROPERTY};
@@ -22,6 +23,14 @@ impl LogLevel {
 
     pub fn shows_warnings(self) -> bool {
         self <= Self::Warn
+    }
+
+    pub const fn verbosity(self) -> Verbosity {
+        match self {
+            Self::Debug | Self::Info => Verbosity::Info,
+            Self::Lifecycle => Verbosity::Lifecycle,
+            Self::Warn | Self::Quiet => Verbosity::Quiet,
+        }
     }
 }
 
