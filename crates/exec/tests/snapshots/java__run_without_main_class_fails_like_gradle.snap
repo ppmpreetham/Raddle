@@ -1,0 +1,7 @@
+---
+source: crates/exec/tests/java.rs
+description: "--- settings.toml\nname = \"demo\"\n--- build.toml\nplugins = [\"application\"]\n"
+---
+1 actionable task: 1 executed
+Execution failed for task ':run'.
+> No main class specified and classpath is not an executable jar.
