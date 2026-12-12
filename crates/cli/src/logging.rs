@@ -1,29 +1,9 @@
 use clap::{ArgAction, ArgMatches, Args, Command, FromArgMatches, arg};
 use miette::{Result, miette};
+use raddle_exec::LogLevel;
 use raddle_model::Properties;
 
 use super::config::{LEVEL_FLAGS, LOG_LEVEL_HINT, LOG_LEVEL_NAMES, LOG_LEVEL_PROPERTY};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum LogLevel {
-    Debug,
-    Info,
-    Lifecycle,
-    Warn,
-    Quiet,
-}
-
-impl LogLevel {
-    const ALL: [Self; 5] = [Self::Debug, Self::Info, Self::Lifecycle, Self::Warn, Self::Quiet];
-
-    pub fn shows_lifecycle(self) -> bool {
-        self <= Self::Lifecycle
-    }
-
-    pub fn shows_warnings(self) -> bool {
-        self <= Self::Warn
-    }
-}
 
 #[derive(Debug, Default)]
 pub struct Logging {
@@ -100,8 +80,9 @@ mod tests {
     use std::iter;
 
     use clap::Parser;
+    use raddle_exec::LogLevel;
 
-    use super::{LogLevel, Logging};
+    use super::Logging;
 
     #[derive(Parser)]
     struct Probe {

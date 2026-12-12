@@ -2,7 +2,7 @@ use std::{num::NonZeroUsize, path::Path, thread};
 
 use clap::Args;
 use miette::{Result, miette};
-use raddle_exec::Options;
+use raddle_exec::{LogLevel, Options};
 use raddle_model::{Properties, compare_ignoring_case};
 
 use super::config::{CACHING_PROPERTY, PARALLEL_PROPERTY, TRUE, WORKERS_HINT, WORKERS_PROPERTY};
@@ -54,7 +54,7 @@ pub fn options<'c>(
     execution: &Execution,
     properties: &Properties,
     build_cache: Option<&'c Path>,
-    quiet: bool,
+    log_level: LogLevel,
 ) -> Result<Options<'c>> {
     let Parallelism {
         parallel,
@@ -84,7 +84,7 @@ pub fn options<'c>(
         workers: if parallel { available } else { NonZeroUsize::MIN },
         keep_going: execution.keep_going,
         rerun: execution.rerun_tasks,
-        quiet,
+        log_level,
         build_cache: build_cache.filter(|_| caching),
     })
 }
@@ -105,6 +105,7 @@ fn workers(value: &str) -> Result<NonZeroUsize, String> {
 #[cfg(test)]
 mod tests {
     use clap::Parser;
+    use raddle_exec::LogLevel;
     use raddle_model::{StartParameter, load};
     use raddle_testing::{assert_fixture_snapshot, indoc, unpack};
 
@@ -129,7 +130,7 @@ mod tests {
         let start = StartParameter::new(Some(&home), [], pairs(system), pairs(project));
         let (build, _) = load(dir.path(), start).expect("build loads");
         let Flags { execution } = Flags::parse_from(["raddle"].iter().chain(flags));
-        let resolved = options(&execution, build.properties(), Some(dir.path()), false);
+        let resolved = options(&execution, build.properties(), Some(dir.path()), LogLevel::Quiet);
         let shown = resolved.map_or_else(
             |error| error.to_string(),
             |options| format!("workers {} cache {}", options.workers, options.build_cache.is_some()),

@@ -82,6 +82,6 @@ raddle build -x test --parallel --continue
 - [x] log levels `-q`, `-w`, `-i`, `-d` with the last one winning, and `org.gradle.logging.level`
 - [ ] rich console, info and debug logging
 - [ ] wrapper and tooling api
-- [ ] `onlyIf`
+- [x] `onlyIf` with declarative `only-if` specs on project properties and files, `because` reasons, `SKIPPED` outcomes and the `--info` skip reason
 - [ ] kotlin dsl (opt-in)
 - [ ] groovy dsl (opt-in)

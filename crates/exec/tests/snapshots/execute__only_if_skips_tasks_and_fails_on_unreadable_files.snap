@@ -1,0 +1,8 @@
+---
+source: crates/exec/tests/execute.rs
+description: "--- src/app.txt\napp\n--- gradle.properties\nrelease=true\nenv=dev\n--- build.toml\n[tasks.released]\ntype = \"Copy\"\nfrom = [\"src\"]\ninto = \"out/released\"\nonly-if = [{ property = \"release\" }, { exists = \"src/app.txt\" }]\n[tasks.production]\ntype = \"Copy\"\nfrom = [\"src\"]\ninto = \"out/production\"\nonly-if = [{ property = \"env\", equals = \"prod\", because = \"Deploying to production\" }]\n[tasks.marked]\ntype = \"Copy\"\nfrom = [\"src\"]\ninto = \"out/marked\"\nonly-if = [{ exists = \"missing.txt\" }]\n[tasks.disabled]\ntype = \"Copy\"\nfrom = [\"src\"]\ninto = \"out/disabled\"\nenabled = false\n[tasks.skipped]\ndepends-on = [\"production\", \"marked\", \"disabled\"]\n[tasks.all]\ndepends-on = [\"released\", \"skipped\"]\n[tasks.broken]\ntype = \"Copy\"\nfrom = [\"src\"]\ninto = \"out/broken\"\nonly-if = [{ exists = \"a\\u0000b\" }]\n"
+---
+1 actionable task: 1 executed
+copied: released
+1 actionable task: 1 executed
+Could not evaluate onlyIf predicate for task ':broken'.
