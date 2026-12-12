@@ -10,11 +10,10 @@ use typed_index_collections::{TiSlice, TiVec};
 mod project_property;
 mod properties;
 
-pub(crate) use project_property::implicit_group;
 pub use project_property::{project_properties, project_property};
 pub use properties::{Network, Properties, Property, Scope, StartParameter, Writes};
 
-use super::{Build, LoadError, LoadErrorKind, Path, ProjectId, config};
+use super::{Build, LoadError, LoadErrorKind, Path, ProjectId, config, name::implicit_group};
 
 #[derive(Debug)]
 pub struct Projects {

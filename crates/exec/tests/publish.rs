@@ -69,8 +69,11 @@ fn with_maven_local(fixture: &str) -> tempfile::TempDir {
     let repository = dir.path().join("m2").to_string_lossy().replace('\\', "/");
     let properties = dir.path().join("gradle.properties");
     let declared = fs::read_to_string(&properties).unwrap_or_default();
-    fs::write(&properties, format!("{declared}\nsystemProp.maven.repo.local={repository}\n"))
-        .expect("properties are writable");
+    fs::write(
+        &properties,
+        format!("{declared}\nsystemProp.maven.repo.local={repository}\n"),
+    )
+    .expect("properties are writable");
     dir
 }
 
@@ -160,7 +163,10 @@ const SNAPSHOT: &str = indoc! {r#"
 fn snapshots_are_timestamped_remotely_and_kept_locally_like_gradle() {
     let dir = with_maven_local(SNAPSHOT);
     let first = summary(dir.path(), &["publish"]);
-    let second = summary(dir.path(), &["publishMavenPublicationToMavenRepository", "publishToMavenLocal"]);
+    let second = summary(
+        dir.path(),
+        &["publishMavenPublicationToMavenRepository", "publishToMavenLocal"],
+    );
     let version = dir.path().join("build/repo/org/example/demo/1.0-SNAPSHOT");
     let out = [
         first,
@@ -170,7 +176,10 @@ fn snapshots_are_timestamped_remotely_and_kept_locally_like_gradle() {
         read(&version.join("maven-metadata.xml")),
         read(&dir.path().join("build/repo/org/example/demo/maven-metadata.xml")),
         listing(&dir.path().join("m2")),
-        read(&dir.path().join("m2/org/example/demo/1.0-SNAPSHOT/maven-metadata-local.xml")),
+        read(
+            &dir.path()
+                .join("m2/org/example/demo/1.0-SNAPSHOT/maven-metadata-local.xml"),
+        ),
     ];
     assert_fixture_snapshot!(SNAPSHOT, out.join("\n---\n"));
 }

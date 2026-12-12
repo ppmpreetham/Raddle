@@ -147,7 +147,9 @@ pub enum LoadErrorKind {
         #[label("here")]
         span: Option<SourceSpan>,
     },
-    #[error("Cannot create a MavenPublication because this type is not known to Publication container. Known types are: (None)")]
+    #[error(
+        "Cannot create a MavenPublication because this type is not known to Publication container. Known types are: (None)"
+    )]
     #[diagnostic(code(raddle::publishing))]
     PublicationType,
     #[error(

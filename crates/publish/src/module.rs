@@ -5,9 +5,7 @@ use raddle_model::{Build, CapabilityRequest, Coordinates, Declared, PublicationI
 
 use super::{
     component::{self, Artifact, Excludes, FileName, Variant},
-    config::{
-        CHECKSUMS, DEFAULT_TYPE, FORMAT_VERSION, INTEGRATION_STATUS, RADDLE_VERSION, RELEASE_STATUS,
-    },
+    config::{CHECKSUMS, DEFAULT_TYPE, FORMAT_VERSION, INTEGRATION_STATUS, RADDLE_VERSION, RELEASE_STATUS},
     error::Failure,
     json::{
         ArtifactSelector, Attributes, Capability, Constraint, CreatedBy, Creator, Dependency, File, Identity,
@@ -35,7 +33,11 @@ impl<'a> Module<'a> {
                 module: artifact,
                 version,
                 attributes: Status {
-                    status: if integration { INTEGRATION_STATUS } else { RELEASE_STATUS },
+                    status: if integration {
+                        INTEGRATION_STATUS
+                    } else {
+                        RELEASE_STATUS
+                    },
                 },
             },
             created_by: CreatedBy {
@@ -142,7 +144,11 @@ fn dependency<'a>(build: &'a Build, declared: Declared<'a>) -> Result<Option<Dep
 
 fn constraint<'a>(build: &'a Build, declared: Declared<'a>) -> Result<Option<Constraint<'a>>, Failure> {
     Ok(match declared {
-        Declared::Constraint { module, version, reason } => Some(Constraint {
+        Declared::Constraint {
+            module,
+            version,
+            reason,
+        } => Some(Constraint {
             group: module.group(),
             module: module.name(),
             version: self::version(version),

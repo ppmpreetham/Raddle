@@ -61,22 +61,26 @@ pub fn run<'a>(build: &'a Build, job: Job, shared: Shared<'_, 'a>) -> Done<'a> {
         session: shared.session,
         previous,
     };
-    let result = check(&run, previous.filter(|_| !rerun && action.can_be_up_to_date()), shared.files)
-        .and_then(|check| match check {
-            Check::NoSource => fingerprint::clean(run.dir, previous).map(|cleaned| Execution {
-                outcome: if cleaned { Outcome::Executed } else { Outcome::NoSource },
-                entry: Entry::Forgotten,
-            }),
-            Check::UpToDate => Ok(Execution {
-                outcome: Outcome::UpToDate,
-                entry: Entry::Kept,
-            }),
-            Check::Stale(inputs) => stale(&run, inputs, rerun, shared),
-        })
-        .map_err(|cause| TaskFailure {
-            task: tasks.path(task),
-            cause,
-        });
+    let result = check(
+        &run,
+        previous.filter(|_| !rerun && action.can_be_up_to_date()),
+        shared.files,
+    )
+    .and_then(|check| match check {
+        Check::NoSource => fingerprint::clean(run.dir, previous).map(|cleaned| Execution {
+            outcome: if cleaned { Outcome::Executed } else { Outcome::NoSource },
+            entry: Entry::Forgotten,
+        }),
+        Check::UpToDate => Ok(Execution {
+            outcome: Outcome::UpToDate,
+            entry: Entry::Kept,
+        }),
+        Check::Stale(inputs) => stale(&run, inputs, rerun, shared),
+    })
+    .map_err(|cause| TaskFailure {
+        task: tasks.path(task),
+        cause,
+    });
     Done { node, result }
 }
 

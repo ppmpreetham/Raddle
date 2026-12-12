@@ -1,0 +1,198 @@
+---
+source: crates/exec/tests/publish.rs
+description: "--- settings.toml\nname = \"demo\"\n--- gradle.properties\ngroup=org.example\nversion=1.0-SNAPSHOT\n--- build.toml\nplugins = [\"java\", \"maven-publish\"]\n[publishing]\nrepositories = [{ maven = \"build/repo\" }, \"maven-local\"]\n[publishing.publications.maven]\nfrom = \"java\"\n[publishing.publications.pomOnly]\nartifact-id = \"bare\"\n--- src/main/resources/demo.properties\nname=demo\n"
+---
+9 actionable tasks: 9 executed
+---
+8 actionable tasks: 4 executed, 4 up-to-date
+---
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>org.example</groupId>
+  <artifactId>bare</artifactId>
+  <version>1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+</project>
+
+---
+org/example/bare/1.0-SNAPSHOT/bare-1.0-<stamp>-1.pom
+org/example/bare/1.0-SNAPSHOT/bare-1.0-<stamp>-1.pom.md5
+org/example/bare/1.0-SNAPSHOT/bare-1.0-<stamp>-1.pom.sha1
+org/example/bare/1.0-SNAPSHOT/bare-1.0-<stamp>-1.pom.sha256
+org/example/bare/1.0-SNAPSHOT/bare-1.0-<stamp>-1.pom.sha512
+org/example/bare/1.0-SNAPSHOT/maven-metadata.xml
+org/example/bare/1.0-SNAPSHOT/maven-metadata.xml.md5
+org/example/bare/1.0-SNAPSHOT/maven-metadata.xml.sha1
+org/example/bare/1.0-SNAPSHOT/maven-metadata.xml.sha256
+org/example/bare/1.0-SNAPSHOT/maven-metadata.xml.sha512
+org/example/bare/maven-metadata.xml
+org/example/bare/maven-metadata.xml.md5
+org/example/bare/maven-metadata.xml.sha1
+org/example/bare/maven-metadata.xml.sha256
+org/example/bare/maven-metadata.xml.sha512
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.jar
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.jar.md5
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.jar.sha1
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.jar.sha256
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.jar.sha512
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.module
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.module.md5
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.module.sha1
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.module.sha256
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.module.sha512
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.pom
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.pom.md5
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.pom.sha1
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.pom.sha256
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.pom.sha512
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-2.jar
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-2.jar.md5
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-2.jar.sha1
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-2.jar.sha256
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-2.jar.sha512
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-2.module
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-2.module.md5
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-2.module.sha1
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-2.module.sha256
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-2.module.sha512
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-2.pom
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-2.pom.md5
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-2.pom.sha1
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-2.pom.sha256
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-2.pom.sha512
+org/example/demo/1.0-SNAPSHOT/maven-metadata.xml
+org/example/demo/1.0-SNAPSHOT/maven-metadata.xml.md5
+org/example/demo/1.0-SNAPSHOT/maven-metadata.xml.sha1
+org/example/demo/1.0-SNAPSHOT/maven-metadata.xml.sha256
+org/example/demo/1.0-SNAPSHOT/maven-metadata.xml.sha512
+org/example/demo/maven-metadata.xml
+org/example/demo/maven-metadata.xml.md5
+org/example/demo/maven-metadata.xml.sha1
+org/example/demo/maven-metadata.xml.sha256
+org/example/demo/maven-metadata.xml.sha512
+---
+<?xml version="1.0" encoding="UTF-8"?>
+<metadata modelVersion="1.1.0">
+  <groupId>org.example</groupId>
+  <artifactId>demo</artifactId>
+  <version>1.0-SNAPSHOT</version>
+  <versioning>
+    <snapshot>
+      <timestamp><stamp></timestamp>
+      <buildNumber>2</buildNumber>
+    </snapshot>
+    <lastUpdated><stamp></lastUpdated>
+    <snapshotVersions>
+      <snapshotVersion>
+        <extension>jar</extension>
+        <value>1.0-<stamp>-2</value>
+        <updated><stamp></updated>
+      </snapshotVersion>
+      <snapshotVersion>
+        <extension>pom</extension>
+        <value>1.0-<stamp>-2</value>
+        <updated><stamp></updated>
+      </snapshotVersion>
+      <snapshotVersion>
+        <extension>module</extension>
+        <value>1.0-<stamp>-2</value>
+        <updated><stamp></updated>
+      </snapshotVersion>
+    </snapshotVersions>
+  </versioning>
+</metadata>
+
+---
+<?xml version="1.0" encoding="UTF-8"?>
+<metadata>
+  <groupId>org.example</groupId>
+  <artifactId>demo</artifactId>
+  <versioning>
+    <latest>1.0-SNAPSHOT</latest>
+    <versions>
+      <version>1.0-SNAPSHOT</version>
+    </versions>
+    <lastUpdated><stamp></lastUpdated>
+  </versioning>
+</metadata>
+
+---
+org/example/bare/1.0-SNAPSHOT/bare-1.0-<stamp>-1.pom
+org/example/bare/1.0-SNAPSHOT/bare-1.0-<stamp>-1.pom.md5
+org/example/bare/1.0-SNAPSHOT/bare-1.0-<stamp>-1.pom.sha1
+org/example/bare/1.0-SNAPSHOT/bare-1.0-<stamp>-1.pom.sha256
+org/example/bare/1.0-SNAPSHOT/bare-1.0-<stamp>-1.pom.sha512
+org/example/bare/1.0-SNAPSHOT/bare-1.0-SNAPSHOT.pom
+org/example/bare/1.0-SNAPSHOT/maven-metadata-local.xml
+org/example/bare/1.0-SNAPSHOT/maven-metadata.xml
+org/example/bare/1.0-SNAPSHOT/maven-metadata.xml.md5
+org/example/bare/1.0-SNAPSHOT/maven-metadata.xml.sha1
+org/example/bare/1.0-SNAPSHOT/maven-metadata.xml.sha256
+org/example/bare/1.0-SNAPSHOT/maven-metadata.xml.sha512
+org/example/bare/maven-metadata-local.xml
+org/example/bare/maven-metadata.xml
+org/example/bare/maven-metadata.xml.md5
+org/example/bare/maven-metadata.xml.sha1
+org/example/bare/maven-metadata.xml.sha256
+org/example/bare/maven-metadata.xml.sha512
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.jar
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.jar.md5
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.jar.sha1
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.jar.sha256
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.jar.sha512
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.module
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.module.md5
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.module.sha1
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.module.sha256
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.module.sha512
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.pom
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.pom.md5
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.pom.sha1
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.pom.sha256
+org/example/demo/1.0-SNAPSHOT/demo-1.0-<stamp>-1.pom.sha512
+org/example/demo/1.0-SNAPSHOT/demo-1.0-SNAPSHOT.jar
+org/example/demo/1.0-SNAPSHOT/demo-1.0-SNAPSHOT.module
+org/example/demo/1.0-SNAPSHOT/demo-1.0-SNAPSHOT.pom
+org/example/demo/1.0-SNAPSHOT/maven-metadata-local.xml
+org/example/demo/1.0-SNAPSHOT/maven-metadata.xml
+org/example/demo/1.0-SNAPSHOT/maven-metadata.xml.md5
+org/example/demo/1.0-SNAPSHOT/maven-metadata.xml.sha1
+org/example/demo/1.0-SNAPSHOT/maven-metadata.xml.sha256
+org/example/demo/1.0-SNAPSHOT/maven-metadata.xml.sha512
+org/example/demo/maven-metadata-local.xml
+org/example/demo/maven-metadata.xml
+org/example/demo/maven-metadata.xml.md5
+org/example/demo/maven-metadata.xml.sha1
+org/example/demo/maven-metadata.xml.sha256
+org/example/demo/maven-metadata.xml.sha512
+---
+<?xml version="1.0" encoding="UTF-8"?>
+<metadata modelVersion="1.1.0">
+  <groupId>org.example</groupId>
+  <artifactId>demo</artifactId>
+  <version>1.0-SNAPSHOT</version>
+  <versioning>
+    <snapshot>
+      <localCopy>true</localCopy>
+    </snapshot>
+    <lastUpdated><stamp></lastUpdated>
+    <snapshotVersions>
+      <snapshotVersion>
+        <extension>jar</extension>
+        <value>1.0-SNAPSHOT</value>
+        <updated><stamp></updated>
+      </snapshotVersion>
+      <snapshotVersion>
+        <extension>pom</extension>
+        <value>1.0-SNAPSHOT</value>
+        <updated><stamp></updated>
+      </snapshotVersion>
+      <snapshotVersion>
+        <extension>module</extension>
+        <value>1.0-SNAPSHOT</value>
+        <updated><stamp></updated>
+      </snapshotVersion>
+    </snapshotVersions>
+  </versioning>
+</metadata>

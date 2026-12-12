@@ -1,0 +1,18 @@
+---
+source: crates/exec/tests/publish.rs
+description: "--- settings.toml\nname = \"demo\"\n--- gradle.properties\nversion=1/0\n--- build.toml\nplugins = [\"java\", \"maven-publish\"]\n[publishing]\nrepositories = [{ maven = \"build/repo\" }]\n[publishing.publications.grouped]\nfrom = \"java\"\ngroup-id = \"org.example\"\n[publishing.publications.ungrouped]\nfrom = \"java\"\n[publishing.publications.spaced]\ngroup-id = \"org.example\"\nartifact-id = \"has space\"\n"
+---
+4 actionable tasks: 3 executed, 1 up-to-date
+Execution failed for task ':publishUngroupedPublicationToMavenRepository'.
+> Failed to publish publication 'ungrouped' to repository 'maven'
+> Invalid publication 'ungrouped': groupId cannot be empty.
+---
+4 actionable tasks: 3 executed, 1 up-to-date
+Execution failed for task ':publishGroupedPublicationToMavenRepository'.
+> Failed to publish publication 'grouped' to repository 'maven'
+> Invalid publication 'grouped': version cannot contain '/'.
+---
+2 actionable tasks: 2 executed
+Execution failed for task ':publishSpacedPublicationToMavenRepository'.
+> Failed to publish publication 'spaced' to repository 'maven'
+> Invalid publication 'spaced': artifactId (has space) is not a valid Maven identifier ([A-Za-z0-9_\-.]+).

@@ -63,11 +63,19 @@ fn duplicate(artifacts: &[Artifact<'_>]) -> Option<Reason> {
 }
 
 const fn not_empty(field: Field, value: &str) -> Result<(), Reason> {
-    if value.is_empty() { Err(Reason::Empty(field)) } else { Ok(()) }
+    if value.is_empty() {
+        Err(Reason::Empty(field))
+    } else {
+        Ok(())
+    }
 }
 
 const fn optional_not_empty(field: Field, value: &str) -> Result<(), Reason> {
-    if value.is_empty() { Err(Reason::Blank(field)) } else { Ok(()) }
+    if value.is_empty() {
+        Err(Reason::Blank(field))
+    } else {
+        Ok(())
+    }
 }
 
 fn identifier(field: Field, value: &str) -> Result<(), Reason> {

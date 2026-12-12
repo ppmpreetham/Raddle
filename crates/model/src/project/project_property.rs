@@ -9,7 +9,8 @@ use strum::{EnumIter, EnumString, IntoEnumIterator, IntoStaticStr};
 
 use super::{
     Build, ProjectId, Projects, Scope,
-    config::{BUILD_FILE, DEFAULT_VERSION, ELIDED, GROUP_SEPARATOR, HASH_MULTIPLIER, INITIAL_CAPACITY, NULL},
+    config::{BUILD_FILE, DEFAULT_VERSION, ELIDED, HASH_MULTIPLIER, INITIAL_CAPACITY, NULL},
+    implicit_group,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, EnumString, IntoStaticStr)]
@@ -136,19 +137,12 @@ fn shown<'a>(projects: &'a Projects, value: Value<'a>) -> impl Display {
     })
 }
 
-pub(crate) fn implicit_group(projects: &Projects, project: ProjectId) -> impl Display + '_ {
-    fmt::from_fn(move |f| group(f, projects, project))
-}
-
 fn group(f: &mut fmt::Formatter<'_>, projects: &Projects, project: ProjectId) -> fmt::Result {
-    let Some(parent) = projects.parent(project) else {
-        return Ok(());
-    };
-    f.write_str(projects.name(Projects::ROOT))?;
-    projects
-        .path(parent)
-        .segments()
-        .try_for_each(|segment| write!(f, "{GROUP_SEPARATOR}{segment}"))
+    write!(
+        f,
+        "{}",
+        implicit_group(projects.path(project), projects.name(Projects::ROOT))
+    )
 }
 
 fn children(f: &mut fmt::Formatter<'_>, projects: &Projects, children: &[ProjectId]) -> fmt::Result {

@@ -23,15 +23,14 @@ use super::{
     Action, Command, Compatibility, Compile, ConfigurationId, Convention, FilePattern, FileSource, Javadoc, Launch,
     LoadError, LoadErrorKind, Plugin, ProjectId, Projects, Properties, ReferenceError, Relation, Repository, Scope,
     StartScripts, TaskId, TaskSpec, config,
-    dependency::{Component, Identity, Publication, Publications, PublishingRepository, RepositoryRoot},
-    implicit_group,
     dependencies::{
         AttributesSchemaFile, ComponentFile, ConfigurationFile, DependencyNotation, ExclusiveFile, JavaFile,
         LockingFile, ModuleFile, RepositoryFile, TransformFile,
     },
     error::MissingValue,
-    name::{Configuration as ConfigurationNoun, Include, Name, Project, Task, TaskProperty, TaskType},
+    name::{Configuration as ConfigurationNoun, Include, Name, Project, Task, TaskProperty, TaskType, implicit_group},
     plugin::{BaseFile, PluginRequest},
+    publishing::{Component, Identity, Publication, Publications, PublishingRepository, RepositoryRoot},
     task::{Implementation, OnlyIf},
 };
 

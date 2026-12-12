@@ -214,7 +214,7 @@ impl Toolchain {
     }
 }
 
-pub(super) fn toolchain() -> Option<Toolchain> {
+pub(crate) fn toolchain() -> Option<Toolchain> {
     let home = env::var_os(JAVA_HOME).map(PathBuf::from).or_else(|| {
         env::split_paths(&env::var_os(PATH_VARIABLE)?)
             .map(|dir| dir.join(<&str>::from(JavaTool::Javac)).with_extension(EXE_EXTENSION))

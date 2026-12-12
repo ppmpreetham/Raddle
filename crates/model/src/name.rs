@@ -1,4 +1,4 @@
-use std::{borrow::Borrow, marker::PhantomData};
+use std::{borrow::Borrow, fmt, marker::PhantomData};
 
 use derive_more::Into;
 use itertools::Itertools;
@@ -7,9 +7,20 @@ use strum::{Display, IntoStaticStr};
 use thiserror::Error;
 
 use super::{
-    config::{FORBIDDEN, FORBIDDEN_AT_EDGE, INCLUDE_HINT, SEPARATOR},
-    path::Path,
+    Path,
+    config::{FORBIDDEN, FORBIDDEN_AT_EDGE, GROUP_SEPARATOR, INCLUDE_HINT, SEPARATOR},
 };
+
+pub(crate) fn implicit_group<'a>(path: &'a Path, root: &'a str) -> impl fmt::Display + 'a {
+    fmt::from_fn(move |f| {
+        let mut segments = path.segments();
+        if segments.next_back().is_none() {
+            return Ok(());
+        }
+        f.write_str(root)?;
+        segments.try_for_each(|segment| write!(f, "{GROUP_SEPARATOR}{segment}"))
+    })
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, IntoStaticStr, Display)]
 #[strum(serialize_all = "kebab-case")]

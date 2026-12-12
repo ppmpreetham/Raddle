@@ -23,11 +23,11 @@ use super::{
     LoadErrorKind, Path, Plugin, ProjectId, Projects, Properties, PublicationId, Publish, ReferenceError, Relation,
     RepositoryId, Scope, TaskId, TaskSpec, Tasks,
     apply::{self, TaskFiles},
-    config,
-    dependency::{self, Publications},
+    config, dependency,
     error::Source,
     file::{self, Invalid, Publishing, Reference, Relations, TaskFile, UnknownProperty, Unresolved},
     plugin::BaseFile,
+    publishing::Publications,
     task::Implementation,
 };
 

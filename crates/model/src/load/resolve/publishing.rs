@@ -20,11 +20,13 @@ pub fn declare(
 ) -> Result<(), LoadError> {
     let applies = |convention| plugins.iter().any(|plugin| plugin.applies(convention));
     let flags = (applies(Convention::Publishing), applies(Convention::MavenPublications));
-    PublishingTask::of(publications, project, flags).try_for_each(|kind| match declared.entry(kind.name(publications)) {
-        Entry::Occupied(slot) => Err(LoadError::from(LoadErrorKind::DuplicateTask(slot.remove_entry().0))),
-        Entry::Vacant(slot) => {
-            slot.insert((Draft::Publishing(kind), None));
-            Ok(())
+    PublishingTask::of(publications, project, flags).try_for_each(|kind| {
+        match declared.entry(kind.name(publications)) {
+            Entry::Occupied(slot) => Err(LoadError::from(LoadErrorKind::DuplicateTask(slot.remove_entry().0))),
+            Entry::Vacant(slot) => {
+                slot.insert((Draft::Publishing(kind), None));
+                Ok(())
+            }
         }
     })
 }
@@ -71,13 +73,17 @@ impl PublishingTask {
             .flatten()
             .chain(repositories)
             .chain(publications.of(project).flat_map(move |publication| {
-                [Self::Pom(publication), Self::Metadata(publication), Self::Local(publication)]
-                    .into_iter()
-                    .chain(
-                        publications
-                            .repositories_of(project)
-                            .map(move |repository| Self::Remote(publication, repository)),
-                    )
+                [
+                    Self::Pom(publication),
+                    Self::Metadata(publication),
+                    Self::Local(publication),
+                ]
+                .into_iter()
+                .chain(
+                    publications
+                        .repositories_of(project)
+                        .map(move |repository| Self::Remote(publication, repository)),
+                )
             }))
     }
 
@@ -95,9 +101,7 @@ impl PublishingTask {
                 publication(id),
                 repository(target)
             )),
-            Self::Repository(target) => {
-                Cow::Owned(format!("publishAllPublicationsTo{}Repository", repository(target)))
-            }
+            Self::Repository(target) => Cow::Owned(format!("publishAllPublicationsTo{}Repository", repository(target))),
         }
     }
 
@@ -106,9 +110,9 @@ impl PublishingTask {
         let repository = |id| publications.repository(id).name();
         match self {
             Self::Lifecycle(_) => Cow::Borrowed("Publishes all publications produced by this project."),
-            Self::LocalLifecycle(_) => Cow::Borrowed(
-                "Publishes all Maven publications produced by this project to the local Maven cache.",
-            ),
+            Self::LocalLifecycle(_) => {
+                Cow::Borrowed("Publishes all Maven publications produced by this project to the local Maven cache.")
+            }
             Self::Pom(id) => Cow::Owned(format!(
                 "Generates the Maven POM file for publication '{}'.",
                 publication(id)
@@ -146,7 +150,10 @@ impl PublishingTask {
                 .map(|index| declared[index].1)
         };
         let file = |id: PublicationId, name: &str| {
-            FilePattern::path(format!("{PUBLICATIONS_DIRECTORY}/{}/{name}", publications.get(id).name()))
+            FilePattern::path(format!(
+                "{PUBLICATIONS_DIRECTORY}/{}/{name}",
+                publications.get(id).name()
+            ))
         };
         let artifacts = move |id: PublicationId| {
             let publication = publications.get(id);

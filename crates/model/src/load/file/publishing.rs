@@ -41,7 +41,10 @@ fn identity(
 ) -> Identity {
     let property = |name| properties.get(Scope::Project(project), name);
     let group = group.unwrap_or_else(|| {
-        property(GROUP).map_or_else(|| implicit_group(projects, project).to_string(), str::to_owned)
+        property(GROUP).map_or_else(
+            || implicit_group(projects.path(project), projects.name(Projects::ROOT)).to_string(),
+            str::to_owned,
+        )
     });
     Identity::new(
         group,

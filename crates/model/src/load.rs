@@ -43,8 +43,7 @@ use super::{
     },
     error::{self, Source},
     name::{self, Name, Project},
-    project::{self, implicit_group},
-    resolution, task,
+    project, publishing, resolution, task,
 };
 
 pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, ProjectId), LoadError> {
@@ -147,7 +146,8 @@ fn documents(layout: &project::Layout, catalog: &Catalog, init: &Loaded) -> Resu
         })
         .process_results(|declarations| {
             declarations.fold(Declarations::default(), |mut all, declaration| {
-                let ((default_tasks, assigned), (plugins, base), source, tasks, (dependencies, published)) = declaration;
+                let ((default_tasks, assigned), (plugins, base), source, tasks, (dependencies, published)) =
+                    declaration;
                 all.bases.push(base);
                 all.default_tasks.push(default_tasks);
                 all.assigned.push(assigned);

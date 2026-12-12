@@ -7,7 +7,8 @@ use std::{
 use serde::Deserialize;
 
 use super::{
-    Compile, FilePattern, FileSource, Javadoc, Launch, PublicationId, RepositoryId, StartScripts, TaskId, name::TaskType,
+    Compile, FilePattern, FileSource, Javadoc, Launch, PublicationId, RepositoryId, StartScripts, TaskId,
+    name::TaskType,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -98,12 +99,13 @@ pub enum Action {
 impl Action {
     pub(crate) fn sources(&self) -> &[FileSource] {
         match self {
-            Self::Copy { from, .. } | Self::Zip { from, .. } | Self::Jar { from, .. } => from,
+            Self::Copy { from, .. } | Self::Zip { from, .. } => from,
             Self::JavaCompile(compile) => &compile.source,
             Self::Javadoc(javadoc) => &javadoc.source,
             Self::Exec(_)
             | Self::Clean(_)
             | Self::Delete(_)
+            | Self::Jar { .. }
             | Self::JavaExec(..)
             | Self::CreateStartScripts(_)
             | Self::GenerateMavenPom { .. }
@@ -116,6 +118,7 @@ impl Action {
         let (classpath, processors): (&[FileSource], &[FileSource]) = match self {
             Self::JavaCompile(compile) => (&compile.classpath, &compile.processors),
             Self::Javadoc(javadoc) => (&javadoc.classpath, &[]),
+            Self::Jar { from, .. } => (from, &[]),
             Self::JavaExec(launch, _) | Self::CreateStartScripts(StartScripts { launch, .. }) => {
                 (&launch.classpath, &[])
             }
@@ -124,7 +127,6 @@ impl Action {
             | Self::Delete(_)
             | Self::Copy { .. }
             | Self::Zip { .. }
-            | Self::Jar { .. }
             | Self::GenerateMavenPom { .. }
             | Self::GenerateModuleMetadata { .. }
             | Self::Publish(_) => (&[], &[]),
@@ -202,7 +204,9 @@ impl Action {
             Self::GenerateMavenPom { .. } => TaskType::GenerateMavenPom,
             Self::GenerateModuleMetadata { .. } => TaskType::GenerateModuleMetadata,
             Self::Publish(Publish { repository: None, .. }) => TaskType::PublishToMavenLocal,
-            Self::Publish(Publish { repository: Some(_), .. }) => TaskType::PublishToMavenRepository,
+            Self::Publish(Publish {
+                repository: Some(_), ..
+            }) => TaskType::PublishToMavenRepository,
         }
     }
 }

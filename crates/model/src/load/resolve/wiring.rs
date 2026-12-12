@@ -2,7 +2,7 @@ use std::iter;
 
 use itertools::Either;
 
-use super::{Configurations, ConfigurationId, FileSource, TaskId, TaskSpec, dependency::Declared};
+use super::{ConfigurationId, Configurations, FileSource, TaskId, TaskSpec, dependency::Declared};
 
 pub fn wired(spec: &TaskSpec, configurations: &Configurations) -> impl Iterator<Item = TaskId> {
     spec.inputs().chain(spec.sources()).flat_map(|source| match source {

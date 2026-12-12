@@ -15,7 +15,11 @@ pub enum Component {
 }
 
 impl Component {
-    pub fn variants(self, configurations: &Configurations, project: ProjectId) -> impl Iterator<Item = ConfigurationId> {
+    pub fn variants(
+        self,
+        configurations: &Configurations,
+        project: ProjectId,
+    ) -> impl Iterator<Item = ConfigurationId> {
         let names = match self {
             Self::Java => JAVA_VARIANTS,
         };
@@ -52,7 +56,7 @@ pub(crate) struct Identity {
 }
 
 impl Identity {
-    pub(crate) fn new(group: String, artifact: String, version: String) -> Self {
+    pub(crate) const fn new(group: String, artifact: String, version: String) -> Self {
         Self {
             group,
             artifact,
@@ -79,11 +83,7 @@ pub struct Publication {
 }
 
 impl Publication {
-    pub(crate) fn new(
-        (project, name): (ProjectId, String),
-        component: Option<Component>,
-        identity: Identity,
-    ) -> Self {
+    pub(crate) fn new((project, name): (ProjectId, String), component: Option<Component>, identity: Identity) -> Self {
         Self {
             project,
             name,
@@ -127,7 +127,7 @@ pub struct PublishingRepository {
 }
 
 impl PublishingRepository {
-    pub(crate) fn new(project: ProjectId, name: String, root: RepositoryRoot) -> Self {
+    pub(crate) const fn new(project: ProjectId, name: String, root: RepositoryRoot) -> Self {
         Self { project, name, root }
     }
 
@@ -149,21 +149,21 @@ impl PublishingRepository {
 
 #[derive(Debug, Default)]
 pub struct Publications {
-    publications: TiVec<PublicationId, Publication>,
+    declared: TiVec<PublicationId, Publication>,
     repositories: TiVec<RepositoryId, PublishingRepository>,
     implicit: TiVec<ProjectId, Identity>,
 }
 
 impl Publications {
     pub(crate) fn new(
-        publications: TiVec<PublicationId, Publication>,
+        declared: TiVec<PublicationId, Publication>,
         repositories: TiVec<RepositoryId, PublishingRepository>,
         implicit: TiVec<ProjectId, Identity>,
     ) -> Self {
-        debug_assert!(publications.iter().is_sorted_by_key(Publication::project));
+        debug_assert!(declared.iter().is_sorted_by_key(Publication::project));
         debug_assert!(repositories.iter().is_sorted_by_key(PublishingRepository::project));
         Self {
-            publications,
+            declared,
             repositories,
             implicit,
         }
@@ -179,7 +179,7 @@ impl Publications {
 
     #[must_use]
     pub fn get(&self, id: PublicationId) -> &Publication {
-        &self.publications[id]
+        &self.declared[id]
     }
 
     #[must_use]
@@ -194,16 +194,24 @@ impl Publications {
 
     pub fn of(&self, project: ProjectId) -> impl Iterator<Item = PublicationId> {
         let (start, end): (usize, usize) = (
-            self.publications.partition_point(|publication| publication.project < project).into(),
-            self.publications.partition_point(|publication| publication.project <= project).into(),
+            self.declared
+                .partition_point(|publication| publication.project < project)
+                .into(),
+            self.declared
+                .partition_point(|publication| publication.project <= project)
+                .into(),
         );
         (start..end).map(PublicationId::from)
     }
 
     pub(crate) fn repositories_of(&self, project: ProjectId) -> impl Iterator<Item = RepositoryId> {
         let (start, end): (usize, usize) = (
-            self.repositories.partition_point(|repository| repository.project < project).into(),
-            self.repositories.partition_point(|repository| repository.project <= project).into(),
+            self.repositories
+                .partition_point(|repository| repository.project < project)
+                .into(),
+            self.repositories
+                .partition_point(|repository| repository.project <= project)
+                .into(),
         );
         (start..end).map(RepositoryId::from)
     }

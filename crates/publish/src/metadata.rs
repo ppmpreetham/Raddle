@@ -9,8 +9,7 @@ use roxmltree::{Document, Node};
 use super::{
     component::Artifact,
     config::{
-        ARTIFACT_ID, GROUP_ID, METADATA_MODEL_VERSION, STAMP_SEPARATOR, TIME_DESIGNATOR, VERSION_FIELD,
-        XML_DECLARATION,
+        ARTIFACT_ID, GROUP_ID, METADATA_MODEL_VERSION, STAMP_SEPARATOR, TIME_DESIGNATOR, VERSION_FIELD, XML_DECLARATION,
     },
     xml::{nested, text, value},
 };
@@ -41,11 +40,12 @@ struct Digits<'f, 'g> {
 
 impl Write for Digits<'_, '_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        text.chars().try_for_each(|character| match (character, self.separator) {
-            (TIME_DESIGNATOR, Some(separator)) => self.out.write_char(separator),
-            (digit, _) if digit.is_ascii_digit() => self.out.write_char(digit),
-            _ => Ok(()),
-        })
+        text.chars()
+            .try_for_each(|character| match (character, self.separator) {
+                (TIME_DESIGNATOR, Some(separator)) => self.out.write_char(separator),
+                (digit, _) if digit.is_ascii_digit() => self.out.write_char(digit),
+                _ => Ok(()),
+            })
     }
 }
 

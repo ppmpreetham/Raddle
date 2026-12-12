@@ -138,7 +138,12 @@ impl Plugin {
             | (Self::Publishing, Convention::Publishing)
             | (Self::MavenPublish, Convention::MavenPublications) => true,
             (
-                Self::Base | Self::JvmEcosystem | Self::Java | Self::Application | Self::Publishing | Self::MavenPublish,
+                Self::Base
+                | Self::JvmEcosystem
+                | Self::Java
+                | Self::Application
+                | Self::Publishing
+                | Self::MavenPublish,
                 _,
             ) => false,
         }

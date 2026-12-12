@@ -203,9 +203,7 @@ impl fmt::Display for Pom<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write!(f, "{XML_DECLARATION}\n{POM_ROOT}")?;
         if self.marker {
-            GRADLE_METADATA_MARKER
-                .iter()
-                .try_for_each(|line| comment(f, 1, line))?;
+            GRADLE_METADATA_MARKER.iter().try_for_each(|line| comment(f, 1, line))?;
         }
         text(f, 1, "modelVersion", MODEL_VERSION)?;
         text(f, 1, GROUP_ID, self.coordinates.group)?;

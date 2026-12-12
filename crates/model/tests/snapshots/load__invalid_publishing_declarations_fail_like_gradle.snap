@@ -1,0 +1,11 @@
+---
+source: crates/model/tests/load.rs
+description: "--- settings.toml\nname = \"demo\"\n--- build.toml\n[publishing]\n\n--- build.toml\nplugins = [\"publishing\"]\n[publishing.publications.maven]\n\n--- build.toml\nplugins = [\"maven-publish\"]\n[publishing.publications.maven]\nfrom = \"java\"\n\n--- build.toml\nplugins = [\"maven-publish\"]\n[publishing]\nrepositories = [{ maven = { name = \"my repo\", url = \"repo\" } }]\n\n--- build.toml\nplugins = [\"maven-publish\"]\n[publishing.publications.\"my publication\"]\n\n--- build.toml\nplugins = [\"maven-publish\"]\n[publishing]\nrepositories = [{ maven = \"https://repo.example.org/releases\" }]\n\n--- build.toml\nplugins = [\"maven-publish\"]\n[publishing.publications.maven]\n[tasks.generatePomFileForMavenPublication]\n"
+---
+error: Unresolved reference: publishing
+error: Cannot create a MavenPublication because this type is not known to Publication container. Known types are: (None)
+error: Could not get unknown property 'java' for SoftwareComponent container of type org.gradle.api.internal.component.DefaultSoftwareComponentContainer.
+error: Repository name 'my repo' is not valid for publication. Must match regex [A-Za-z0-9_\-.]+.
+error: Publication name 'my publication' is not valid for publication. Must match regex [A-Za-z0-9_\-.]+.
+error: Repository 'maven' cannot be published to: only file maven repositories and maven local are supported.
+error: Cannot add task 'generatePomFileForMavenPublication' as a task with that name already exists.

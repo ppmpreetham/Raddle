@@ -1,0 +1,55 @@
+---
+source: crates/help/tests/reports.rs
+description: "--- settings.toml\nname = \"demo\"\n--- build.toml\nplugins = [\"java\", \"maven-publish\"]\n[publishing]\nrepositories = [{ maven = { name = \"internal\", url = \"build/repo\" } }]\n[publishing.publications.mavenJava]\nfrom = \"java\"\n"
+---
+
+------------------------------------------------------------
+Tasks runnable from root project 'demo'
+------------------------------------------------------------
+
+Build tasks
+-----------
+assemble - Assembles the outputs of this project.
+build - Assembles and tests this project.
+buildDependents - Assembles and tests this project and all projects that depend on it.
+buildNeeded - Assembles and tests this project and all projects it depends on.
+classes - Assembles main classes.
+clean - Deletes the build directory.
+jar - Assembles a jar archive containing the classes of the 'main' feature.
+testClasses - Assembles test classes.
+
+Documentation tasks
+-------------------
+javadoc - Generates Javadoc API documentation for the 'main' feature.
+
+Help tasks
+----------
+dependencies - Displays all dependencies declared in root project 'demo'.
+dependencyInsight - Displays the insight into a specific dependency in root project 'demo'.
+help - Displays a help message.
+projects - Displays the sub-projects of root project 'demo'.
+properties - Displays the properties of root project 'demo'.
+tasks - Displays the tasks runnable from root project 'demo'.
+
+Publishing tasks
+----------------
+generateMetadataFileForMavenJavaPublication - Generates the Gradle metadata file for publication 'mavenJava'.
+generatePomFileForMavenJavaPublication - Generates the Maven POM file for publication 'mavenJava'.
+publish - Publishes all publications produced by this project.
+publishAllPublicationsToInternalRepository - Publishes all Maven publications produced by this project to the internal repository.
+publishMavenJavaPublicationToInternalRepository - Publishes Maven publication 'mavenJava' to Maven repository 'internal'.
+publishMavenJavaPublicationToMavenLocal - Publishes Maven publication 'mavenJava' to the local Maven repository.
+publishToMavenLocal - Publishes all Maven publications produced by this project to the local Maven cache.
+
+Verification tasks
+------------------
+check - Runs all checks.
+
+Rules
+-----
+Pattern: clean<TaskName>: Cleans the output files of a task.
+Pattern: build<ConfigurationName>: Assembles the artifacts of a configuration.
+
+To see all tasks and more detail, run raddle tasks --all
+
+To see more detail about a task, run raddle help --task <task>

@@ -153,7 +153,10 @@ impl TaskSpec {
     }
 
     pub(crate) fn builtin_spec(builtin: Builtin, project: impl fmt::Display, has_children: bool) -> Self {
-        let named = (Some(builtin.description(project, has_children)), Some(Cow::Borrowed(HELP_GROUP)));
+        let named = (
+            Some(builtin.description(project, has_children)),
+            Some(Cow::Borrowed(HELP_GROUP)),
+        );
         Self::generated(named, Some(Implementation::Builtin(builtin)), true)
     }
 

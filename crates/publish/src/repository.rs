@@ -92,15 +92,27 @@ fn deploy(
     let mut artifacts = component::component_artifacts(build, publication);
     let (main, pom) = (component::main_artifact(&artifacts), artifacts.len());
     artifacts.extend(generated(build, publish.pom, POM_EXTENSION));
-    artifacts.extend(publish.metadata.into_iter().flat_map(|task| generated(build, task, MODULE_EXTENSION)));
+    artifacts.extend(
+        publish
+            .metadata
+            .into_iter()
+            .flat_map(|task| generated(build, task, MODULE_EXTENSION)),
+    );
     let artifacts = validate::publication(publication.name(), &coordinates, artifacts)?;
-    let target = if repository.is_some() { Target::Remote } else { Target::Local };
+    let target = if repository.is_some() {
+        Target::Remote
+    } else {
+        Target::Local
+    };
     let root = match repository.map(PublishingRepository::root) {
         Some(RepositoryRoot::Directory(dir)) => Cow::Borrowed(dir.as_path()),
         Some(RepositoryRoot::MavenLocal) | None => Cow::Owned(maven_local(build).map_err(Failure::MavenLocal)?),
     };
     let mut module = root.into_owned();
-    coordinates.group.split(GROUP_SEPARATOR).for_each(|segment| module.push(segment));
+    coordinates
+        .group
+        .split(GROUP_SEPARATOR)
+        .for_each(|segment| module.push(segment));
     module.push(coordinates.artifact);
     let directory = module.join(coordinates.version);
     let updated = SystemTime::now();
@@ -130,7 +142,9 @@ fn deploy(
                 classifier: artifact.classifier,
                 extension: artifact.extension,
             };
-            target.put(&directory.join(name.to_string()), |out| io::copy(&mut source, out).map(drop))
+            target.put(&directory.join(name.to_string()), |out| {
+                io::copy(&mut source, out).map(drop)
+            })
         })?;
     let record = |path: &Path, existing, published| {
         let metadata = Metadata {

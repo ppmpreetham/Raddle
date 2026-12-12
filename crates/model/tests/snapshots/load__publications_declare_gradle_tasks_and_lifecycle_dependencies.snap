@@ -1,0 +1,74 @@
+---
+source: crates/model/tests/load.rs
+description: "--- settings.toml\nname = \"demo\"\n--- build.toml\nplugins = [\"java\", \"maven-publish\"]\n[publishing]\nrepositories = [{ maven = \"repo\" }, { maven = { name = \"other\", url = \"other\" } }, { ivy = \"ivy\" }]\n[publishing.publications.mavenJava]\nfrom = \"java\"\n[publishing.publications.bare]\n"
+---
+current: :
+: (root project 'demo')
+:assemble DependsOn=:jar
+:build DependsOn=:assemble DependsOn=:check
+:buildDependents DependsOn=:build
+:buildNeeded DependsOn=:build
+:check
+:classes DependsOn=:compileJava DependsOn=:processResources
+:clean
+:cleanAssemble
+:cleanBuild
+:cleanBuildDependents
+:cleanBuildNeeded
+:cleanCheck
+:cleanClasses
+:cleanClean
+:cleanCompileJava
+:cleanCompileTestJava
+:cleanDependencies
+:cleanDependencyInsight
+:cleanGenerateMetadataFileForBarePublication
+:cleanGenerateMetadataFileForMavenJavaPublication
+:cleanGeneratePomFileForBarePublication
+:cleanGeneratePomFileForMavenJavaPublication
+:cleanHelp
+:cleanJar
+:cleanJavadoc
+:cleanProcessResources
+:cleanProcessTestResources
+:cleanProjects
+:cleanProperties
+:cleanPublish
+:cleanPublishAllPublicationsToMavenRepository
+:cleanPublishAllPublicationsToOtherRepository
+:cleanPublishBarePublicationToMavenLocal
+:cleanPublishBarePublicationToMavenRepository
+:cleanPublishBarePublicationToOtherRepository
+:cleanPublishMavenJavaPublicationToMavenLocal
+:cleanPublishMavenJavaPublicationToMavenRepository
+:cleanPublishMavenJavaPublicationToOtherRepository
+:cleanPublishToMavenLocal
+:cleanTasks
+:cleanTestClasses
+:compileJava
+:compileTestJava DependsOn=:compileJava DependsOn=:processResources
+:dependencies
+:dependencyInsight
+:generateMetadataFileForBarePublication
+:generateMetadataFileForMavenJavaPublication DependsOn=:jar
+:generatePomFileForBarePublication
+:generatePomFileForMavenJavaPublication
+:help
+:jar DependsOn=:classes DependsOn=:compileJava DependsOn=:processResources
+:javadoc DependsOn=:compileJava DependsOn=:processResources
+:processResources
+:processTestResources
+:projects
+:properties
+:publish DependsOn=:publishBarePublicationToMavenRepository DependsOn=:publishBarePublicationToOtherRepository DependsOn=:publishMavenJavaPublicationToMavenRepository DependsOn=:publishMavenJavaPublicationToOtherRepository
+:publishAllPublicationsToMavenRepository DependsOn=:publishBarePublicationToMavenRepository DependsOn=:publishMavenJavaPublicationToMavenRepository
+:publishAllPublicationsToOtherRepository DependsOn=:publishBarePublicationToOtherRepository DependsOn=:publishMavenJavaPublicationToOtherRepository
+:publishBarePublicationToMavenLocal DependsOn=:generatePomFileForBarePublication
+:publishBarePublicationToMavenRepository DependsOn=:generatePomFileForBarePublication
+:publishBarePublicationToOtherRepository DependsOn=:generatePomFileForBarePublication
+:publishMavenJavaPublicationToMavenLocal DependsOn=:generateMetadataFileForMavenJavaPublication DependsOn=:generatePomFileForMavenJavaPublication DependsOn=:jar
+:publishMavenJavaPublicationToMavenRepository DependsOn=:generateMetadataFileForMavenJavaPublication DependsOn=:generatePomFileForMavenJavaPublication DependsOn=:jar
+:publishMavenJavaPublicationToOtherRepository DependsOn=:generateMetadataFileForMavenJavaPublication DependsOn=:generatePomFileForMavenJavaPublication DependsOn=:jar
+:publishToMavenLocal DependsOn=:publishBarePublicationToMavenLocal DependsOn=:publishMavenJavaPublicationToMavenLocal
+:tasks
+:testClasses DependsOn=:compileTestJava DependsOn=:processTestResources

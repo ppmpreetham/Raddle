@@ -110,11 +110,10 @@ mod tests {
     #[test]
     fn built_in_plugins_parse() {
         assert!(Plugin::iter().all(|plugin| {
-            toml::from_str::<Fragment>(fragment(plugin))
-                .is_ok_and(|parsed| {
-                    matches!(plugin, Plugin::JvmEcosystem | Plugin::Publishing | Plugin::MavenPublish)
-                        || !parsed.tasks.is_empty()
-                })
+            toml::from_str::<Fragment>(fragment(plugin)).is_ok_and(|parsed| {
+                matches!(plugin, Plugin::JvmEcosystem | Plugin::Publishing | Plugin::MavenPublish)
+                    || !parsed.tasks.is_empty()
+            })
         }));
         assert!(
             [Feature::JavadocJar, Feature::SourcesJar]
