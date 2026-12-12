@@ -1,29 +1,31 @@
+mod encode;
+
 use std::{
     fmt::{self, Write},
     fs,
     io,
     path::{Path, PathBuf},
 };
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 
 use raddle_deps::Session;
 use raddle_model::{Build, FilePattern, Launch};
 
+#[cfg(unix)]
+use super::config::EXECUTABLE_MODE;
 use super::{
     ActionError,
     config::{
-        BATCH_SUFFIX, BINDING_CLOSE, BINDING_OPEN, LIB_DIRECTORY, OPTS_SUFFIX, PARENT_DIRECTORY, SCRIPT_GIT_REF,
-        WORD_SEPARATOR,
+        self, BATCH_SUFFIX, BINDING_CLOSE, BINDING_OPEN, LIB_DIRECTORY, OPTS_SUFFIX, PARENT_DIRECTORY, SCRIPT_GIT_REF,
+        UNIX_HOME, UNIX_NEWLINE, UNIX_PATH_SEPARATOR, UNIX_SEPARATOR, WINDOWS_HOME, WINDOWS_NEWLINE,
+        WINDOWS_PATH_SEPARATOR, WINDOWS_SEPARATOR,
     },
     created,
     entries,
     fingerprint,
 };
-
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
-
-#[cfg(unix)]
-use super::config::EXECUTABLE_MODE;
+use encode::{constant, unix_options, windows_options};
 
 struct Shell {
     template: &'static str,
@@ -34,34 +36,58 @@ struct Shell {
     foreign: char,
     paths: char,
     options: fn(&[String], &mut dyn Write) -> fmt::Result,
+    #[cfg(unix)]
     executable: bool,
 }
 
 const UNIX: Shell = Shell {
     template: include_str!("unix.txt"),
     suffix: "",
-    newline: "\n",
-    home: "$APP_HOME/",
-    separator: '/',
-    foreign: '\\',
-    paths: ':',
+    newline: UNIX_NEWLINE,
+    home: UNIX_HOME,
+    separator: UNIX_SEPARATOR,
+    foreign: WINDOWS_SEPARATOR,
+    paths: UNIX_PATH_SEPARATOR,
     options: unix_options,
+    #[cfg(unix)]
     executable: true,
 };
 
 const WINDOWS: Shell = Shell {
     template: include_str!("windows.txt"),
     suffix: BATCH_SUFFIX,
-    newline: "\r\n",
-    home: "%APP_HOME%\\",
-    separator: '\\',
-    foreign: '/',
-    paths: ';',
+    newline: WINDOWS_NEWLINE,
+    home: WINDOWS_HOME,
+    separator: WINDOWS_SEPARATOR,
+    foreign: UNIX_SEPARATOR,
+    paths: WINDOWS_PATH_SEPARATOR,
     options: windows_options,
+    #[cfg(unix)]
     executable: false,
 };
 
-struct Binding<'a> {
+#[derive(Clone, Copy)]
+enum Binding {
+    ApplicationName,
+    OptsEnvironmentVar,
+    GitRef,
+    AppHomeRelativePath,
+    Classpath,
+    DefaultJvmOpts,
+    MainClassName,
+}
+
+const BINDINGS: [(&str, Binding); 7] = [
+    ("applicationName", Binding::ApplicationName),
+    ("optsEnvironmentVar", Binding::OptsEnvironmentVar),
+    ("gitRef", Binding::GitRef),
+    ("appHomeRelativePath", Binding::AppHomeRelativePath),
+    ("classpath", Binding::Classpath),
+    ("defaultJvmOpts", Binding::DefaultJvmOpts),
+    ("mainClassName", Binding::MainClassName),
+];
+
+struct Details<'a> {
     name: &'a str,
     main_class: &'a str,
     options: &'a [String],
@@ -72,16 +98,20 @@ struct Binding<'a> {
 struct Lines<'a> {
     out: &'a mut String,
     newline: &'static str,
+    carriage: bool,
 }
 
 impl Write for Lines<'_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        text.split_inclusive('\n').for_each(|line| match line.strip_suffix('\n') {
-            Some(line) => {
-                self.out.push_str(line.strip_suffix('\r').unwrap_or(line));
-                self.out.push_str(self.newline);
+        text.split_inclusive(['\r', '\n']).for_each(|piece| {
+            let line = piece.trim_end_matches(['\r', '\n']);
+            if !(self.carriage && piece == "\n") {
+                self.out.push_str(line);
+                if line.len() < piece.len() {
+                    self.out.push_str(self.newline);
+                }
             }
-            None => self.out.push_str(line),
+            self.carriage = piece.ends_with('\r');
         });
         Ok(())
     }
@@ -95,14 +125,14 @@ pub fn write(
 ) -> Result<bool, ActionError> {
     let classpath = entries(fingerprint::roots(context, dir, &launch.classpath)?)?;
     let output = created(dir.join(output.as_ref()))?;
-    let binding = Binding {
+    let details = Details {
         name,
         main_class: launch.main_class.as_deref().unwrap_or_default(),
         options: &launch.jvm_args,
         depth: if executable_dir.is_empty() {
             0
         } else {
-            executable_dir.matches('/').count() + 1
+            executable_dir.matches(UNIX_SEPARATOR).count() + 1
         },
         classpath: &classpath,
     };
@@ -111,151 +141,89 @@ pub fn write(
         text.clear();
         let mut path = output.join(name);
         path.as_mut_os_string().push(shell.suffix);
-        render(shell, &binding, &mut text)
+        let written = render(shell, &details, &mut text)
             .map_err(io::Error::other)
-            .and_then(|()| fs::write(&path, &text))
-            .and_then(|()| {
-                if shell.executable {
-                    fs::metadata(&path).and_then(|metadata| fs::set_permissions(&path, permissions(&metadata)))
-                } else {
-                    Ok(())
-                }
-            })
-            .map_err(|source| ActionError::Script { path, source })
+            .and_then(|()| fs::write(&path, &text));
+        #[cfg(unix)]
+        let written = written.and_then(|()| executable(&path, shell));
+        written.map_err(|source| ActionError::Script { path, source })
     })?;
     Ok(true)
 }
 
-fn render(shell: &Shell, binding: &Binding<'_>, out: &mut String) -> fmt::Result {
+fn render(shell: &Shell, details: &Details<'_>, out: &mut String) -> fmt::Result {
     let lines = &mut Lines {
         out,
         newline: shell.newline,
+        carriage: false,
     };
     let mut parts = shell.template.split(BINDING_OPEN);
     lines.write_str(parts.next().unwrap_or_default())?;
     parts.try_for_each(|part| {
-        let (name, text) = part.split_once(BINDING_CLOSE).unwrap_or_default();
-        value(name, shell, binding, lines)?;
+        let (name, text) = part.split_once(BINDING_CLOSE).ok_or(fmt::Error)?;
+        Binding::parse(name).ok_or(fmt::Error)?.write(shell, details, lines)?;
         lines.write_str(text)
     })
 }
 
-fn value(name: &str, shell: &Shell, binding: &Binding<'_>, out: &mut dyn Write) -> fmt::Result {
-    match name {
-        "applicationName" => out.write_str(binding.name),
-        "optsEnvironmentVar" => constant(binding.name, out).and_then(|()| out.write_str(OPTS_SUFFIX)),
-        "gitRef" => out.write_str(SCRIPT_GIT_REF),
-        "appHomeRelativePath" => (0..binding.depth).try_for_each(|index| {
-            if index > 0 {
-                out.write_char(shell.separator)?;
-            }
-            out.write_str(PARENT_DIRECTORY)
-        }),
-        "classpath" => binding.classpath.iter().enumerate().try_for_each(|(index, path)| {
-            if index > 0 {
-                out.write_char(shell.paths)?;
-            }
-            write!(out, "{}{LIB_DIRECTORY}{}", shell.home, shell.separator)?;
-            path.file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .chars()
-                .try_for_each(|c| out.write_char(if c == shell.foreign { shell.separator } else { c }))
-        }),
-        "defaultJvmOpts" => (shell.options)(binding.options, out),
-        "mainClassName" => out.write_str(binding.main_class),
-        _ => Ok(()),
+impl Binding {
+    fn parse(name: &str) -> Option<Self> {
+        BINDINGS
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map(|&(_, binding)| binding)
     }
-}
 
-fn constant(name: &str, out: &mut dyn Write) -> fmt::Result {
-    let mut rest = name;
-    let mut separated = false;
-    loop {
-        rest = rest.trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
-        if rest.is_empty() {
-            return Ok(());
-        }
-        let upper = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_uppercase()).len();
-        let tail = rest[upper..].trim_start_matches(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit());
-        let end = rest.len() - tail.len();
-        let split = if end > upper && upper > 1 {
-            upper - 1
-        } else {
-            0
-        };
-        [&rest[..split], &rest[split..end]]
-            .into_iter()
-            .filter(|word| !word.is_empty())
-            .try_for_each(|word| {
-                if separated {
-                    out.write_char(WORD_SEPARATOR)?;
+    fn write(self, shell: &Shell, details: &Details<'_>, out: &mut dyn Write) -> fmt::Result {
+        match self {
+            Self::ApplicationName => out.write_str(details.name),
+            Self::OptsEnvironmentVar => constant(details.name, out).and_then(|()| out.write_str(OPTS_SUFFIX)),
+            Self::GitRef => out.write_str(SCRIPT_GIT_REF),
+            Self::AppHomeRelativePath => (0..details.depth).try_for_each(|index| {
+                if index > 0 {
+                    out.write_char(shell.separator)?;
                 }
-                separated = true;
-                word.chars().try_for_each(|c| out.write_char(c.to_ascii_uppercase()))
-            })?;
-        rest = tail;
-    }
-}
-
-fn unix_options(options: &[String], out: &mut dyn Write) -> fmt::Result {
-    if options.is_empty() {
-        return out.write_str("\"\"");
-    }
-    out.write_char('\'')?;
-    quoted(options, out, |option, out| {
-        option.chars().try_for_each(|c| match c {
-            '\\' => out.write_str("\\\\"),
-            '"' => out.write_str("\\\""),
-            '\'' => out.write_str("'\"'\"'"),
-            '`' => out.write_str("'\"`\"'"),
-            '$' => out.write_str("\\$"),
-            c => out.write_char(c),
-        })
-    })?;
-    out.write_char('\'')
-}
-
-fn windows_options(options: &[String], out: &mut dyn Write) -> fmt::Result {
-    quoted(options, out, |option, out| {
-        option
-            .chars()
-            .try_fold(false, |backslash, c| {
-                let written = match c {
-                    '%' => out.write_str("%%"),
-                    '"' if backslash => out.write_str("\\\\\""),
-                    '"' => out.write_str("\\\""),
-                    c => out.write_char(c),
-                };
-                written.map(|()| c == '\\')
-            })
-            .map(drop)
-    })
-}
-
-fn quoted(
-    options: &[String],
-    out: &mut dyn Write,
-    escaped: impl Fn(&str, &mut dyn Write) -> fmt::Result,
-) -> fmt::Result {
-    options.iter().enumerate().try_for_each(|(index, option)| {
-        if index > 0 {
-            out.write_char(' ')?;
+                out.write_str(PARENT_DIRECTORY)
+            }),
+            Self::Classpath => details.classpath.iter().enumerate().try_for_each(|(index, path)| {
+                if index > 0 {
+                    out.write_char(shell.paths)?;
+                }
+                write!(out, "{}{LIB_DIRECTORY}{}", shell.home, shell.separator)?;
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .chars()
+                    .try_for_each(|c| out.write_char(if c == shell.foreign { shell.separator } else { c }))
+            }),
+            Self::DefaultJvmOpts => (shell.options)(details.options, out),
+            Self::MainClassName => out.write_str(details.main_class),
         }
-        out.write_char('"')?;
-        escaped(option.as_str(), out)?;
-        out.write_char('"')
-    })
+    }
 }
 
 #[cfg(unix)]
-fn permissions(metadata: &fs::Metadata) -> fs::Permissions {
-    let mut permissions = metadata.permissions();
+fn executable(path: &Path, shell: &Shell) -> io::Result<()> {
+    if !shell.executable {
+        return Ok(());
+    }
+    let mut permissions = fs::metadata(path)?.permissions();
     permissions.set_mode(permissions.mode() | EXECUTABLE_MODE);
-    permissions
+    fs::set_permissions(path, permissions)
 }
 
-#[cfg(not(unix))]
-fn permissions(metadata: &fs::Metadata) -> fs::Permissions {
-    metadata.permissions()
+#[cfg(test)]
+mod tests {
+    use super::{BINDING_CLOSE, BINDING_OPEN, Binding, UNIX, WINDOWS};
+
+    #[test]
+    fn every_template_binding_parses() {
+        assert!([UNIX, WINDOWS].iter().all(|shell| {
+            shell.template.split(BINDING_OPEN).skip(1).all(|part| {
+                part.split_once(BINDING_CLOSE)
+                    .and_then(|(name, _)| Binding::parse(name))
+                    .is_some()
+            })
+        }));
+    }
 }

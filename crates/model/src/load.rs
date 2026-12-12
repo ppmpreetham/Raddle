@@ -199,17 +199,15 @@ fn declaration((source, file): (Source, BuildFile), project: (&Catalog, &str)) -
     });
     match plugins {
         Ok(plugins) => {
+            let (mut tasks, mut configurations) = apply::apply(&plugins, tasks, configurations)
+                .map_err(|name| LoadError::from(LoadErrorKind::DuplicateTask(Cow::Owned(name.into_string()))))?;
             let (java, base, application) = match plugin::extensions(&plugins, (java, base, application)) {
                 Ok(extensions) => extensions,
                 Err((extension, span)) => return Err(unresolved(extension, span, source)),
             };
-            let conventions = |tasks: &mut TaskFiles| {
-                if let Some(application) = application {
-                    application.configure(tasks, name);
-                }
-            };
-            let (tasks, mut configurations) = apply::apply(&plugins, tasks, configurations, conventions)
-                .map_err(|name| LoadError::from(LoadErrorKind::DuplicateTask(Cow::Owned(name.into_string()))))?;
+            if let Some(application) = application {
+                application.configure(&mut tasks, name);
+            }
             if let Some(consistency) = java.and_then(|java| java.consistent_resolution) {
                 consistency.apply(&mut configurations);
             }

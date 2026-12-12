@@ -35,7 +35,6 @@ pub fn apply(
     plugins: &[Plugin],
     tasks: TaskFiles,
     configurations: ConfigurationFiles,
-    conventions: impl FnOnce(&mut TaskFiles),
 ) -> Result<(TaskFiles, ConfigurationFiles), Name<Task>> {
     let (mut applied, mut configured) = (TaskFiles::new(), ConfigurationFiles::new());
     plugins.iter().for_each(|&plugin| {
@@ -43,7 +42,6 @@ pub fn apply(
         merge(&mut configured, fragment.configurations, ConfigurationFile::configure);
         merge(&mut applied, fragment.tasks, TaskFile::configure);
     });
-    conventions(&mut applied);
     let (retyped, tasks): (TaskFiles, TaskFiles) = tasks
         .into_iter()
         .partition(|(name, task)| task.declares_type() && applied.contains_key(name));

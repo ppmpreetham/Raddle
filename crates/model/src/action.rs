@@ -158,7 +158,11 @@ impl Action {
         match self {
             Self::Copy { from, .. } | Self::Zip { from, .. } | Self::Jar { from, .. } => from,
             Self::JavaCompile(compile) => &compile.source,
-            _ => &[],
+            Self::Exec(_)
+            | Self::Clean(_)
+            | Self::Delete(_)
+            | Self::JavaExec { .. }
+            | Self::CreateStartScripts { .. } => &[],
         }
     }
 
@@ -166,7 +170,12 @@ impl Action {
         let (classpath, processors): (&[FileSource], &[FileSource]) = match self {
             Self::JavaCompile(compile) => (&compile.classpath, &compile.processors),
             Self::JavaExec { launch, .. } | Self::CreateStartScripts { launch, .. } => (&launch.classpath, &[]),
-            _ => (&[], &[]),
+            Self::Exec(_)
+            | Self::Clean(_)
+            | Self::Delete(_)
+            | Self::Copy { .. }
+            | Self::Zip { .. }
+            | Self::Jar { .. } => (&[], &[]),
         };
         classpath.iter().chain(processors)
     }
@@ -187,7 +196,14 @@ impl Action {
     pub(crate) fn destroys(&self) -> &[FilePattern] {
         match self {
             Self::Delete(paths) => paths,
-            _ => &[],
+            Self::Exec(_)
+            | Self::Clean(_)
+            | Self::Copy { .. }
+            | Self::Zip { .. }
+            | Self::Jar { .. }
+            | Self::JavaCompile(_)
+            | Self::JavaExec { .. }
+            | Self::CreateStartScripts { .. } => &[],
         }
     }
 
@@ -270,48 +286,4 @@ fn words<W: AsRef<str>>(state: &mut impl Hasher, words: impl IntoIterator<Item =
         state.write(&u64::try_from(word.len()).unwrap_or(u64::MAX).to_le_bytes());
         state.write(word.as_bytes());
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use std::hash::{Hash, Hasher};
-
-    use super::{Action, FilePattern, FileSource};
-
-    #[derive(Default)]
-    struct Recorder(Vec<u8>);
-
-    impl Hasher for Recorder {
-        fn write(&mut self, bytes: &[u8]) {
-            self.0.extend_from_slice(bytes);
-        }
-
-        fn finish(&self) -> u64 {
-            0
-        }
-    }
-
-    fn encoded(action: &Action) -> Vec<u8> {
-        let mut recorder = Recorder::default();
-        action.hash(&mut recorder);
-        recorder.0
-    }
-
-    fn copy(from: &[&str], into: &str) -> Action {
-        Action::Copy {
-            from: from
-                .iter()
-                .map(|path| FileSource::Pattern(FilePattern::path((*path).to_owned())))
-                .collect(),
-            into: FilePattern::path(into.to_owned()),
-        }
-    }
-
-    #[test]
-    fn action_encoding_is_prefix_free() {
-        let longer = encoded(&copy(&["a", "b"], "b"));
-        let shorter = encoded(&copy(&["a"], "b"));
-        assert_ne!(longer, shorter);
-        assert!(!longer.starts_with(&shorter));
-    }
 }

@@ -26,14 +26,17 @@ impl ApplicationFile {
             executable_dir,
         } = self;
         if let Some(run) = tasks.get_mut(RUN_TASK) {
-            run.main_class = main_class.as_deref().map(str::to_owned);
-            run.jvm_args = Some(application_default_jvm_args.to_vec());
+            run.main_class = run.main_class.take().or_else(|| main_class.as_deref().map(str::to_owned));
+            run.jvm_args = run.jvm_args.take().or_else(|| Some(application_default_jvm_args.to_vec()));
         }
         if let Some(scripts) = tasks.get_mut(START_SCRIPTS_TASK) {
-            scripts.main_class = main_class;
-            scripts.application_name = Some(application_name.unwrap_or_else(|| project.to_owned()));
-            scripts.executable_dir = executable_dir;
-            scripts.default_jvm_opts = Some(application_default_jvm_args);
+            scripts.main_class = scripts.main_class.take().or(main_class);
+            scripts.application_name = scripts
+                .application_name
+                .take()
+                .or_else(|| Some(application_name.unwrap_or_else(|| project.to_owned())));
+            scripts.executable_dir = scripts.executable_dir.take().or(executable_dir);
+            scripts.default_jvm_opts = scripts.default_jvm_opts.take().or(Some(application_default_jvm_args));
         }
     }
 }

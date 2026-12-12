@@ -9,7 +9,7 @@ use raddle_model::{Build, Launch};
 
 use super::{
     ActionError,
-    config::{CLASSPATH_SEPARATOR, JAVA},
+    config::{CLASSPATH_FLAG, CLASSPATH_SEPARATOR, JAR_FLAG, JAVA},
     entries,
     fingerprint,
     home,
@@ -27,10 +27,10 @@ pub fn command(
     let mut process = Process::new(&java);
     process.args(&launch.jvm_args);
     match (&launch.main_class, classpath.as_slice()) {
-        (None, [jar]) => process.arg("-jar").arg(jar),
+        (None, [jar]) => process.arg(JAR_FLAG).arg(jar),
         (None, _) => return Err(ActionError::NoMainClass),
         (Some(main_class), []) => process.arg(main_class),
-        (Some(main_class), paths) => process.arg("-cp").arg(joined(paths)).arg(main_class),
+        (Some(main_class), paths) => process.arg(CLASSPATH_FLAG).arg(joined(paths)).arg(main_class),
     };
     process.args(args);
     Ok((process, java))
