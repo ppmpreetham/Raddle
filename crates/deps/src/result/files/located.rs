@@ -179,7 +179,7 @@ pub fn descriptors(root: Root<'_>, (group, name, version): (&str, &str, &str), f
         return repository::pom(root, group, name, version).into_iter().collect();
     }
     if file.ends_with(MODULE_EXTENSION) {
-        return repository::module(root, group, name, version).into_iter().collect();
+        return repository::module(root, group, name, version);
     }
     repository::ivy_descriptors(root, group, name, version).unwrap_or_default()
 }

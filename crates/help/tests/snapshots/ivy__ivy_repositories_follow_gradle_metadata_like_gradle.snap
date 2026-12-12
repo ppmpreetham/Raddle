@@ -1,0 +1,5 @@
+---
+source: crates/help/tests/ivy.rs
+description: "--- settings.toml\nname = \"demo\"\n--- ivy-repo/org/lib/1.0/ivy-1.0.xml\n<ivy-module version=\"2.0\">\n  <!-- do-not-remove: published-with-gradle-metadata -->\n  <info organisation=\"org\" module=\"lib\" revision=\"1.0\"/>\n</ivy-module>\n--- ivy-repo/org/lib/1.0/lib-1.0.module\n{\n  \"formatVersion\": \"1.1\",\n  \"component\": { \"group\": \"org\", \"module\": \"lib\", \"version\": \"1.0\" },\n  \"variants\": [{ \"name\": \"runtime\", \"files\": [{ \"name\": \"lib-from-module.jar\", \"url\": \"lib-from-module.jar\" }] }]\n}\n--- ivy-repo/org/lib/1.0/lib-from-module.jar\nmodule\n--- ivy-repo/org/lib/1.0/lib-1.0.jar\nivy\n--- build.toml\nrepositories = [\n  { ivy = \"ivy-repo\" },\n  { ivy = { url = \"ivy-repo\", metadata-sources = [\"ivy-descriptor\", \"ignore-gradle-metadata-redirection\"] } },\n]\n[configurations.runtime]\n[dependencies]\nruntime = [\"org:lib:1.0\"]\n"
+---
+lib-from-module.jar

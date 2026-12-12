@@ -39,9 +39,25 @@ pub fn pom(root: Root<'_>, group: &str, name: &str, version: &str) -> Option<Loc
     module_location(root, group, name, &[&directory(version), &file])
 }
 
-pub fn module(root: Root<'_>, group: &str, name: &str, version: &str) -> Option<Location> {
+pub fn module(root: Root<'_>, group: &str, name: &str, version: &str) -> Vec<Location> {
+    if let Root::Ivy(repository) = root {
+        return pattern::artifacts(
+            repository,
+            &Tokens {
+                organisation: group,
+                module: name,
+                revision: Some(version),
+                artifact: name,
+                kind: MODULE_EXTENSION,
+                ext: MODULE_EXTENSION,
+                classifier: None,
+            },
+        );
+    }
     let file = file_name(name, Some(version), None, MODULE_EXTENSION);
     module_location(root, group, name, &[&directory(version), &file])
+        .into_iter()
+        .collect()
 }
 
 pub fn variant_file(root: Root<'_>, group: &str, name: &str, version: &str, file: &VariantFile<'_>) -> Vec<Location> {

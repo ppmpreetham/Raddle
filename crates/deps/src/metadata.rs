@@ -81,18 +81,20 @@ fn locate<'a>(
         let file = unique.unwrap_or(version);
         let declared = repositories.sources(index);
         let has = |source| sourced(declared, root, source);
-        if has(MetadataSource::GradleMetadata)
-            && let Some(location) = repository::module(root, group, name, file)
-        {
-            if let Some(path) = repositories
-                .fetch(index, &location, (group, name, version))?
-                .filter(|_| !rejected)
-            {
-                return module_metadata(arena, (index, module, version), &path)
-                    .map(|metadata| snapshot(arena, metadata, unique));
+        if has(MetadataSource::GradleMetadata) {
+            let candidates = repository::module(root, group, name, file);
+            for candidate in &candidates {
+                if let Some(path) = repositories
+                    .fetch(index, candidate, (group, name, version))?
+                    .filter(|_| !rejected)
+                {
+                    return module_metadata(arena, (index, module, version), &path)
+                        .map(|metadata| snapshot(arena, metadata, unique));
+                }
             }
-            locations.push(location);
+            locations.extend(candidates);
         }
+        let redirect = !has(MetadataSource::IgnoreRedirection);
         let descriptors = if has(MetadataSource::Descriptor) {
             repository::ivy_descriptors(root, group, name, version)
         } else {
@@ -104,7 +106,10 @@ fn locate<'a>(
                     .fetch(index, candidate, (group, name, version))?
                     .filter(|_| !rejected)
                 {
-                    return ivy::read(repositories, arena, (index, &path), (group, name, version));
+                    return redirect
+                        .then(|| redirected(repositories, root, arena, (index, module, (version, file)), &path))
+                        .flatten()
+                        .unwrap_or_else(|| ivy::read(repositories, arena, (index, &path), (group, name, version)));
                 }
             }
             locations.extend(candidates);
@@ -113,7 +118,6 @@ fn locate<'a>(
                 .fetch(index, &location, (group, name, version))?
                 .filter(|_| !rejected)
             {
-                let redirect = !has(MetadataSource::IgnoreRedirection);
                 return redirect
                     .then(|| redirected(repositories, root, arena, (index, module, (version, file)), &path))
                     .flatten()
@@ -173,12 +177,14 @@ fn redirected<'a>(
     if !marked {
         return None;
     }
-    let location = repository::module(root, module.group, module.name, file)?;
-    let path = match repositories.fetch(repository, &location, (module.group, module.name, version)) {
-        Ok(path) => path?,
-        Err(failure) => return Some(Err(failure)),
-    };
-    Some(module_metadata(arena, (repository, module, version), &path))
+    repository::module(root, module.group, module.name, file)
+        .iter()
+        .find_map(|location| {
+            repositories
+                .fetch(repository, location, (module.group, module.name, version))
+                .transpose()
+        })
+        .map(|path| path.and_then(|path| module_metadata(arena, (repository, module, version), &path)))
 }
 
 fn module_metadata<'a>(
