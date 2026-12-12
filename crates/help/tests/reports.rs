@@ -827,3 +827,30 @@ fn catalog_dependencies_take_rich_versions_like_gradle() {
     );
     assert_fixture_snapshot!(CATALOG_VERSIONS, report);
 }
+
+const ROOT_VARIANT: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["lib"]
+    --- lib/build.toml
+    [configurations.default]
+    [dependencies]
+    default = [{ project = ":" }]
+    --- build.toml
+    [configurations.default]
+    [dependencies]
+    default = [{ project = ":lib" }]
+"#};
+
+#[test]
+fn root_configuration_is_never_selected_as_a_variant_like_gradle() {
+    let dir = unpack(ROOT_VARIANT).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let id = build
+        .configurations()
+        .of(Projects::ROOT)
+        .next()
+        .expect("default exists");
+    let error = raddle_deps::files(&build, id).map_or_else(|error| error.to_string(), |_| String::new());
+    assert_fixture_snapshot!(ROOT_VARIANT, format!("{error}\n"));
+}

@@ -1,5 +1,6 @@
 use super::{
     entities::{ComponentId, ComponentKey, EdgeId, ModuleId, NodeId, ROOT, Resolved, Variant},
+    error::Failure,
     exclude::ExcludeSpec,
     state::ResolveState,
 };
@@ -118,6 +119,17 @@ impl<'a> ResolveState<'a> {
             },
         };
         let node = self.node(target, variant);
+        if node == ROOT {
+            if self.aborted.is_none() {
+                let root = self
+                    .build
+                    .configurations()
+                    .get(self.root)
+                    .display(self.build.projects());
+                self.aborted = Some(self.fail(Failure::RootVariant(root.to_string())));
+            }
+            return;
+        }
         let node = self.capability_target(node);
         self.edges[edge].targets.push(node);
     }

@@ -84,6 +84,10 @@ pub struct Reason(pub String);
 pub enum Failure {
     #[error("{0}")]
     Local(String),
+    #[error(
+        "Cannot select root node '{0}' as a variant. Configurations should not act as both a resolution root and a variant simultaneously. Be sure to mark configurations meant for resolution as canBeConsumed=false or use the 'resolvable(String)' configuration factory method to create them."
+    )]
+    RootVariant(String),
     #[error("Could not find {notation}.{}", Locations(.locations))]
     NotFound { notation: String, locations: Vec<Location> },
     #[error("Could not find any matches for {notation} as no versions of {module} are available.{}", Locations(.locations))]
