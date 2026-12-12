@@ -113,6 +113,8 @@ const RELEASE: &str = indoc! {r#"
     from = "java"
     artifact-id = "core"
     version = "2.0"
+    --- lib/src/main/resources/lib.properties
+    name=lib
 "#};
 
 #[test]

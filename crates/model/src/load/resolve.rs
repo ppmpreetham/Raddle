@@ -1,7 +1,7 @@
 use std::{
     borrow::Cow,
     collections::{BTreeMap, btree_map::Entry},
-    mem,
+    iter, mem,
 };
 
 use enum_map::EnumMap;
@@ -10,10 +10,9 @@ use strum::IntoEnumIterator;
 use typed_index_collections::{TiSlice, TiVec};
 
 use super::{
-    Builtin, ConfigurationId, Configurations, Convention, FileSource, LoadError, LoadErrorKind, Path, Plugin,
-    ProjectId, Projects, Publications, ReferenceError, Relation, TaskId, TaskSpec, Tasks,
+    Builtin, ConfigurationId, Configurations, Convention, LoadError, LoadErrorKind, Path, Plugin, ProjectId, Projects,
+    Publications, ReferenceError, Relation, TaskId, TaskSpec, Tasks,
     apply::{self, TaskFiles},
-    dependency,
     error::Source,
     file::{self, Invalid, Reference, Relations, Resolve, TaskFile, UnknownProperty, Unresolved},
     publishing::PublishingTask,
@@ -36,7 +35,6 @@ pub struct Declared {
     path: Column<Path>,
     drafts: Column<Draft>,
     files: Vec<TaskFile>,
-    lifecycle: Vec<(TaskId, TaskId)>,
 }
 
 pub fn declare(
@@ -47,12 +45,10 @@ pub fn declare(
 ) -> Result<Declared, LoadError> {
     let mut first = 0;
     let mut files = Vec::new();
-    let mut lifecycle = Vec::new();
     let (project, path, drafts) = tasks
         .into_iter_enumerated()
         .map(|(id, tasks)| {
             let declared = declare_project(projects, (id, tasks), &plugins[id], publications, first)?;
-            lifecycle.extend(dependents(&declared, first, publications));
             first += declared.len();
             Ok::<_, LoadError>(declared.into_iter().map(move |(path, slot)| (id, path, slot)))
         })
@@ -70,7 +66,6 @@ pub fn declare(
         path,
         drafts,
         files,
-        lifecycle,
     })
 }
 
@@ -94,9 +89,17 @@ impl Declared {
             path,
             drafts,
             files,
-            lifecycle,
         } = self;
         let mut files = files.into_iter();
+        let (owners, paths) = (&project, &path);
+        let lifecycle = drafts
+            .iter_enumerated()
+            .flat_map(|(task, draft)| match draft {
+                Draft::Publishing(kind) => Either::Left(kind.dependents(publications).map(move |name| (task, name))),
+                Draft::File | Draft::Builtin(_) | Draft::Rule(_) => Either::Right(iter::empty()),
+            })
+            .filter_map(|(task, name)| Some((self::task(projects, owners, paths, owners[task], &name).ok()?, task)))
+            .collect::<Vec<_>>();
         let (spec, mut relations): (Column<_>, Column<Relations>) = drafts
             .into_iter_enumerated()
             .map(|(task, draft)| {
@@ -126,38 +129,26 @@ impl Declared {
                         })?
                     }
                 };
-                relations[Relation::DependsOn].extend(wired(&spec, configurations));
-                relations[Relation::DependsOn].extend(
-                    lifecycle
-                        .iter()
-                        .filter(|(dependent, _)| *dependent == task)
-                        .map(|&(_, dependency)| dependency),
-                );
-                relations.values_mut().for_each(|related| {
-                    related.sort_unstable();
-                    related.dedup();
-                });
+                relations[Relation::DependsOn].extend(spec.wired(configurations));
                 Ok::<_, LoadError>((spec, relations))
             })
             .process_results(|specs| specs.unzip())?;
+        lifecycle
+            .into_iter()
+            .for_each(|(dependent, dependency)| relations[dependent][Relation::DependsOn].push(dependency));
         let relations = EnumMap::from_fn(|relation| {
             relations
                 .iter_mut()
-                .map(|related| mem::take(&mut related[relation]))
+                .map(|related| {
+                    let mut related = mem::take(&mut related[relation]);
+                    related.sort_unstable();
+                    related.dedup();
+                    related
+                })
                 .collect()
         });
         Ok(Tasks::new(path, project, spec, relations))
     }
-}
-
-fn wired(spec: &TaskSpec, configurations: &Configurations) -> impl Iterator<Item = TaskId> {
-    spec.inputs().chain(spec.sources()).flat_map(|source| match source {
-        FileSource::Pattern(_) => Either::Left(None.into_iter()),
-        FileSource::Outputs(task) => Either::Left(Some(*task).into_iter()),
-        FileSource::Configuration(configuration) => {
-            Either::Right(build_dependencies(configurations, *configuration).into_iter())
-        }
-    })
 }
 
 struct Context<'a> {
@@ -264,28 +255,6 @@ fn declare_project(
         .collect())
 }
 
-fn dependents<'a>(
-    declared: &'a [(Path, Slot)],
-    first: usize,
-    publications: &'a Publications,
-) -> impl Iterator<Item = (TaskId, TaskId)> + 'a {
-    declared
-        .iter()
-        .enumerate()
-        .flat_map(move |(index, (_, (draft, _)))| {
-            let names = match draft {
-                Draft::Publishing(kind) => kind.dependents(publications),
-                Draft::File | Draft::Builtin(_) | Draft::Rule(_) => [None, None],
-            };
-            names.into_iter().flatten().filter_map(move |name| {
-                declared
-                    .binary_search_by(|(path, _)| path.name().unwrap_or_default().cmp(&*name))
-                    .ok()
-                    .map(|dependent| (TaskId::from(first + dependent), TaskId::from(first + index)))
-            })
-        })
-}
-
 fn rules(declared: &[(Cow<'static, str>, Slot)], first: usize) -> Vec<(Cow<'static, str>, Slot)> {
     let mut rules = declared
         .iter()
@@ -320,25 +289,4 @@ fn located(invalid: Invalid, task: &Path, src: Source) -> LoadError {
         Invalid::Reference(Unresolved { reason, span }) => LoadErrorKind::Reference { reason, src, span },
     }
     .into()
-}
-
-fn build_dependencies(configurations: &Configurations, id: ConfigurationId) -> Vec<TaskId> {
-    let mut seen = Vec::new();
-    let mut pending = vec![id];
-    let mut tasks = Vec::new();
-    while let Some(next) = pending.pop() {
-        if seen.contains(&next) {
-            continue;
-        }
-        seen.push(next);
-        configurations.dependencies(next).for_each(|dependency| {
-            if let dependency::Declared::Project(target) = dependency {
-                tasks.extend(configurations.artifacts(target));
-                if configurations.get(target).is_transitive() {
-                    pending.push(target);
-                }
-            }
-        });
-    }
-    tasks
 }

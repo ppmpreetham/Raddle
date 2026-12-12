@@ -73,15 +73,16 @@ impl PublishingTask {
         }
     }
 
-    pub fn dependents(self, publications: &Publications) -> [Option<Cow<'static, str>>; 2] {
-        match self {
+    pub fn dependents(self, publications: &Publications) -> impl Iterator<Item = Cow<'static, str>> {
+        let names = match self {
             Self::Local(_) => [Some(Cow::Borrowed(PUBLISH_LOCAL_TASK)), None],
             Self::Remote(_, target) => [
                 Some(Cow::Borrowed(PUBLISH_TASK)),
                 Some(Cow::Owned(Self::Repository(target).name(publications))),
             ],
             Self::Pom(_) | Self::Metadata(_) | Self::Repository(_) => [None, None],
-        }
+        };
+        names.into_iter().flatten()
     }
 
     pub fn spec(

@@ -202,6 +202,27 @@ impl Configurations {
         }))
     }
 
+    pub(crate) fn build_dependencies(&self, id: ConfigurationId) -> Vec<TaskId> {
+        let mut seen = Vec::new();
+        let mut pending = vec![id];
+        let mut tasks = Vec::new();
+        while let Some(next) = pending.pop() {
+            if seen.contains(&next) {
+                continue;
+            }
+            seen.push(next);
+            self.dependencies(next).for_each(|dependency| {
+                if let Declared::Project(target) = dependency {
+                    tasks.extend(self.artifacts(target));
+                    if self.get(target).is_transitive() {
+                        pending.push(target);
+                    }
+                }
+            });
+        }
+        tasks
+    }
+
     pub fn artifacts(&self, id: ConfigurationId) -> impl Iterator<Item = TaskId> {
         self.hierarchy(id)
             .into_iter()

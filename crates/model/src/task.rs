@@ -1,12 +1,13 @@
 use std::{borrow::Cow, fmt, iter::Peekable, time::Duration};
 
 use enum_map::{Enum, EnumMap};
+use itertools::Either;
 use raddle_rows::Rows;
 use strum::{EnumCount, EnumIter};
 use typed_index_collections::TiVec;
 
 use super::{
-    Builtin, Path, ProjectId, TaskId,
+    Builtin, Configurations, Path, ProjectId, TaskId,
     action::{Action, FilePattern, FileSource},
     config::HELP_GROUP,
     error::MissingValue,
@@ -179,6 +180,16 @@ impl TaskSpec {
     #[must_use]
     pub const fn timeout(&self) -> Option<Duration> {
         self.timeout
+    }
+
+    pub(crate) fn wired(&self, configurations: &Configurations) -> impl Iterator<Item = TaskId> {
+        self.inputs().chain(self.sources()).flat_map(|source| match source {
+            FileSource::Pattern(_) => Either::Left(None.into_iter()),
+            FileSource::Outputs(task) => Either::Left(Some(*task).into_iter()),
+            FileSource::Configuration(configuration) => {
+                Either::Right(configurations.build_dependencies(*configuration).into_iter())
+            }
+        })
     }
 
     pub fn inputs(&self) -> impl Iterator<Item = &FileSource> + Clone {
