@@ -18,3 +18,4 @@ runtime
 \--- g:c:1
 
 (c) - A dependency constraint, not a dependency. The dependency affected by the constraint occurs elsewhere in the tree.
+A web-based, searchable dependency report is available by adding the --scan option.

@@ -9,6 +9,8 @@ Project ':app'
 
 No configurations
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 
 ------------------------------------------------------------
 Project ':lib'
@@ -58,6 +60,8 @@ No dependencies
 
 testRuntimeOnly - Runtime only dependencies for source set 'test'. (n)
 No dependencies
+
+A web-based, searchable dependency report is available by adding the --scan option.
 
 error: Calling setCanBeDeclared(true) on configuration ':compileClasspath' is not allowed.  This configuration's role was set upon creation and its usage should not be changed.
 

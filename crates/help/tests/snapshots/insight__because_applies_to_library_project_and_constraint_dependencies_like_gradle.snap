@@ -13,6 +13,8 @@ g:a:1
 g:a:1
 \--- runtime
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 project ':lib'
   Variant default:
 
@@ -21,3 +23,5 @@ project ':lib'
 
 project :lib
 \--- runtime
+
+A web-based, searchable dependency report is available by adding the --scan option.

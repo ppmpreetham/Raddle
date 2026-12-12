@@ -13,3 +13,5 @@ base
 
 child
 \--- g:a:1
+
+A web-based, searchable dependency report is available by adding the --scan option.

@@ -10,3 +10,5 @@ Root project 'demo'
 runtime
 +--- g:local:1
 \--- g:absent:1 FAILED
+
+A web-based, searchable dependency report is available by adding the --scan option.

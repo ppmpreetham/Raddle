@@ -19,6 +19,8 @@ picked
 preferred
 \--- g:d:1
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 compatible: a-paid.jar
 ordered: b-bronze.jar
 picked: c-silver.jar

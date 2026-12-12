@@ -34,6 +34,8 @@ weird
 weird-latest
 \--- org:weird:latest.release FAILED
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 custom: custom-1.jar
 forced: forced-2.jar
 Could not resolve all files for configuration ':half'.

@@ -12,3 +12,4 @@ pub(crate) const CONSTRAINT_LEGEND: &str = "(c) - A dependency constraint, not a
 pub const SELECTED_VARIANTS: &str = "-------------------\nSelected Variant(s)\n-------------------";
 pub const UNSELECTED_VARIANTS: &str = "---------------------\nUnselected Variant(s)\n---------------------";
 pub const COMPILE_CLASSPATH: &str = "compileClasspath";
+pub const SCAN_HINT: &str = "A web-based, searchable dependency report is available by adding the --scan option.";

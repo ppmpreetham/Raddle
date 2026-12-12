@@ -22,6 +22,8 @@ other
 ranged
 \--- g:a:[3,4) FAILED
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 dynamic: ok
 
 Could not resolve all files for configuration ':fixed'.

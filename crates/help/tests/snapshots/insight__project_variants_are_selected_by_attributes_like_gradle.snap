@@ -16,6 +16,8 @@ project ':lib'
 project :lib
 \--- compileClasspath
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 ## runtimeClasspath
 project ':lib'
   Variant runtimeElements:
@@ -29,6 +31,8 @@ project ':lib'
 
 project :lib
 \--- runtimeClasspath
+
+A web-based, searchable dependency report is available by adding the --scan option.
 
 ## native
 project :lib FAILED
@@ -45,6 +49,8 @@ project :lib FAILED
 project :lib FAILED
 \--- native
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 ## anything
 project ':lib'
   Variant runtimeElements:
@@ -57,6 +63,8 @@ project ':lib'
 
 project :lib
 \--- anything
+
+A web-based, searchable dependency report is available by adding the --scan option.
 
 ## all variants
 project ':lib'
@@ -117,6 +125,8 @@ Unselected Variant(s)
 project :lib
 \--- compileClasspath
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 ## default
 project ':lib'
   Variant apiElements:
@@ -130,3 +140,5 @@ project ':lib'
 
 project :lib
 \--- compileClasspath
+
+A web-based, searchable dependency report is available by adding the --scan option.

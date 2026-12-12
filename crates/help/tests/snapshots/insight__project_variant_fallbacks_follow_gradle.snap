@@ -14,6 +14,8 @@ project ':java'
 project :java
 \--- plain
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 project ':legacy'
 -------------------
 Selected Variant(s)
@@ -33,6 +35,8 @@ Unselected Variant(s)
 project :legacy
 \--- plain
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 project :bare FAILED
    Failures:
       - Could not resolve project :bare.
@@ -41,3 +45,5 @@ project :bare FAILED
 
 project :bare FAILED
 \--- plain
+
+A web-based, searchable dependency report is available by adding the --scan option.

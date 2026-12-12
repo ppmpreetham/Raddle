@@ -22,6 +22,8 @@ wrong
 /--- g:lib:1 FAILED
 
 (c) - A dependency constraint, not a dependency. The dependency affected by the constraint occurs elsewhere in the tree.
+A web-based, searchable dependency report is available by adding the --scan option.
+
 api: 1 files
 
 Could not resolve all files for configuration ':plain'.

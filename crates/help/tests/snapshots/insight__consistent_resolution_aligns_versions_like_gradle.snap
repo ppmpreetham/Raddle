@@ -18,6 +18,8 @@ g:a:2 -> 1
 \--- g:b:1
      \--- runtime
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 Could not resolve all files for configuration ':unresolvable'.
  > You can't use configuration ':scope' as a consistent resolution source for configuration ':unresolvable' because it isn't a resolvable configuration.
 

@@ -23,6 +23,8 @@ g:a:1 -> 2
 
 (*) - Indicates repeated occurrences of a transitive dependency subtree. Gradle expands transitive dependency subtrees only once per project; repeat occurrences only display the root of the subtree, followed by this annotation.
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 ## constraint
 g:b:1 (by constraint)
   Variant runtime:
@@ -37,6 +39,8 @@ g:b:1
      \--- runtime
 
 (*) - Indicates repeated occurrences of a transitive dependency subtree. Gradle expands transitive dependency subtrees only once per project; repeat occurrences only display the root of the subtree, followed by this annotation.
+
+A web-based, searchable dependency report is available by adding the --scan option.
 
 ## single path
 g:a:2
@@ -56,6 +60,8 @@ g:a:1 -> 2
      \--- g:c:1
           \--- runtime
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 ## failed
 g:missing:1 FAILED
    Failures:
@@ -65,6 +71,8 @@ g:missing:1 FAILED
 
 g:missing:1 FAILED
 \--- runtime
+
+A web-based, searchable dependency report is available by adding the --scan option.
 
 ## forced
 g:a:1 (forced)
@@ -79,6 +87,8 @@ g:a:1
 
 g:a:2 -> 1
 \--- forced
+
+A web-based, searchable dependency report is available by adding the --scan option.
 
 ## capability
 g:y:2
@@ -95,6 +105,8 @@ g:x:1 -> g:y:2
 
 g:y:2
 \--- capability
+
+A web-based, searchable dependency report is available by adding the --scan option.
 
 ## nothing
 No dependencies matching given input were found in configuration ':runtime'
@@ -117,6 +129,8 @@ g:x:1 FAILED
 
 g:x:1 FAILED
 \--- clash
+
+A web-based, searchable dependency report is available by adding the --scan option.
 
 ## no configuration
 Dependency insight report cannot be generated because the input configuration was not specified. 

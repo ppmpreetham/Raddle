@@ -24,6 +24,8 @@ g:b:1
 g:b:1
 \--- requested
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 g:a:{strictly 1} FAILED
    Failures:
       - Could not resolve g:a:{strictly 1}.
@@ -43,3 +45,5 @@ g:a:{strictly 2} FAILED
 
 g:a:{strictly 2} FAILED
 \--- rejected
+
+A web-based, searchable dependency report is available by adding the --scan option.

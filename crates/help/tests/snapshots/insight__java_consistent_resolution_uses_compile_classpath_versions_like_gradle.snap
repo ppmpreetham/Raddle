@@ -36,6 +36,8 @@ g:a:2 FAILED
 g:a:2 FAILED
 \--- runtimeClasspath
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 ## testCompileClasspath
 g:a:1 FAILED
    Failures:
@@ -70,6 +72,8 @@ g:a:2 FAILED
 g:a:2 FAILED
 \--- testCompileClasspath
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 ## testRuntimeClasspath
 g:a:2
   Variant runtime:
@@ -93,6 +97,8 @@ g:a:{strictly 2} -> 2
 
 g:a:1 -> 2
 \--- testRuntimeClasspath
+
+A web-based, searchable dependency report is available by adding the --scan option.
 
 ## without java
 Unresolved reference: java

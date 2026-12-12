@@ -20,6 +20,8 @@ g:plain:1
 g:plain:1
 \--- runtime
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 g:bare:1 FAILED
    Failures:
       - Could not find g:bare:1.
@@ -47,6 +49,8 @@ g:plain:1
 g:plain:1
 \--- runtime
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 g:marked:1
   Variant runtime:
     | Attribute Name    | Provided | Requested |
@@ -55,3 +59,5 @@ g:marked:1
 
 g:marked:1
 \--- runtime
+
+A web-based, searchable dependency report is available by adding the --scan option.

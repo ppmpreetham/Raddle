@@ -46,6 +46,8 @@ runtime
      +--- org:helper:1.0
      \--- org:extras:1.0
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 Could not resolve all files for configuration ':broken'.
  > Could not resolve org:helper:1.0.
    Required by:

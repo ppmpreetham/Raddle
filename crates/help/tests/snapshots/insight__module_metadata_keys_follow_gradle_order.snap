@@ -11,6 +11,8 @@ runtime
 \--- g:a:1
      \--- g:c:1
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 g:a:1
   Variant runtime:
     | Attribute Name    | Provided     | Requested    |
@@ -21,6 +23,8 @@ g:a:1
 
 g:a:1
 \--- runtime
+
+A web-based, searchable dependency report is available by adding the --scan option.
 
 Could not resolve all files for configuration ':runtime'.
  > Could not parse module metadata <dir>/repo/g/a/1/a-1.module: Module metadata should contain a 'formatVersion' value.

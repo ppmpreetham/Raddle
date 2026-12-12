@@ -8,7 +8,8 @@ use raddle_text::forest;
 use super::{
     Problem,
     config::{
-        COMPILE_CLASSPATH, CONFIGURATION, CONFIGURATIONS, REPEATED_LEGEND, SELECTED_VARIANTS, UNSELECTED_VARIANTS,
+        COMPILE_CLASSPATH, CONFIGURATION, CONFIGURATIONS, REPEATED_LEGEND, SCAN_HINT, SELECTED_VARIANTS,
+        UNSELECTED_VARIANTS,
     },
 };
 
@@ -84,7 +85,7 @@ pub fn report(
     if repeated {
         writeln!(out, "\n{REPEATED_LEGEND}")?;
     }
-    Ok(())
+    Ok(writeln!(out, "\n{SCAN_HINT}")?)
 }
 
 fn header(out: &mut impl Write, header: &Header, all_variants: bool) -> fmt::Result {
