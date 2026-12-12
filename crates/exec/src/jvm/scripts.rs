@@ -1,13 +1,12 @@
 mod encode;
 
-use std::{
-    fmt::{self, Write},
-    fs,
-    io,
-    path::{Path, PathBuf},
-};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+use std::{
+    fmt::{self, Write},
+    fs, io,
+    path::{Path, PathBuf},
+};
 
 use raddle_deps::Session;
 use raddle_model::{Build, StartScripts};
@@ -15,16 +14,13 @@ use raddle_model::{Build, StartScripts};
 #[cfg(unix)]
 use super::config::EXECUTABLE_MODE;
 use super::{
-    ActionError,
+    ActionError, Record,
     config::{
         self, BATCH_SUFFIX, BINDING_CLOSE, BINDING_OPEN, LIB_DIRECTORY, OPTS_SUFFIX, PARENT_DIRECTORY, SCRIPT_GIT_REF,
         UNIX_HOME, UNIX_NEWLINE, UNIX_PATH_SEPARATOR, UNIX_SEPARATOR, WINDOWS_HOME, WINDOWS_NEWLINE,
         WINDOWS_PATH_SEPARATOR, WINDOWS_SEPARATOR,
     },
-    Record,
-    created,
-    entries,
-    fingerprint,
+    created, entries, fingerprint,
 };
 use encode::{constant, unix_options, windows_options};
 

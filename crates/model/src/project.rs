@@ -133,7 +133,9 @@ impl Layout {
     }
 
     pub(crate) fn named(&self) -> impl Iterator<Item = (&PathBuf, &str)> {
-        self.dir.iter().zip(self.path.iter().map(|path| name(path, &self.root_name)))
+        self.dir
+            .iter()
+            .zip(self.path.iter().map(|path| name(path, &self.root_name)))
     }
 
     pub(crate) fn into_root_name(self) -> String {

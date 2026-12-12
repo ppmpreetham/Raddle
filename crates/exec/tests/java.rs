@@ -366,7 +366,10 @@ fn application_plugin_runs_and_writes_start_scripts_like_gradle() {
         output,
         scripts,
         unchanged,
-        format!("windows script uses CRLF: {}", !windows.replace("\r\n", "").contains('\n')),
+        format!(
+            "windows script uses CRLF: {}",
+            !windows.replace("\r\n", "").contains('\n')
+        ),
         unix,
         windows.replace("\r\n", "\n"),
     ];

@@ -132,16 +132,18 @@ impl Launching {
         match (application_name, output_directory) {
             (None, _) => missing(TaskProperty::ApplicationName),
             (_, None) => missing(TaskProperty::OutputDirectory),
-            (Some(application_name), Some(output)) => Implementation::Action(Action::CreateStartScripts(StartScripts {
-                launch: Launch {
-                    classpath,
-                    main_class,
-                    jvm_args: default_jvm_opts.unwrap_or_default(),
-                },
-                application_name,
-                executable_dir: executable_dir.unwrap_or_else(|| EXECUTABLE_DIR.to_owned()),
-                output: FilePattern::path(output),
-            })),
+            (Some(application_name), Some(output)) => {
+                Implementation::Action(Action::CreateStartScripts(StartScripts {
+                    launch: Launch {
+                        classpath,
+                        main_class,
+                        jvm_args: default_jvm_opts.unwrap_or_default(),
+                    },
+                    application_name,
+                    executable_dir: executable_dir.unwrap_or_else(|| EXECUTABLE_DIR.to_owned()),
+                    output: FilePattern::path(output),
+                }))
+            }
         }
     }
 }

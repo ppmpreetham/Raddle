@@ -13,11 +13,7 @@ pub fn constant(name: &str, out: &mut dyn Write) -> fmt::Result {
         let upper = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_uppercase()).len();
         let tail = rest[upper..].trim_start_matches(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit());
         let end = rest.len() - tail.len();
-        let split = if end > upper && upper > 1 {
-            upper - 1
-        } else {
-            0
-        };
+        let split = if end > upper && upper > 1 { upper - 1 } else { 0 };
         [&rest[..split], &rest[split..end]]
             .into_iter()
             .filter(|word| !word.is_empty())

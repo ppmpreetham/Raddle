@@ -10,9 +10,7 @@ use raddle_model::{Build, JavaTool, Launch};
 use super::{
     ActionError,
     config::{CLASSPATH_FLAG, CLASSPATH_SEPARATOR, JAR_FLAG},
-    entries,
-    fingerprint,
-    toolchain,
+    entries, fingerprint, toolchain,
 };
 
 pub fn command(
