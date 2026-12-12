@@ -212,6 +212,7 @@ pub fn split(task: TaskFile, resolver: &impl Resolve) -> Result<(TaskSpec, Relat
         outputs,
         destroys,
         enabled,
+        only_if,
         cacheable,
         timeout,
         depends_on,
@@ -254,6 +255,7 @@ pub fn split(task: TaskFile, resolver: &impl Resolve) -> Result<(TaskSpec, Relat
         outputs,
         destroys,
         enabled: enabled.unwrap_or(true),
+        only_if,
         cacheable,
         timeout,
     };

@@ -8,7 +8,7 @@ use itertools::{EitherOrBoth, Itertools};
 use strum::{EnumIter, EnumString, IntoEnumIterator, IntoStaticStr};
 
 use super::{
-    Build, ProjectId, Projects,
+    Build, ProjectId, Projects, Scope,
     config::{BUILD_FILE, DEFAULT_VERSION, ELIDED, GROUP_SEPARATOR, HASH_MULTIPLIER, INITIAL_CAPACITY, NULL},
 };
 
@@ -68,7 +68,12 @@ pub fn project_properties(build: &Build, project: ProjectId) -> impl Iterator<It
 #[must_use]
 pub fn project_property<'a>(build: &'a Build, project: ProjectId, name: &str) -> impl Display + use<'a> {
     let value = name.parse().map_or_else(
-        |_| build.properties().get(project, name).map_or(Value::Null, Value::Text),
+        |_| {
+            build
+                .properties()
+                .get(Scope::Project(project), name)
+                .map_or(Value::Null, Value::Text)
+        },
         |builtin| value(build, project, builtin),
     );
     shown(build.projects(), value)
@@ -79,7 +84,7 @@ fn value(build: &Build, project: ProjectId, property: ProjectProperty) -> Value<
     let assigned = |default| {
         build
             .properties()
-            .get(project, property.into())
+            .get(Scope::Project(project), property.into())
             .map_or(default, Value::Text)
     };
     match property {

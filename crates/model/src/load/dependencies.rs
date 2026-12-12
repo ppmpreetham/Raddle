@@ -2,6 +2,7 @@ mod attributes;
 mod component;
 mod configuration;
 mod content;
+mod credentials;
 mod repository;
 mod rules;
 mod transform;
@@ -39,6 +40,7 @@ pub use component::{
 };
 pub use configuration::{ConfigurationFile, JavaFile};
 pub use content::{ContentFile, ExclusiveFile};
+pub use credentials::CredentialsFile;
 pub use repository::RepositoryFile;
 pub use rules::{
     CapabilityChoice, CapabilityRuleFile, EachDependencyFile, SelectorFile, StrategyFile, SubstitutionFile,

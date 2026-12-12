@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use raddle_model::Build;
+use raddle_model::{Build, Scope};
 use roxmltree::Document;
 
 use super::config::{
@@ -12,7 +12,7 @@ use super::config::{
 };
 
 pub fn location(build: &Build) -> Result<PathBuf, String> {
-    let property = |name: &str| build.properties().build_option(name);
+    let property = |name: &str| build.properties().get(Scope::Build, name);
     if let Some(path) = property(REPO_LOCAL).or_else(|| property(SYSTEM_REPO_LOCAL)) {
         return Ok(PathBuf::from(path));
     }

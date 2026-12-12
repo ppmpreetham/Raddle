@@ -27,7 +27,7 @@ use super::{
     error::MissingValue,
     name::{Configuration as ConfigurationNoun, Include, Name, Project, Task, TaskProperty, TaskType},
     plugin::{BaseFile, PluginRequest},
-    task::Implementation,
+    task::{Implementation, OnlyIf},
 };
 
 const _: () = assert!(
@@ -127,6 +127,8 @@ pub struct TaskFile {
     destroys: Vec<FilePattern>,
     enabled: Option<bool>,
     #[serde(default)]
+    only_if: Vec<OnlyIf>,
+    #[serde(default)]
     cacheable: bool,
     #[serde(default, with = "humantime_serde")]
     timeout: Option<Duration>,
@@ -171,6 +173,7 @@ impl TaskFile {
             outputs,
             destroys,
             enabled,
+            only_if,
             cacheable,
             timeout,
             depends_on,
@@ -204,6 +207,7 @@ impl TaskFile {
         self.outputs.extend(outputs);
         self.destroys.extend(destroys);
         self.enabled = enabled.or(self.enabled);
+        self.only_if.extend(only_if);
         self.cacheable |= cacheable;
         self.timeout = timeout.or(self.timeout);
         self.depends_on.extend(depends_on);

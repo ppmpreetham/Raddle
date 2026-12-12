@@ -20,6 +20,7 @@ use raddle_plan::ExecutionPlan;
 
 use config::STATE_DIR;
 use console::Console;
+pub use console::LogLevel;
 use error::Warning;
 pub use error::{ActionError, BuildFailure, HistoryError, Stalled, TaskFailure};
 use history::{Entry, Files, History};
@@ -30,7 +31,7 @@ pub struct Options<'c> {
     pub workers: NonZeroUsize,
     pub keep_going: bool,
     pub rerun: bool,
-    pub quiet: bool,
+    pub log_level: LogLevel,
     pub build_cache: Option<&'c Path>,
 }
 
@@ -74,8 +75,8 @@ pub fn execute<'a>(
     Ok(summary.with_warnings(reset.then_some(Warning::HistoryReset).into_iter().chain(cleanup)))
 }
 
-pub fn dry_run(build: &Build, plan: &ExecutionPlan<'_>, quiet: bool) {
-    let mut console = Console::new(quiet, 0, crossbeam_channel::bounded(0).0);
+pub fn dry_run(build: &Build, plan: &ExecutionPlan<'_>, level: LogLevel) {
+    let mut console = Console::new(level, 0, crossbeam_channel::bounded(0).0);
     plan.tasks()
         .iter()
         .for_each(|&task| console.skipped(build.tasks().path(task)));

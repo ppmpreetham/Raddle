@@ -8,8 +8,8 @@ use toml::Spanned;
 use super::{
     Catalog, CatalogPlugin, LoadErrorKind,
     config::{
-        APPLICATION_EXTENSION, BASE_EXTENSION, BUILD_RULE_DESCRIPTION, CLEAN_RULE_DESCRIPTION, DISTS_DIRECTORY,
-        JAR_EXTENSION, JAVA_EXTENSION, LIBS_DIRECTORY,
+        APPLICATION_EXTENSION, BASE_EXTENSION, BUILD_RULE_DESCRIPTION, CLEAN_RULE_DESCRIPTION, DEFAULT_STATUS,
+        DISTS_DIRECTORY, INTEGRATION_STATUS, JAR_EXTENSION, JAVA_EXTENSION, LIBS_DIRECTORY,
     },
     dependencies::JavaFile,
     error::Source,
@@ -127,6 +127,26 @@ impl Plugin {
             | (Self::JvmEcosystem, Convention::CleanRule | Convention::IntegrationStatus)
             | (Self::Java | Self::Application, _) => false,
         }
+    }
+}
+
+pub fn applying(mut applied: Vec<Plugin>, plugin: Plugin) -> Vec<Plugin> {
+    plugin.applied().iter().for_each(|&plugin| {
+        if !applied.contains(&plugin) {
+            applied.push(plugin);
+        }
+    });
+    applied
+}
+
+pub fn status(plugins: &[Plugin]) -> &'static str {
+    if plugins
+        .iter()
+        .any(|plugin| plugin.applies(Convention::IntegrationStatus))
+    {
+        INTEGRATION_STATUS
+    } else {
+        DEFAULT_STATUS
     }
 }
 

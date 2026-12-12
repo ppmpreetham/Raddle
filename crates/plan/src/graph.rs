@@ -131,7 +131,7 @@ impl<'a> Graph<'a> {
 pub const fn builtin(spec: &TaskSpec) -> Option<Builtin> {
     match spec.work() {
         Work::Builtin(builtin) => Some(builtin),
-        Work::Disabled | Work::Lifecycle | Work::Action(_) | Work::Invalid(_) => None,
+        Work::Lifecycle | Work::Action(_) | Work::Invalid(_) => None,
     }
 }
 

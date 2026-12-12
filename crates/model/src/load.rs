@@ -16,6 +16,7 @@ mod catalog;
 mod configure;
 mod dependencies;
 mod file;
+mod init;
 mod plugin;
 mod resolve;
 mod strategy;
@@ -24,15 +25,16 @@ use apply::TaskFiles;
 use catalog::CatalogFile;
 use dependencies::DependencyFile;
 use file::{BuildFile, SettingsFile};
+use init::{Init, Loaded};
 use plugin::{BaseFile, Convention, Plugin};
 
 use super::{
     AttributeValue, Build, Builtin, CapabilityRequest, CatalogError, Configuration, ConfigurationId, Configurations,
     Credentials, Exclude, FilePattern, FileSource, IvyRepository, IvyRoot, LoadError, LoadErrorKind, Module,
     ModuleDependency, NotationError, Path, ProjectId, Projects, Properties, Property, ReferenceError, Relation,
-    Repository, StartParameter, TaskId, TaskSpec, Tasks, action,
+    Repository, Scope, StartParameter, TaskId, TaskSpec, Tasks, action,
     config::{
-        self, BUILD_FILE, CATALOG_FILE, DEFAULT_STATUS, DESCRIPTION, GROUP, INTEGRATION_STATUS, SETTINGS_FILE, VERSION,
+        self, BUILD_FILE, CATALOG_FILE, DESCRIPTION, GROUP, SETTINGS_FILE, VERSION,
     },
     dependency::{
         self, Catalog, CatalogPlugin, CatalogVersion, Dependency, Library, Options, RichVersion, VersionConstraint,
@@ -44,6 +46,7 @@ use super::{
 
 pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, ProjectId), LoadError> {
     let start = canonical(start)?;
+    let init = Init::execute(&start, &parameter)?;
     let layout = layout(&start)?;
     let Some(current) = layout
         .dirs()
@@ -55,6 +58,7 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         }
         .into());
     };
+    let init = init.loaded()?;
     let catalog = catalog(&layout.dirs()[Projects::ROOT])?;
     let Declarations {
         default_tasks,
@@ -64,33 +68,28 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         bases,
         tasks,
         dependencies,
-    } = documents(&layout, &catalog)?;
+    } = documents(&layout, &catalog, &init)?;
     let rules = plugins
         .iter()
         .map(|plugins| plugins.iter().flat_map(|plugin| plugin.rules()).copied().collect())
         .collect();
-    let status = plugins
-        .iter()
-        .map(|plugins| {
-            if plugins
-                .iter()
-                .any(|plugin| plugin.applies(Convention::IntegrationStatus))
-            {
-                INTEGRATION_STATUS
-            } else {
-                DEFAULT_STATUS
-            }
-        })
-        .collect();
+    let status = plugins.iter().map(|plugins| plugin::status(plugins)).collect();
     let projects = layout.into_projects(default_tasks, rules, status);
     let declared = resolve::declare(&projects, tasks, &plugins, bases)?;
     let jvm = plugins
         .iter()
         .map(|plugins| plugins.iter().any(|plugin| plugin.applies(Convention::JvmEcosystem)))
         .collect::<Vec<_>>();
-    let (configurations, strategies) =
-        configure::configurations(&projects, dependencies, &declared, catalog, &mut sources, &jvm)?;
-    let properties = Properties::load(&projects, parameter, assigned)?;
+    let (configurations, strategies) = configure::configurations(
+        &projects,
+        dependencies,
+        init.repositories(),
+        &declared,
+        catalog,
+        &mut sources,
+        &jvm,
+    )?;
+    let properties = Properties::load(&projects, parameter, (assigned, init.into_properties()))?;
     let tasks = declared.finish((&projects, &properties), &configurations, &mut sources)?;
     Ok((
         Build {
@@ -132,19 +131,18 @@ struct Declarations {
     dependencies: TiVec<ProjectId, DependencyFile>,
 }
 
-fn documents(layout: &project::Layout, catalog: &Catalog) -> Result<Declarations, LoadError> {
+fn documents(layout: &project::Layout, catalog: &Catalog, init: &Loaded) -> Result<Declarations, LoadError> {
     layout
         .dirs()
         .iter()
         .zip(layout.names())
         .map(|(dir, name)| {
             read::<BuildFile>(&dir.join(BUILD_FILE))
-                .and_then(|file| file.map(|file| declaration(file, (catalog, name))).transpose())
+                .and_then(|file| file.map_or_else(|| init.bare(name), |file| declaration(file, (catalog, name), init)))
         })
         .process_results(|declarations| {
             declarations.fold(Declarations::default(), |mut all, declaration| {
-                let ((default_tasks, assigned), (plugins, base), source, tasks, dependencies) =
-                    declaration.unwrap_or_default();
+                let ((default_tasks, assigned), (plugins, base), source, tasks, dependencies) = declaration;
                 all.bases.push(base);
                 all.default_tasks.push(default_tasks);
                 all.assigned.push(assigned);
@@ -165,7 +163,15 @@ type Declaration = (
     DependencyFile,
 );
 
-fn declaration((source, file): (Source, BuildFile), project: (&Catalog, &str)) -> Result<Declaration, LoadError> {
+fn duplicate(name: Name<name::Task>) -> LoadError {
+    LoadErrorKind::DuplicateTask(Cow::Owned(name.into_string())).into()
+}
+
+fn declaration(
+    (source, file): (Source, BuildFile),
+    (catalog, name): (&Catalog, &str),
+    init: &Loaded,
+) -> Result<Declaration, LoadError> {
     let BuildFile {
         plugins,
         group,
@@ -187,20 +193,14 @@ fn declaration((source, file): (Source, BuildFile), project: (&Catalog, &str)) -
         base,
         application,
     } = file;
-    let (catalog, name) = project;
-    let plugins = plugins.into_iter().try_fold(Vec::new(), |mut applied, request| {
-        let plugin = plugin::requested(request, catalog)?;
-        plugin.applied().iter().for_each(|&plugin| {
-            if !applied.contains(&plugin) {
-                applied.push(plugin);
-            }
+    let plugins = plugins
+        .into_iter()
+        .try_fold(init.plugins().to_vec(), |applied, request| {
+            plugin::requested(request, catalog).map(|plugin| plugin::applying(applied, plugin))
         });
-        Ok(applied)
-    });
     match plugins {
         Ok(plugins) => {
-            let (mut tasks, mut configurations) = apply::apply(&plugins, tasks, configurations)
-                .map_err(|name| LoadError::from(LoadErrorKind::DuplicateTask(Cow::Owned(name.into_string()))))?;
+            let (mut tasks, mut configurations) = apply::apply(&plugins, tasks, configurations).map_err(duplicate)?;
             let (java, base, application) = match plugin::extensions(&plugins, (java, base, application)) {
                 Ok(extensions) => extensions,
                 Err((extension, span)) => return Err(unresolved(extension, span, source)),

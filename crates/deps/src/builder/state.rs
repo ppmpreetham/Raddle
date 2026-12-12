@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 
 use bumpalo::collections::Vec as ArenaVec;
 use bumpalo::{Bump, collections::String as BumpString};
-use raddle_model::{Build, ConfigurationId, ProjectId, Projects};
+use raddle_model::{Build, ConfigurationId, ProjectId, Projects, Scope};
 use typed_index_collections::TiVec;
 
 use super::{
@@ -274,7 +274,8 @@ impl<'a> ResolveState<'a> {
 pub fn projects<'a>(build: &'a Build, arena: &'a Bump) -> &'a [ComponentKey<'a>] {
     let (projects, properties) = (build.projects(), build.properties());
     arena.alloc_slice_fill_iter(projects.ids().map(|project| {
-        let group = properties.get(project, GROUP_PROPERTY).unwrap_or_else(|| {
+        let property = |name| properties.get(Scope::Project(project), name);
+        let group = property(GROUP_PROPERTY).unwrap_or_else(|| {
             let mut segments = projects.path(project).segments();
             if segments.next_back().is_none() {
                 return "";
@@ -292,7 +293,7 @@ pub fn projects<'a>(build: &'a Build, arena: &'a Bump) -> &'a [ComponentKey<'a>]
                 group,
                 name: projects.name(project),
             },
-            version: properties.get(project, VERSION_PROPERTY).unwrap_or(PROJECT_VERSION),
+            version: property(VERSION_PROPERTY).unwrap_or(PROJECT_VERSION),
         }
     }))
 }
