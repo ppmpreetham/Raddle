@@ -2,15 +2,18 @@ use std::{borrow::Cow, fmt, io, iter::Peekable, path::Path as FsPath, time::Dura
 
 use enum_map::{Enum, EnumMap};
 use raddle_rows::Rows;
-use serde::Deserialize;
 use strum::{EnumCount, EnumIter};
 use typed_index_collections::TiVec;
 
 mod action;
 mod java;
-pub use action::{Action, Command, FilePattern, FileSource};
-pub(crate) use java::toolchain;
+mod only_if;
+mod source;
+
+pub use action::{Action, Command};
 pub use java::{Compatibility, Compile, JavaTool, JavaVersion, Javadoc, Language, Toolchain};
+pub(crate) use only_if::OnlyIf;
+pub use source::{FilePattern, FileSource};
 
 use super::{
     Builtin, ConfigurationId, Path, ProjectId, Properties, Scope, TaskId,
@@ -47,37 +50,6 @@ pub(crate) enum Implementation {
     Action(Action),
     Builtin(Builtin),
     Invalid(MissingValue),
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
-pub(crate) enum OnlyIf {
-    Property {
-        property: String,
-        equals: Option<String>,
-        because: Option<String>,
-    },
-    File {
-        exists: String,
-        because: Option<String>,
-    },
-}
-
-impl OnlyIf {
-    fn reason(&self) -> &str {
-        match self {
-            Self::Property { because, .. } | Self::File { because, .. } => because.as_deref().unwrap_or(ONLY_IF_SPEC),
-        }
-    }
-
-    fn is_satisfied(&self, properties: &Properties, project: ProjectId, dir: &FsPath) -> io::Result<bool> {
-        match self {
-            Self::Property { property, equals, .. } => Ok(properties
-                .get(Scope::Project(project), property)
-                .is_some_and(|value| equals.as_deref().is_none_or(|equals| equals == value))),
-            Self::File { exists, .. } => dir.join(exists).try_exists(),
-        }
-    }
 }
 
 #[derive(Debug)]
@@ -146,7 +118,7 @@ impl TaskSpec {
             .transpose()
     }
 
-    pub(crate) const fn action(&self) -> Option<&Action> {
+    const fn action(&self) -> Option<&Action> {
         match &self.implementation {
             Some(Implementation::Action(action)) => Some(action),
             Some(Implementation::Builtin(_) | Implementation::Invalid(_)) | None => None,
@@ -247,6 +219,11 @@ impl TaskSpec {
             .iter()
             .chain(self.action().map_or_default(Action::destroys))
     }
+}
+
+pub(crate) fn toolchain(tasks: &Tasks) -> Option<Toolchain> {
+    let jdk = |task| matches!(tasks.spec(task).work(), Work::Action(Action::JavaCompile(_) | Action::Javadoc(_)));
+    tasks.ids().any(jdk).then(java::toolchain).flatten()
 }
 
 #[derive(Debug)]

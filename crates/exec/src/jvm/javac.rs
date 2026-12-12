@@ -155,21 +155,16 @@ pub fn command(
 ) -> Result<(Process, PathBuf), ActionError> {
     let toolchain = toolchain(context.0)?;
     let javac = toolchain.tool(JavaTool::Javac);
-    let Some(version) = toolchain.version() else {
+    let Some(language) = compile.language(toolchain) else {
         return Err(ActionError::ToolchainVersion { home: javac });
     };
-    let language = compile.language(version);
     let arguments = &compile.arguments;
     if let Some(reason) = arguments.iter().find_map(|argument| rejected(argument, language)) {
         return Err(ActionError::CompilerArguments(reason));
     }
     let destination = created(dir.join(compile.destination.as_ref()))?;
-    let [generated, headers] = [&compile.generated, &compile.headers].map(|directory| {
-        directory
-            .as_ref()
-            .map(|directory| created(dir.join(directory.as_ref())))
-            .transpose()
-    });
+    let [generated, headers] = [&compile.generated, &compile.headers]
+        .map(|directory| directory.as_ref().map(|directory| created(dir.join(directory))).transpose());
     let (generated, headers) = (generated?, headers?);
     let sources = fingerprint::files(fingerprint::roots(context, dir, &compile.source)?)?;
     let classpath = entries(fingerprint::roots(context, dir, &compile.classpath)?)?;

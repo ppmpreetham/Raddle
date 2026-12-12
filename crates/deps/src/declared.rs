@@ -2,7 +2,10 @@ use bumpalo::{Bump, collections::Vec as ArenaVec};
 use raddle_model::{Build, Configuration, ConfigurationId, Declared, Exclude as DeclaredExclude, Module};
 
 use super::{
-    descriptor::{Artifact, Dependency, Exclude, Options, Target, Variant, declared_attribute, selectors, single},
+    descriptor::{
+        Artifact, Dependency, Exclude, Options, Target, Variant, configuration_attributes, declared_attribute, selectors,
+        single,
+    },
     version::Requested,
 };
 
@@ -127,7 +130,7 @@ pub fn project_variants<'a>(arena: &'a Bump, build: &'a Build) -> &'a [ProjectVa
             let configuration = configurations.get(id);
             Variant {
                 name: configuration.name(),
-                attributes: arena.alloc_slice_fill_iter(configuration.attributes().iter().map(declared_attribute)),
+                attributes: ArenaVec::from_iter_in(configuration_attributes(build, id), arena).into_bump_slice(),
                 dependencies: &[],
                 files: &[],
                 capabilities: &[],

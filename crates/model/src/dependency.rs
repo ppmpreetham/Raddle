@@ -30,10 +30,7 @@ pub use rules::{
 };
 pub use version::{RichVersion, VersionConstraint};
 
-use super::{
-    Action, ConfigurationId, FilePattern, JavaVersion, NotationError, ProjectId, Projects, TaskId, Tasks,
-    config::{self, JVM_VERSION_ATTRIBUTE},
-};
+use super::{ConfigurationId, FilePattern, NotationError, ProjectId, Projects, TaskId, config};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Options {
@@ -233,22 +230,6 @@ impl Configurations {
         self.hierarchy_ids(id)
             .into_iter()
             .flat_map(|part| self.artifacts.get(part).iter().copied())
-    }
-
-    pub(crate) fn infer_target_jvm(&mut self, tasks: &Tasks, toolchain: Option<JavaVersion>) {
-        let Some(toolchain) = toolchain else {
-            return;
-        };
-        self.declared.iter_mut().for_each(|configuration| {
-            let attributes = &mut configuration.attributes;
-            if let Some(task) = configuration.target_jvm
-                && let Some(Action::JavaCompile(compile)) = tasks.spec(task).action()
-                && attributes.iter().all(|(attribute, _)| attribute != JVM_VERSION_ATTRIBUTE)
-            {
-                let version = compile.language(toolchain).target_jvm();
-                attributes.push((JVM_VERSION_ATTRIBUTE.to_owned(), AttributeValue::Number(version.into())));
-            }
-        });
     }
 
     #[must_use]

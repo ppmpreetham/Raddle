@@ -34,7 +34,7 @@ use super::{
     Configuration, ConfigurationId, Configurations, Credentials, Exclude, FilePattern, FileSource, IvyRepository,
     IvyRoot, JavaVersion, Javadoc, LoadError, LoadErrorKind, Module, ModuleDependency, NotationError, Path, ProjectId,
     Projects, Properties, Property, ReferenceError, Relation, Repository, Scope, StartParameter, TaskId, TaskSpec,
-    Tasks, Toolchain,
+    Tasks,
     config::{
         self, BASE_EXTENSION, BUILD_FILE, CATALOG_FILE, DESCRIPTION, GROUP, JAVA_EXTENSION, SETTINGS_FILE, VERSION,
     },
@@ -82,7 +82,7 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         .iter()
         .map(|plugins| plugins.iter().any(|plugin| plugin.applies(Convention::JvmEcosystem)))
         .collect::<Vec<_>>();
-    let (mut configurations, strategies) = configure::configurations(
+    let (configurations, strategies) = configure::configurations(
         &projects,
         dependencies,
         init.repositories(),
@@ -93,16 +93,14 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
     )?;
     let properties = Properties::load(&projects, parameter, (assigned, init.into_properties()))?;
     let tasks = declared.finish((&projects, &properties), &configurations, &mut sources)?;
-    let toolchain = task::toolchain(&tasks);
-    configurations.infer_target_jvm(&tasks, toolchain.as_ref().and_then(Toolchain::version));
     Ok((
         Build {
             projects,
+            toolchain: task::toolchain(&tasks),
             tasks,
             configurations,
             strategies,
             properties,
-            toolchain,
         },
         current,
     ))
@@ -201,12 +199,10 @@ fn declaration(
         });
     match plugins {
         Ok(plugins) => {
-            let java = match java {
-                Some(java) if !plugins.contains(&Plugin::Java) => {
-                    return Err(extension(JAVA_EXTENSION, java.span(), source));
-                }
-                java => java.map(Spanned::into_inner).unwrap_or_default(),
-            };
+            if let Some(java) = java.as_ref().filter(|_| !plugins.contains(&Plugin::Java)) {
+                return Err(extension(JAVA_EXTENSION, java.span(), source));
+            }
+            let java = java.map_or_default(Spanned::into_inner);
             let features = (&plugins[..], java.features());
             let (tasks, mut configurations) = apply::apply(features, tasks, configurations).map_err(duplicate)?;
             if let Some(consistency) = java.consistent_resolution {
@@ -230,7 +226,7 @@ fn declaration(
                 .collect();
             let base = match (base, plugins.contains(&Plugin::Base)) {
                 (Some(base), false) => return Err(extension(BASE_EXTENSION, base.span(), source)),
-                (base, true) => Some((base.map_or_else(BaseFile::default, Spanned::into_inner), java.compatibility())),
+                (base, true) => Some((base.map_or_default(Spanned::into_inner), java.compatibility())),
                 (None, false) => None,
             };
             Ok((

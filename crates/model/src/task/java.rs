@@ -11,7 +11,7 @@ use serde::{
 use strum::IntoStaticStr;
 
 use super::{
-    Action, FilePattern, FileSource, Tasks,
+    FilePattern, FileSource,
     config::{
         HIGHEST_JAVA_VERSION, JAVA_HOME, JAVA_VERSION_KEY, JDK_BINARIES, LEGACY_JAVA_VERSION, PATH_VARIABLE,
         RELEASE_FILE, RELEASE_FLAG,
@@ -19,11 +19,10 @@ use super::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct JavaVersion(u32);
+pub struct JavaVersion(u8);
 
 impl JavaVersion {
-    #[must_use]
-    pub fn parse(text: &str) -> Option<Self> {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
         let end = text
             .find(|character: char| !character.is_ascii_digit() && character != '.')
             .unwrap_or(text.len());
@@ -47,18 +46,18 @@ impl JavaVersion {
     }
 
     const fn of(major: u32) -> Self {
-        Self(if major < HIGHEST_JAVA_VERSION { major } else { HIGHEST_JAVA_VERSION })
+        Self(if major < HIGHEST_JAVA_VERSION { major as u8 } else { HIGHEST_JAVA_VERSION as u8 })
     }
 
     #[must_use]
-    pub const fn major(self) -> u32 {
-        self.0
+    pub fn major(self) -> u32 {
+        u32::from(self.0)
     }
 }
 
 impl fmt::Display for JavaVersion {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.0 <= LEGACY_JAVA_VERSION {
+        if self.major() <= LEGACY_JAVA_VERSION {
             write!(f, "1.{}", self.0)
         } else {
             write!(f, "{}", self.0)
@@ -107,20 +106,20 @@ pub struct Compile {
     pub classpath: Vec<FileSource>,
     pub processors: Vec<FileSource>,
     pub destination: FilePattern,
-    pub headers: Option<FilePattern>,
-    pub generated: Option<FilePattern>,
+    pub headers: Option<String>,
+    pub generated: Option<String>,
     pub arguments: Vec<String>,
-    pub release: Option<u32>,
-    pub compatibility: Compatibility,
+    pub(crate) release: Option<u8>,
+    pub(crate) compatibility: Compatibility,
 }
 
 impl Compile {
     #[must_use]
-    pub fn language(&self, toolchain: JavaVersion) -> Language {
-        let source = self.compatibility.source.unwrap_or(toolchain);
+    pub fn language(&self, toolchain: &Toolchain) -> Option<Language> {
+        let source = self.compatibility.source.or(toolchain.version)?;
         let target = self.compatibility.target.unwrap_or(source);
         let flagged = self.arguments.iter().position(|argument| argument == RELEASE_FLAG);
-        match (self.release, flagged) {
+        Some(match (self.release, flagged) {
             (Some(release), _) => Language::Release(release),
             (None, Some(flag)) => Language::Flagged {
                 release: self.arguments.get(flag + 1).and_then(|release| release.parse().ok()),
@@ -128,13 +127,13 @@ impl Compile {
                 target,
             },
             (None, None) => Language::Compatibility { source, target },
-        }
+        })
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Language {
-    Release(u32),
+    Release(u8),
     Flagged {
         release: Option<u32>,
         source: JavaVersion,
@@ -157,7 +156,7 @@ impl Language {
 
     pub(crate) fn target_jvm(self) -> u32 {
         match self {
-            Self::Release(release) => release,
+            Self::Release(release) => u32::from(release),
             Self::Flagged { release, target, .. } => release.unwrap_or_else(|| target.major()),
             Self::Compatibility { target, .. } => target.major(),
         }
@@ -193,18 +192,9 @@ impl Toolchain {
             .join(<&str>::from(tool))
             .with_extension(EXE_EXTENSION)
     }
-
-    #[must_use]
-    pub const fn version(&self) -> Option<JavaVersion> {
-        self.version
-    }
 }
 
-pub(crate) fn toolchain(tasks: &Tasks) -> Option<Toolchain> {
-    let java = |task| matches!(tasks.spec(task).action(), Some(Action::JavaCompile(_) | Action::Javadoc(_)));
-    if !tasks.ids().any(java) {
-        return None;
-    }
+pub(super) fn toolchain() -> Option<Toolchain> {
     let home = env::var_os(JAVA_HOME).map(PathBuf::from).or_else(|| {
         env::split_paths(&env::var_os(PATH_VARIABLE)?)
             .map(|dir| dir.join(<&str>::from(JavaTool::Javac)).with_extension(EXE_EXTENSION))

@@ -23,7 +23,7 @@ pub struct OptionsFile {
     header_output_directory: Option<String>,
     generated_source_output_directory: Option<String>,
     compiler_args: Option<Vec<String>>,
-    release: Option<u32>,
+    release: Option<u8>,
 }
 
 impl OptionsFile {
@@ -208,8 +208,8 @@ fn compile(
         classpath: files(classpath, resolver)?,
         processors: files(annotation_processor_path, resolver)?,
         destination: FilePattern::path(destination),
-        headers: header_output_directory.map(FilePattern::path),
-        generated: generated_source_output_directory.map(FilePattern::path),
+        headers: header_output_directory,
+        generated: generated_source_output_directory,
         arguments: compiler_args.unwrap_or_default(),
         release,
         compatibility: resolver.compatibility(),

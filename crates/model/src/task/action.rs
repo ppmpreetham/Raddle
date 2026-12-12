@@ -4,10 +4,9 @@ use std::{
     process,
 };
 
-use glob::{Pattern, PatternError};
 use serde::Deserialize;
 
-use super::{Compile, ConfigurationId, Javadoc, TaskId, TaskType};
+use super::{Compile, FilePattern, FileSource, Javadoc, TaskId, TaskType};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "Vec<String>")]
@@ -51,50 +50,6 @@ impl TryFrom<Vec<String>> for Command {
             args: words.collect(),
         })
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "String")]
-pub struct FilePattern {
-    text: String,
-    literal: bool,
-}
-
-impl FilePattern {
-    pub(crate) const fn path(text: String) -> Self {
-        Self { text, literal: true }
-    }
-
-    #[must_use]
-    pub const fn is_literal(&self) -> bool {
-        self.literal
-    }
-
-    #[must_use]
-    pub fn is_path(&self) -> bool {
-        self.literal || Pattern::escape(&self.text) == self.text
-    }
-}
-
-impl AsRef<str> for FilePattern {
-    fn as_ref(&self) -> &str {
-        &self.text
-    }
-}
-
-impl TryFrom<String> for FilePattern {
-    type Error = PatternError;
-
-    fn try_from(text: String) -> Result<Self, PatternError> {
-        Pattern::new(&text).map(|_| Self { text, literal: false })
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FileSource {
-    Pattern(FilePattern),
-    Outputs(TaskId),
-    Configuration(ConfigurationId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,11 +158,11 @@ impl Hash for Action {
                 words(
                     state,
                     [
-                        Some(&compile.destination),
-                        compile.headers.as_ref(),
-                        compile.generated.as_ref(),
+                        Some(compile.destination.as_ref()),
+                        compile.headers.as_deref(),
+                        compile.generated.as_deref(),
                     ]
-                    .map(|directory| directory.map_or("", AsRef::as_ref)),
+                    .map(Option::unwrap_or_default),
                 );
                 words(state, &compile.arguments);
                 compile.release.hash(state);

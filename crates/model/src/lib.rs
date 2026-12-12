@@ -31,9 +31,10 @@ pub use resolution::{
     CapabilityRule, CapabilitySelect, ComponentRequest, FailOn, LockMode, Locking, ResolutionStrategy, SelectionRule,
     Strategies,
 };
+pub(crate) use task::{Compatibility, JavaVersion};
 pub use task::{
-    Action, Command, Compatibility, Compile, FilePattern, FileSource, JavaTool, JavaVersion, Javadoc, Language, Relation,
-    Role, TaskSpec, Tasks, Toolchain, Work,
+    Action, Command, Compile, FilePattern, FileSource, JavaTool, Javadoc, Language, Relation, Role, TaskSpec, Tasks,
+    Toolchain, Work,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
@@ -84,5 +85,14 @@ impl Build {
     #[must_use]
     pub const fn toolchain(&self) -> Option<&Toolchain> {
         self.toolchain.as_ref()
+    }
+
+    #[must_use]
+    pub fn target_jvm(&self, configuration: ConfigurationId) -> Option<u32> {
+        let task = self.configurations.get(configuration).target_jvm?;
+        let Work::Action(Action::JavaCompile(compile)) = self.tasks.spec(task).work() else {
+            return None;
+        };
+        compile.language(self.toolchain.as_ref()?).map(Language::target_jvm)
     }
 }
