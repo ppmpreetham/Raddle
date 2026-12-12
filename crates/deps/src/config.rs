@@ -225,3 +225,5 @@ pub const NOTATION_CAPACITY: usize = 128;
 pub(crate) const FORMAT_VERSION_KEY: &str = "formatVersion";
 pub(crate) const AVAILABLE_AT: &str = "available-at";
 pub(crate) const STATUS_PROPERTY: &str = "status";
+pub(crate) const JAR_SUFFIX: &str = ".jar";
+pub(crate) const REVISION_TOKEN: &str = "[revision]";

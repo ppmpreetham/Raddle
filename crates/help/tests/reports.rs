@@ -885,3 +885,31 @@ fn project_constraints_select_the_project_like_gradle() {
     );
     assert_fixture_snapshot!(PROJECT_CONSTRAINT, report);
 }
+
+const FLAT_VERSIONS: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- libs/lib-1.0.jar
+    a
+    --- libs/lib-1.2.jar
+    b
+    --- libs/other-2.0.jar
+    c
+    --- build.toml
+    repositories = [{ flat-dir = ["libs"] }]
+    [configurations.runtime]
+    [dependencies]
+    runtime = ["g:lib:1.+", "g:lib:latest.integration", "g:missing:1.+"]
+"#};
+
+#[test]
+fn flat_dir_repositories_list_versions_like_gradle() {
+    let dir = unpack(FLAT_VERSIONS).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let report = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::Dependencies { configuration: None },
+    );
+    assert_fixture_snapshot!(FLAT_VERSIONS, report);
+}

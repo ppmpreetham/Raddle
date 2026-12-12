@@ -3,7 +3,11 @@ use std::fs;
 use bumpalo::collections::Vec as ArenaVec;
 use roxmltree::Document;
 
-use super::{Failure, Location, METADATA_FILE, Repositories, Root, module_location, pattern};
+use super::{
+    Failure, Location, METADATA_FILE, Repositories, Root,
+    config::{JAR_SUFFIX, REVISION_TOKEN},
+    module_location, pattern,
+};
 
 impl Repositories<'_> {
     pub fn versions<'a>(
@@ -13,6 +17,26 @@ impl Repositories<'_> {
         (group, name): (&str, &str),
         versions: &mut ArenaVec<'a, &'a str>,
     ) -> Result<Option<Location>, Failure> {
+        if let Root::Flat(dirs) = root {
+            let arena = versions.bump();
+            dirs.iter()
+                .flat_map(fs::read_dir)
+                .flatten()
+                .flatten()
+                .for_each(|entry| {
+                    let file = entry.file_name();
+                    let listed = file
+                        .to_str()
+                        .and_then(|file| file.strip_prefix(name)?.strip_prefix('-')?.strip_suffix(JAR_SUFFIX))
+                        .filter(|version| !version.is_empty());
+                    if let Some(version) = listed {
+                        versions.push(arena.alloc_str(version));
+                    }
+                });
+            return Ok(dirs
+                .first()
+                .map(|dir| Location::Path(dir.join(format!("{name}-{REVISION_TOKEN}{JAR_SUFFIX}")))));
+        }
         if let Root::Ivy(ivy) = root {
             return pattern::versions(ivy, (group, name), versions, |url| {
                 self.remote.text(url, self.header(repository))
