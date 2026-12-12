@@ -4,13 +4,17 @@ mod json;
 use std::{borrow::Cow, fs, path::Path};
 
 use bumpalo::{Bump, collections::Vec as ArenaVec};
-use json::{AttributeJson, Attributes, CapabilityJson, DependencyJson, ModuleFile, Text, VariantJson, VersionJson};
+use json::{
+    AttributeJson, Attributes, CapabilityJson, DependencyJson, ModuleFile, Text, VariantJson, VersionJson,
+    is_relative_file_url,
+};
+use serde::Deserialize;
 
 use super::{
     config,
     config::{
-        BACKSLASH, CATEGORY_ATTRIBUTE, ENFORCED_APPENDIX, ENFORCED_PLATFORM, ENFORCED_PREFIX, FORMAT_VERSION,
-        LEGACY_USAGES, LIBRARY_ELEMENTS_ATTRIBUTE, REGULAR_PLATFORM, STATUS_ATTRIBUTE, USAGE_ATTRIBUTE, WILDCARD,
+        CATEGORY_ATTRIBUTE, ENFORCED_APPENDIX, ENFORCED_PLATFORM, ENFORCED_PREFIX, FORMAT_VERSION, LEGACY_USAGES,
+        LIBRARY_ELEMENTS_ATTRIBUTE, REGULAR_PLATFORM, STATUS_ATTRIBUTE, USAGE_ATTRIBUTE, WILDCARD,
     },
     descriptor::{
         Artifact, Attribute, AttributeValue, Capability, CapabilitySelector, Coordinates, Dependency, Exclude, Options,
@@ -243,7 +247,7 @@ pub fn parse<'a>(
 ) -> Result<Parsed<'a>, String> {
     let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
     let text = arena.alloc_str(&text);
-    let file: ModuleFile<'a> = serde_json::from_str(text).map_err(|error| {
+    let file = ModuleFile::deserialize(&mut serde_json::Deserializer::from_str(text)).map_err(|error| {
         let mut text = error.to_string();
         let position = format!(" at line {} column {}", error.line(), error.column());
         if let Some(end) = text.strip_suffix(position.as_str()).map(str::len) {
@@ -287,14 +291,4 @@ pub fn parse<'a>(
         })
         .for_each(|variant| all.push(enforced::variant(arena, variant, module, version)));
     Ok((all.into_bump_slice(), status, attributes))
-}
-
-fn is_relative_file_url(url: &str) -> bool {
-    let scheme = url.split_once(':').is_some_and(|(scheme, _)| {
-        scheme.starts_with(|first: char| first.is_ascii_alphabetic())
-            && scheme
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
-    });
-    !url.starts_with('/') && !url.contains(BACKSLASH) && !scheme
 }

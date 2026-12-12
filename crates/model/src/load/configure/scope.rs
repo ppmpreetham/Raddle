@@ -35,12 +35,10 @@ impl Scope<'_> {
                     Dependency::LibraryConstraint(library, rich, reason)
                 })
                 .ok_or_else(|| unresolved(&alias, ReferenceError::Library(alias.get_ref().to_owned()))),
-            DependencyNotation::Project {
-                project,
-                configuration: None,
-                reason,
-            } => Ok(Dependency::ProjectConstraint(self.owner(&project)?, reason)),
-            DependencyNotation::Catalog { .. } | DependencyNotation::Project { .. } | DependencyNotation::Files(_) => {
+            DependencyNotation::Project { project, reason, .. } => {
+                Ok(Dependency::ProjectConstraint(self.owner(&project)?, reason))
+            }
+            DependencyNotation::Catalog { .. } | DependencyNotation::Files(_) => {
                 Err(unresolved(key, ReferenceError::Constraint))
             }
         }

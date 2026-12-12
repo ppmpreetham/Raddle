@@ -260,13 +260,7 @@ fn rewrite<'a>(
         maven: metadata.maven,
         relocated: metadata.relocated,
         descriptors: metadata.descriptors,
-        attributes: merged(
-            arena,
-            metadata.attributes,
-            details
-                .iter()
-                .flat_map(|details| details.attributes.iter().map(attribute)),
-        ),
+        attributes: merged(arena, metadata.attributes, component.attributes.iter().copied()),
         variants,
     }))
 }

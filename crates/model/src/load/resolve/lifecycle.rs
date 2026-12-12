@@ -26,24 +26,28 @@ pub fn link(
                 | Declared::Constraint { .. } => None,
             })
     };
-    let edges = projects
+    let mut needed = projects
         .ids()
         .flat_map(|project| needs(project).map(move |target| (project, target)))
         .collect::<Vec<_>>();
+    needed.sort_unstable();
+    needed.dedup();
+    let mut dependents = needed.iter().map(|&(from, target)| (target, from)).collect::<Vec<_>>();
+    dependents.sort_unstable();
     projects.ids().for_each(|project| {
-        if let Some(task) = named(project, BUILD_NEEDED) {
-            let needed = edges
-                .iter()
-                .filter(|&&(from, _)| from == project)
-                .filter_map(|&(_, target)| named(target, BUILD_NEEDED));
-            relations[task][Relation::DependsOn].extend(needed);
-        }
-        if let Some(task) = named(project, BUILD_DEPENDENTS) {
-            let dependents = edges
-                .iter()
-                .filter(|&&(_, target)| target == project)
-                .filter_map(|&(from, _)| named(from, BUILD_DEPENDENTS));
-            relations[task][Relation::DependsOn].extend(dependents);
-        }
+        [(BUILD_NEEDED, &needed), (BUILD_DEPENDENTS, &dependents)]
+            .into_iter()
+            .for_each(|(name, edges)| {
+                if let Some(task) = named(project, name) {
+                    let tasks = related(edges, project).filter_map(|other| named(other, name));
+                    relations[task][Relation::DependsOn].extend(tasks);
+                }
+            });
     });
+}
+
+fn related(edges: &[(ProjectId, ProjectId)], project: ProjectId) -> impl Iterator<Item = ProjectId> {
+    let start = edges.partition_point(|&(from, _)| from < project);
+    let end = edges.partition_point(|&(from, _)| from <= project);
+    edges[start..end].iter().map(|&(_, other)| other)
 }

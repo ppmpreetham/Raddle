@@ -1,13 +1,14 @@
 use std::fmt::{self, Write};
 
 use raddle_model::project_property;
+use smallvec::SmallVec;
 
 use super::{
     config::{RELEASE_STATUS, SNAPSHOT_SUFFIX, STATUS_PROPERTY},
     descriptor::Target,
     entities::{Cause, Choice, ComponentId, ComponentKey, IdResult, ModuleId, Resolved, SelectorId},
     state::ResolveState,
-    version::{Selector, base, compare, latest},
+    version::{Selector, Status, compare, latest},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,25 +212,31 @@ impl<'a> ResolveState<'a> {
         component
     }
 
-    fn is_release(&self, candidate: ComponentId) -> bool {
-        match (self.components[candidate].resolved, self.components[candidate].key) {
-            (Resolved::Module(metadata), _) => metadata.status == RELEASE_STATUS,
+    fn status(&mut self, candidate: ComponentId) -> Status {
+        let version = self.components[candidate].key.version();
+        match (self.resolve_component(candidate), self.components[candidate].key) {
+            (Resolved::Module(metadata), _) if metadata.status == RELEASE_STATUS => Status::Release,
+            (Resolved::Module(metadata), _)
+                if version.ends_with(SNAPSHOT_SUFFIX)
+                    && !metadata.descriptors.is_empty()
+                    && metadata.variants.iter().all(|variant| variant.ivy.is_none()) =>
+            {
+                Status::Snapshot
+            }
             (Resolved::Project, ComponentKey::Project { project, .. }) => {
                 let mut status = Equals(RELEASE_STATUS);
-                write!(status, "{}", project_property(self.build, project, STATUS_PROPERTY)).is_ok()
-                    && status.0.is_empty()
+                let release = write!(status, "{}", project_property(self.build, project, STATUS_PROPERTY)).is_ok()
+                    && status.0.is_empty();
+                if release { Status::Release } else { Status::Other }
             }
-            (Resolved::Pending | Resolved::Project | Resolved::Virtual | Resolved::Failed(_), _) => false,
+            (
+                Resolved::Module(_) | Resolved::Pending | Resolved::Project | Resolved::Virtual | Resolved::Failed(_),
+                _,
+            ) => Status::Other,
         }
     }
 
     fn resolve_conflicts(&mut self, candidates: &[ComponentId]) -> ComponentId {
-        candidates.iter().for_each(|&candidate| {
-            let version = self.components[candidate].key.version();
-            if base(version) != version {
-                self.resolve_component(candidate);
-            }
-        });
         let project = |candidate: ComponentId| matches!(self.components[candidate].key, ComponentKey::Project { .. });
         let preferred = self.build.strategies().strategy(self.root).prefer_project_modules
             && candidates.iter().any(|&candidate| project(candidate));
@@ -239,16 +246,10 @@ impl<'a> ResolveState<'a> {
                 .copied()
                 .filter(move |&candidate| !preferred || project(candidate))
         };
-        let release = |candidate: ComponentId| self.is_release(candidate);
-        let snapshot = |candidate: ComponentId| {
-            let ivy = match self.components[candidate].resolved {
-                Resolved::Module(metadata) => metadata.variants.iter().any(|variant| variant.ivy.is_some()),
-                Resolved::Pending | Resolved::Project | Resolved::Virtual | Resolved::Failed(_) => true,
-            };
-            !ivy && self.components[candidate].key.version().ends_with(SNAPSHOT_SUFFIX)
-        };
-        let versions = eligible().map(|candidate| (self.components[candidate].key.version(), candidate));
-        let selected = latest(versions, release, snapshot).unwrap_or(candidates[0]);
+        let versions = eligible()
+            .map(|candidate| (self.components[candidate].key.version(), candidate))
+            .collect::<SmallVec<[_; 4]>>();
+        let selected = latest(versions, |candidate| self.status(candidate)).unwrap_or(candidates[0]);
         if !self.components[selected].causes.contains(&Cause::VersionConflict) {
             self.components[selected].causes.push(Cause::VersionConflict);
         }

@@ -116,8 +116,7 @@ pub fn base(text: &str) -> &str {
 
 pub fn latest<'v, T: Copy>(
     candidates: impl IntoIterator<Item = (&'v str, T)>,
-    release: impl Fn(T) -> bool,
-    snapshot: impl Fn(T) -> bool,
+    mut classify: impl FnMut(T) -> Status,
 ) -> Option<T> {
     let mut matches = SmallVec::<[(&str, T); 4]>::new();
     candidates.into_iter().for_each(|(candidate, item)| {
@@ -133,30 +132,35 @@ pub fn latest<'v, T: Copy>(
             _ => {}
         }
     });
+    if let [(_, only)] = *matches {
+        return Some(only);
+    }
     matches.sort_by(|(left, _), (right, _)| compare(right, left));
-    let (mut best, mut unqualified) = (None, None);
     for &(version, item) in &matches {
         if base(version) == version {
-            if best.is_none() {
-                return Some(item);
-            }
-            unqualified = unqualified.or(Some(item));
+            return Some(item);
         }
-        if best.is_none() {
-            if release(item) {
-                return Some(item);
-            }
-            best = snapshot(item).then_some(item);
+        match classify(item) {
+            Status::Release => return Some(item),
+            Status::Snapshot => break,
+            Status::Other => {}
         }
     }
-    unqualified.or(best).or_else(|| matches.first().map(|&(_, item)| item))
+    matches.first().map(|&(_, item)| item)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Release,
+    Snapshot,
+    Other,
 }
 
 #[cfg(test)]
 mod tests {
     use std::cmp::Ordering;
 
-    use super::{Selector, base, compare, latest, parts};
+    use super::{Selector, Status, base, compare, latest, parts};
 
     #[test]
     fn parts_split_like_gradle() {
@@ -194,16 +198,18 @@ mod tests {
     #[test]
     fn conflicts_pick_the_latest_like_gradle() {
         let pick = |versions: &[&'static str]| {
-            let snapshot = |version: &str| version.ends_with("-SNAPSHOT");
-            latest(
-                versions.iter().map(|&version| (version, version)),
-                |version| !snapshot(version),
-                snapshot,
-            )
+            latest(versions.iter().map(|&version| (version, version)), |version: &str| {
+                if version.ends_with("-SNAPSHOT") {
+                    Status::Snapshot
+                } else {
+                    Status::Release
+                }
+            })
         };
         assert_eq!(pick(&["1.0", "2.0", "1.5"]), Some("2.0"));
         assert_eq!(pick(&["1.0-rc1", "1.0"]), Some("1.0"));
         assert_eq!(pick(&["1.0-SNAPSHOT", "1.0-rc1"]), Some("1.0-SNAPSHOT"));
+        assert_eq!(pick(&["1.0-SNAPSHOT", "1.0-sp1"]), Some("1.0-sp1"));
         assert_eq!(pick(&["2.0-beta", "1.9"]), Some("2.0-beta"));
         assert_eq!(base("1.0-rc1"), "1.0");
         assert_eq!(base("1.0rc"), "1.0");

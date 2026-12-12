@@ -6,7 +6,7 @@ use serde::{
     de::{Error, IgnoredAny, MapAccess, Visitor},
 };
 
-use super::config::{AVAILABLE_AT, FORMAT_VERSION, FORMAT_VERSION_KEY};
+use super::config::{AVAILABLE_AT, BACKSLASH, FORMAT_VERSION, FORMAT_VERSION_KEY};
 
 pub(super) type Text<'a> = Cow<'a, str>;
 
@@ -232,4 +232,14 @@ pub(super) struct SelectorJson<'a> {
     pub(super) extension: Option<Text<'a>>,
     #[serde(borrow)]
     pub(super) classifier: Option<Text<'a>>,
+}
+
+pub(super) fn is_relative_file_url(url: &str) -> bool {
+    let scheme = url.split_once(':').is_some_and(|(scheme, _)| {
+        scheme.starts_with(|first: char| first.is_ascii_alphabetic())
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+    });
+    !url.starts_with('/') && !url.contains(BACKSLASH) && !scheme
 }
