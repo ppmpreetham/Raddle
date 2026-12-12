@@ -6,7 +6,7 @@ use std::{
 
 use serde::Deserialize;
 
-use super::{Compile, FilePattern, FileSource, Javadoc, TaskId, TaskType};
+use super::{Compile, FilePattern, FileSource, Javadoc, TaskId, name::TaskType};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "Vec<String>")]
@@ -123,6 +123,10 @@ impl Action {
             | Self::JavaCompile(_)
             | Self::Javadoc(_) => &[],
         }
+    }
+
+    pub(crate) const fn uses_jdk(&self) -> bool {
+        matches!(self, Self::JavaCompile(_) | Self::Javadoc(_))
     }
 
     pub(crate) const fn task_type(&self) -> TaskType {

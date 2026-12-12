@@ -236,8 +236,10 @@ fn java_extension_and_release_errors_match_gradle() {
     let fixtures = [RELEASE_TWICE, UNKNOWN_VERSION, WITHOUT_JAVA];
     let out = fixtures.map(|fixture| {
         let dir = unpack(fixture).expect("fixture unpacks");
-        load(dir.path(), StartParameter::default())
-            .map_or_else(|error| error.to_string(), |_| summary(dir.path(), &["compileJava"], &[]))
+        load(dir.path(), StartParameter::default()).map_or_else(
+            |error| error.to_string(),
+            |_| summary(dir.path(), &["compileJava"], &[]),
+        )
     });
     assert_fixture_snapshot!(&fixtures.join("\n"), out.join("\n"));
 }
@@ -272,14 +274,21 @@ const DOCUMENTED: &str = indoc! {r#"
 fn javadoc_and_documentation_jars_run_like_gradle() {
     let dir = unpack(DOCUMENTED).expect("fixture unpacks");
     let built = summary(dir.path(), &["assemble"], &[]);
-    let options = fs::read_to_string(dir.path().join("build/tmp/javadoc/javadoc.options")).expect("options are written");
+    let options =
+        fs::read_to_string(dir.path().join("build/tmp/javadoc/javadoc.options")).expect("options are written");
     let javadoc = entries(&dir.path().join("build/libs/docs-1.0-javadoc.jar"));
     let unchanged = summary(dir.path(), &["javadoc"], &[]);
     let out = [
         built,
         normalized(dir.path(), &options),
-        format!("documented: {}", javadoc.split(' ').any(|entry| entry == "docs/Greeting.html")),
-        format!("docs-1.0-sources.jar: {}", entries(&dir.path().join("build/libs/docs-1.0-sources.jar"))),
+        format!(
+            "documented: {}",
+            javadoc.split(' ').any(|entry| entry == "docs/Greeting.html")
+        ),
+        format!(
+            "docs-1.0-sources.jar: {}",
+            entries(&dir.path().join("build/libs/docs-1.0-sources.jar"))
+        ),
         unchanged,
     ];
     assert_fixture_snapshot!(DOCUMENTED, out.join("\n"));
@@ -299,7 +308,8 @@ const UNDOCUMENTED: &str = indoc! {r#"
 fn javadoc_failures_name_the_options_file_like_gradle() {
     let dir = unpack(UNDOCUMENTED).expect("fixture unpacks");
     let failed = summary(dir.path(), &["javadoc"], &[]);
-    let options = fs::read_to_string(dir.path().join("build/tmp/javadoc/javadoc.options")).expect("options are written");
+    let options =
+        fs::read_to_string(dir.path().join("build/tmp/javadoc/javadoc.options")).expect("options are written");
     let out = [failed, options].map(|text| normalized(dir.path(), &text));
     assert_fixture_snapshot!(UNDOCUMENTED, out.join("\n"));
 }

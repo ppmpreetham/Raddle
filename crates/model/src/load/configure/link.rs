@@ -1,11 +1,12 @@
 use typed_index_collections::TiSlice;
 
 use super::{
-    Configuration, ConfigurationFile, ConfigurationId, Declared, Failure, LoadError, LoadErrorKind, ProjectId, Projects,
-    Reference, ReferenceError, StrategyFile, TaskId, Unresolved, position,
+    Configuration, ConfigurationFile, ConfigurationId, Declared, Failure, LoadError, LoadErrorKind, ProjectId,
+    Projects, Reference, ReferenceError, StrategyFile, TaskId, Unresolved, position,
 };
 
 pub type Links = TiSlice<ConfigurationId, Link>;
+type References = Vec<(Option<ConfigurationId>, Option<TaskId>)>;
 
 pub fn acyclic<'a>(
     projects: &Projects,
@@ -59,7 +60,7 @@ pub fn references(
     configurations: &TiSlice<ConfigurationId, Configuration>,
     links: &Links,
     (declared, projects): (&Declared, &Projects),
-) -> Result<Vec<(Option<ConfigurationId>, Option<TaskId>)>, Failure> {
+) -> Result<References, Failure> {
     links
         .iter_enumerated()
         .map(|(id, (_, _, _, source, target_jvm))| {
@@ -79,7 +80,13 @@ pub fn references(
         .collect()
 }
 
-pub type Link = (Vec<Reference>, Vec<Reference>, StrategyFile, Option<Reference>, Option<Reference>);
+pub type Link = (
+    Vec<Reference>,
+    Vec<Reference>,
+    StrategyFile,
+    Option<Reference>,
+    Option<Reference>,
+);
 
 pub fn configuration(
     project: ProjectId,

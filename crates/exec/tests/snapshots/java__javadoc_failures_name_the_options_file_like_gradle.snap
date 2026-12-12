@@ -1,0 +1,13 @@
+---
+source: crates/exec/tests/java.rs
+description: "--- build.toml\nplugins = [\"java\"]\n[tasks.javadoc]\ntitle = \"\"\n--- src/main/java/Broken.java\n/** See {@link Missing}. */\npublic final class Broken {}\n"
+---
+2 actionable tasks: 2 executed
+Execution failed for task ':javadoc'.
+> Javadoc generation failed. Generated Javadoc options file (useful for troubleshooting): '<dir>/build/tmp/javadoc/javadoc.options'
+> Process 'command '<javadoc>'' finished with non-zero exit value 1
+-classpath '<dir>/build/classes/java/main:<dir>/build/resources/main'
+-quiet 
+-d '<dir>/build/docs/javadoc'
+-notimestamp 
+'<dir>/src/main/java/Broken.java'

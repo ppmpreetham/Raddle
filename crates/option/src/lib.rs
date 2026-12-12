@@ -8,7 +8,9 @@ use miette::Diagnostic;
 use strum::{EnumIter, IntoEnumIterator};
 use thiserror::Error;
 
-use super::config::{PREFIX, SHORT, VALUE};
+mod config;
+
+use config::{PREFIX, SHORT, VALUE};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, EnumIter)]
 pub enum TaskOption {

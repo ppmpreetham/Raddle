@@ -1,7 +1,8 @@
 use typed_index_collections::TiSlice;
 
 use super::{
-    BaseFile, Compatibility, ConfigurationId, Configurations, Path, ProjectId, Projects, Properties, ReferenceError, Scope, TaskId,
+    BaseFile, Compatibility, ConfigurationId, Configurations, Path, ProjectId, Projects, Properties, ReferenceError,
+    Scope, TaskId,
     config::{DEFAULT_VERSION, VERSION},
     file::{Reference, Resolve, Unresolved},
     located_reference, task,

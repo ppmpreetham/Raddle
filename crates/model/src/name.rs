@@ -62,7 +62,11 @@ impl TaskType {
             Self::Delete => &[TaskProperty::Delete],
             Self::Copy => &[TaskProperty::From, TaskProperty::Into],
             Self::Zip => &[TaskProperty::From, TaskProperty::Archive],
-            Self::Jar => &[TaskProperty::From, TaskProperty::Archive, TaskProperty::ArchiveClassifier],
+            Self::Jar => &[
+                TaskProperty::From,
+                TaskProperty::Archive,
+                TaskProperty::ArchiveClassifier,
+            ],
             Self::JavaCompile => &[
                 TaskProperty::Source,
                 TaskProperty::Classpath,

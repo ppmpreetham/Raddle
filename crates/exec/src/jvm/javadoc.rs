@@ -43,9 +43,10 @@ impl<W: Write> fmt::Write for Quoted<'_, W> {
             line.as_bytes()
                 .split_inclusive(|byte| matches!(byte, b'\\' | b'\''))
                 .try_for_each(|chunk| match chunk.split_last() {
-                    Some((&last @ (b'\\' | b'\''), head)) => {
-                        self.out.write_all(head).and_then(|()| self.out.write_all(&[b'\\', last]))
-                    }
+                    Some((&last @ (b'\\' | b'\''), head)) => self
+                        .out
+                        .write_all(head)
+                        .and_then(|()| self.out.write_all(&[b'\\', last])),
                     _ => self.out.write_all(chunk),
                 })
         });
@@ -96,7 +97,10 @@ impl<W: Write> OptionsFile<W, Core> {
         if !classpath.is_empty() {
             let mut separator = [0; 4];
             let separator = CLASSPATH_SEPARATOR.encode_utf8(&mut separator);
-            self.option(JAVADOC_CLASSPATH, &classpath.iter().map(|path| path.display()).format(separator))?;
+            self.option(
+                JAVADOC_CLASSPATH,
+                &classpath.iter().map(|path| path.display()).format(separator),
+            )?;
         }
         self.flag(JAVADOC_QUIET)?;
         Ok(self.next())

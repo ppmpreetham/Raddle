@@ -9,6 +9,7 @@ project ':lib'
     |--------------------------------|----------|--------------|
     | org.gradle.category            | library  | library      |
     | org.gradle.dependency.bundling | external | external     |
+    | org.gradle.jvm.version         | 21       | 21           |
     | org.gradle.libraryelements     | jar      | classes      |
     | org.gradle.usage               | java-api | java-api     |
     | org.gradle.jvm.environment     |          | standard-jvm |
@@ -25,6 +26,7 @@ project ':lib'
     |--------------------------------|--------------|--------------|
     | org.gradle.category            | library      | library      |
     | org.gradle.dependency.bundling | external     | external     |
+    | org.gradle.jvm.version         | 21           | 21           |
     | org.gradle.libraryelements     | jar          | jar          |
     | org.gradle.usage               | java-runtime | java-runtime |
     | org.gradle.jvm.environment     |              | standard-jvm |
@@ -58,6 +60,7 @@ project ':lib'
     |--------------------------------|--------------|-----------|
     | org.gradle.category            | library      |           |
     | org.gradle.dependency.bundling | external     |           |
+    | org.gradle.jvm.version         | 21           |           |
     | org.gradle.libraryelements     | jar          |           |
     | org.gradle.usage               | java-runtime |           |
 
@@ -77,6 +80,7 @@ Selected Variant(s)
     |--------------------------------|----------|--------------|
     | org.gradle.category            | library  | library      |
     | org.gradle.dependency.bundling | external | external     |
+    | org.gradle.jvm.version         | 21       | 21           |
     | org.gradle.libraryelements     | jar      | classes      |
     | org.gradle.usage               | java-api | java-api     |
     | org.gradle.jvm.environment     |          | standard-jvm |
@@ -91,6 +95,7 @@ Unselected Variant(s)
     | org.gradle.category            |          | library      |
     | org.gradle.dependency.bundling |          | external     |
     | org.gradle.jvm.environment     |          | standard-jvm |
+    | org.gradle.jvm.version         |          | 21           |
     | org.gradle.libraryelements     |          | classes      |
     | org.gradle.usage               |          | java-api     |
 
@@ -100,6 +105,7 @@ Unselected Variant(s)
     | org.gradle.category            |          | library      |
     | org.gradle.dependency.bundling |          | external     |
     | org.gradle.jvm.environment     |          | standard-jvm |
+    | org.gradle.jvm.version         |          | 21           |
     | org.gradle.libraryelements     |          | classes      |
     | org.gradle.usage               |          | java-api     |
 
@@ -110,6 +116,7 @@ Unselected Variant(s)
     | org.gradle.usage               | java-runtime  | java-api     |
     | org.gradle.dependency.bundling |               | external     |
     | org.gradle.jvm.environment     |               | standard-jvm |
+    | org.gradle.jvm.version         |               | 21           |
     | org.gradle.libraryelements     |               | classes      |
 
   Variant runtimeElements:
@@ -117,6 +124,7 @@ Unselected Variant(s)
     |--------------------------------|--------------|--------------|
     | org.gradle.category            | library      | library      |
     | org.gradle.dependency.bundling | external     | external     |
+    | org.gradle.jvm.version         | 21           | 21           |
     | org.gradle.libraryelements     | jar          | classes      |
     | org.gradle.usage               | java-runtime | java-api     |
     | org.gradle.jvm.environment     |              | standard-jvm |
@@ -134,6 +142,7 @@ project ':lib'
     |--------------------------------|----------|--------------|
     | org.gradle.category            | library  | library      |
     | org.gradle.dependency.bundling | external | external     |
+    | org.gradle.jvm.version         | 21       | 21           |
     | org.gradle.libraryelements     | jar      | classes      |
     | org.gradle.usage               | java-api | java-api     |
     | org.gradle.jvm.environment     |          | standard-jvm |

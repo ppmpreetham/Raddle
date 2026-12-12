@@ -46,7 +46,11 @@ impl JavaVersion {
     }
 
     const fn of(major: u32) -> Self {
-        Self(if major < HIGHEST_JAVA_VERSION { major as u8 } else { HIGHEST_JAVA_VERSION as u8 })
+        Self(if major < HIGHEST_JAVA_VERSION {
+            major as u8
+        } else {
+            HIGHEST_JAVA_VERSION as u8
+        })
     }
 
     #[must_use]
@@ -217,8 +221,22 @@ mod tests {
 
     #[test]
     fn java_versions_parse_like_gradle() {
-        let parsed = ["1.8", "8", "11", "1.8.0_202", "21.0.2", "17.", "40", "1.0", "08", "x", "", "1..8", ".5"]
-            .map(|text| JavaVersion::parse(text).map(|version| version.to_string()));
+        let parsed = [
+            "1.8",
+            "8",
+            "11",
+            "1.8.0_202",
+            "21.0.2",
+            "17.",
+            "40",
+            "1.0",
+            "08",
+            "x",
+            "",
+            "1..8",
+            ".5",
+        ]
+        .map(|text| JavaVersion::parse(text).map(|version| version.to_string()));
         assert_eq!(
             parsed,
             [

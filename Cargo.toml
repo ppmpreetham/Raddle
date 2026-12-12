@@ -13,6 +13,7 @@ raddle-model = { path = "crates/model" }
 raddle-plan = { path = "crates/plan" }
 raddle-exec = { path = "crates/exec" }
 raddle-testing = { path = "crates/testing" }
+raddle-option = { path = "crates/option" }
 raddle-rows = { path = "crates/rows" }
 raddle-text = { path = "crates/text" }
 raddle-help = { path = "crates/help" }

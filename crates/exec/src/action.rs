@@ -20,8 +20,8 @@ use super::{
     config::BUFFER,
     fingerprint,
     history::{Entry, Files, Record},
-    jvm::{javac, javadoc},
     job::{Chunk, Done, Execution, Job, Message, Shared, Stream},
+    jvm::{javac, javadoc},
     operations,
 };
 

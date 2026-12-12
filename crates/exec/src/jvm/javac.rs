@@ -163,8 +163,12 @@ pub fn command(
         return Err(ActionError::CompilerArguments(reason));
     }
     let destination = created(dir.join(compile.destination.as_ref()))?;
-    let [generated, headers] = [&compile.generated, &compile.headers]
-        .map(|directory| directory.as_ref().map(|directory| created(dir.join(directory))).transpose());
+    let [generated, headers] = [&compile.generated, &compile.headers].map(|directory| {
+        directory
+            .as_ref()
+            .map(|directory| created(dir.join(directory)))
+            .transpose()
+    });
     let (generated, headers) = (generated?, headers?);
     let sources = fingerprint::files(fingerprint::roots(context, dir, &compile.source)?)?;
     let classpath = entries(fingerprint::roots(context, dir, &compile.classpath)?)?;
@@ -207,9 +211,9 @@ fn rejected(argument: &str, language: Language) -> Option<&'static str> {
         [b'-', b'J', ..] => Some(
             "Cannot specify -J flags via `CompileOptions.compilerArgs`. Use the `CompileOptions.forkOptions.jvmArgs` property instead.",
         ),
-        _ if matches!(language, Language::Release(_)) && argument == RELEASE_FLAG => Some(
-            "Cannot specify --release via `CompileOptions.compilerArgs` when using `CompileOptions.release`.",
-        ),
+        _ if matches!(language, Language::Release(_)) && argument == RELEASE_FLAG => {
+            Some("Cannot specify --release via `CompileOptions.compilerArgs` when using `CompileOptions.release`.")
+        }
         _ => None,
     }
 }

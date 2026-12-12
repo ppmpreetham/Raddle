@@ -3,8 +3,8 @@ use raddle_model::{Build, Configuration, ConfigurationId, Declared, Exclude as D
 
 use super::{
     descriptor::{
-        Artifact, Dependency, Exclude, Options, Target, Variant, configuration_attributes, declared_attribute, selectors,
-        single,
+        Artifact, Dependency, Exclude, Options, Target, Variant, configuration_attributes, declared_attribute,
+        selectors, single,
     },
     version::Requested,
 };

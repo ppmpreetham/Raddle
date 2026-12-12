@@ -85,6 +85,7 @@ g:a:2
     | org.gradle.usage               | java-runtime | java-runtime |
     | org.gradle.dependency.bundling |              | external     |
     | org.gradle.jvm.environment     |              | standard-jvm |
+    | org.gradle.jvm.version         |              | 21           |
    Selection reasons:
       - By constraint: version resolved in configuration ':testCompileClasspath' by consistent resolution
       - By conflict resolution: between versions 2 and 1

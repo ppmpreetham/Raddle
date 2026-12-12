@@ -8,6 +8,7 @@ project ':java'
     |--------------------------------|--------------|-----------|
     | org.gradle.category            | library      |           |
     | org.gradle.dependency.bundling | external     |           |
+    | org.gradle.jvm.version         | 21           |           |
     | org.gradle.libraryelements     | jar          |           |
     | org.gradle.usage               | java-runtime |           |
 
