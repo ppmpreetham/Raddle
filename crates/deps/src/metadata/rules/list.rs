@@ -80,7 +80,7 @@ fn added<'a>(arena: &'a Bump, rule: &'a RuleDependency, constraint: bool) -> Dep
             version: Requested::Declared(&rule.version),
         },
         configuration: None,
-        artifact: None,
+        artifacts: &[],
         transitive: !constraint,
         constraint,
         options: Options {

@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{fmt, slice};
 
 use bumpalo::Bump;
 use raddle_model::{
@@ -216,7 +216,7 @@ pub struct Options<'a> {
 pub struct Dependency<'a> {
     pub target: Target<'a>,
     pub configuration: Option<ConfigurationId>,
-    pub artifact: Option<Artifact<'a>>,
+    pub artifacts: &'a [Artifact<'a>],
     pub transitive: bool,
     pub constraint: bool,
     pub options: Options<'a>,
@@ -278,4 +278,8 @@ impl SelectionCause {
             Self::Rejection => "Rejection",
         }
     }
+}
+
+pub fn single<'a>(arena: &'a Bump, artifact: Option<Artifact<'a>>) -> &'a [Artifact<'a>] {
+    artifact.map_or(&[], |artifact| slice::from_ref(arena.alloc(artifact)))
 }

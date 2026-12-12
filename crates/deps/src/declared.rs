@@ -2,7 +2,7 @@ use bumpalo::{Bump, collections::Vec as ArenaVec};
 use raddle_model::{Build, Configuration, ConfigurationId, Declared, Exclude as DeclaredExclude, Module};
 
 use super::{
-    descriptor::{Artifact, Dependency, Exclude, Options, Target, Variant, declared_attribute, selectors},
+    descriptor::{Artifact, Dependency, Exclude, Options, Target, Variant, declared_attribute, selectors, single},
     version::Requested,
 };
 
@@ -45,7 +45,10 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
             } => Some(Dependency {
                 target: module(coordinates, version),
                 configuration: None,
-                artifact: artifact.map(|(classifier, extension)| Artifact { classifier, extension }),
+                artifacts: single(
+                    arena,
+                    artifact.map(|(classifier, extension)| Artifact { classifier, extension }),
+                ),
                 transitive,
                 constraint: false,
                 options: Options {
@@ -61,7 +64,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
             Declared::Project(project, configuration, reason) => Some(Dependency {
                 target: Target::Project(project),
                 configuration,
-                artifact: None,
+                artifacts: &[],
                 transitive: true,
                 constraint: false,
                 options: Options {
@@ -75,7 +78,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
             Declared::ProjectConstraint(project, reason) => Some(Dependency {
                 target: Target::Project(project),
                 configuration: None,
-                artifact: None,
+                artifacts: &[],
                 transitive: false,
                 constraint: true,
                 options: Options {
@@ -93,7 +96,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
             } => Some(Dependency {
                 target: module(coordinates, version),
                 configuration: None,
-                artifact: None,
+                artifacts: &[],
                 transitive: false,
                 constraint: true,
                 options: Options {

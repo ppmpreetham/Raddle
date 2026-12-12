@@ -75,7 +75,7 @@ pub fn pom<'a>(
                 version: Requested::Required(arena.alloc_str(&relocated_version)),
             },
             configuration: None,
-            artifact: None,
+            artifacts: &[],
             transitive: true,
             constraint: false,
             options: Options::default(),

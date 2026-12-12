@@ -18,7 +18,7 @@ use super::{
     },
     descriptor::{
         Artifact, Attribute, AttributeValue, Capability, CapabilitySelector, Coordinates, Dependency, Exclude, Options,
-        Pin, Target, Variant, VariantFile,
+        Pin, Target, Variant, VariantFile, single,
     },
     version::{Requested, Rich},
 };
@@ -124,7 +124,7 @@ impl<'a> Arena<'a> {
                 version: self.version(dependency.version),
             },
             configuration: None,
-            artifact,
+            artifacts: single(self.0, artifact),
             transitive: !constraint,
             constraint,
             options: Options {
@@ -195,7 +195,7 @@ impl<'a> Arena<'a> {
                     version: Requested::Required(self.defined(location.version, "version", &at)?),
                 },
                 configuration: None,
-                artifact: None,
+                artifacts: &[],
                 transitive: true,
                 constraint: false,
                 options: Options::default(),

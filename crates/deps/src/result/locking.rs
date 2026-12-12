@@ -163,7 +163,7 @@ pub fn load<'a>(
             },
         },
         configuration: None,
-        artifact: None,
+        artifacts: &[],
         transitive: false,
         constraint: true,
         options: Options {

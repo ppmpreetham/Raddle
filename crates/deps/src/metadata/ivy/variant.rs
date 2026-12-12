@@ -98,12 +98,14 @@ fn dependency<'a>(arena: &'a Bump, dependency: &IvyDependency<'_>, from: &str, h
             version: Requested::Required(arena.alloc_str(dependency.revision)),
         },
         configuration: None,
-        artifact: scoped(dependency.artifacts, hierarchy)
-            .next()
-            .map(|(classifier, extension)| Artifact {
+        artifacts: ArenaVec::from_iter_in(
+            scoped(dependency.artifacts, hierarchy).map(|(classifier, extension)| Artifact {
                 classifier: classifier.map(|classifier| &*arena.alloc_str(classifier)),
                 extension: Some(arena.alloc_str(extension)),
             }),
+            arena,
+        )
+        .into_bump_slice(),
         transitive: dependency.transitive,
         constraint: false,
         options: Options {

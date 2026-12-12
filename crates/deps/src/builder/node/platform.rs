@@ -55,7 +55,7 @@ impl<'a> ResolveState<'a> {
                 version: Requested::Required(owner.version),
             },
             configuration: None,
-            artifact: None,
+            artifacts: &[],
             transitive: true,
             constraint: false,
             options: Options::default(),
@@ -266,7 +266,7 @@ fn aligned<'a>(target: PlatformId<'a>, platform: PlatformId<'a>, forced: bool, c
             version: Requested::Required(target.version),
         },
         configuration: None,
-        artifact: None,
+        artifacts: &[],
         transitive: !constraint,
         constraint,
         options: Options {

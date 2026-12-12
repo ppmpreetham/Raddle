@@ -144,12 +144,17 @@ impl<'a> ResolveState<'a> {
 
     pub fn artifacts(&self, node: NodeId) -> impl Iterator<Item = Artifact<'a>> {
         let incoming = &self.nodes[node].incoming;
-        incoming.iter().enumerate().filter_map(|(index, &edge)| {
-            let artifact = self.edges[edge].dependency.artifact?;
-            let seen = incoming[..index]
+        incoming.iter().enumerate().flat_map(move |(index, &edge)| {
+            self.edges[edge]
+                .dependency
+                .artifacts
                 .iter()
-                .any(|&known| self.edges[known].dependency.artifact == Some(artifact));
-            (!seen).then_some(artifact)
+                .copied()
+                .filter(move |artifact| {
+                    !incoming[..index]
+                        .iter()
+                        .any(|&known| self.edges[known].dependency.artifacts.contains(artifact))
+                })
         })
     }
 

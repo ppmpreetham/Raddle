@@ -1,8 +1,8 @@
 use super::super::{error::Location, repository::Root};
 use super::{
-    Artifact, Coordinates, Failure, JAR_EXTENSION, JAR_PACKAGINGS, MODULE_EXTENSION, MODULE_SEPARATOR, Metadata,
-    NodeId, PLACEHOLDER_END, PLACEHOLDER_START, POM_EXTENSION, Resolution, Sink, Variant, VariantFile, repository,
-    transform,
+    Artifact, Coordinates, Failure, IvyArtifact, JAR_EXTENSION, JAR_PACKAGINGS, MODULE_EXTENSION, MODULE_SEPARATOR,
+    Metadata, NodeId, PLACEHOLDER_END, PLACEHOLDER_START, POM_EXTENSION, Resolution, Sink, Variant, VariantFile,
+    repository, transform,
 };
 
 pub fn legacy_type(packaging: &str) -> &str {
@@ -44,6 +44,43 @@ pub fn module_files<'r>(
         }),
         None => module_file((resolution, signing), metadata, (module, version), None, sink),
     }
+}
+
+pub fn variant_files<'r>(
+    (resolution, signing): (&Resolution<'r>, bool),
+    node: NodeId,
+    (module, version, metadata, variant): (Coordinates<'r>, &'r str, &'r Metadata<'r>, &'r Variant<'r>),
+    sink: &mut Sink<'_, 'r>,
+) -> Result<(), Failure> {
+    let repository = metadata.repository;
+    let mut requested = resolution.artifacts(node).peekable();
+    if variant.ivy.is_none() || requested.peek().is_none() {
+        return variant
+            .files
+            .iter()
+            .try_for_each(|file| variant_file((resolution, signing), repository, (module, version), file, sink));
+    }
+    requested.try_for_each(|artifact| {
+        let ext = artifact.extension.unwrap_or(JAR_EXTENSION);
+        let (separator, classifier) = artifact.classifier.map_or(("", ""), |classifier| ("-", classifier));
+        let name =
+            bumpalo::format!(in resolution.arena(), "{}-{}{}{}.{}", module.name, version, separator, classifier, ext)
+                .into_bump_str();
+        let ivy = IvyArtifact {
+            name: module.name,
+            kind: ext,
+            ext,
+            classifier: artifact.classifier,
+        };
+        let file = VariantFile {
+            name,
+            url: name,
+            ivy: Some(ivy),
+            optional: false,
+            fallback: None,
+        };
+        variant_file((resolution, signing), repository, (module, version), &file, sink)
+    })
 }
 
 pub fn variant_file<'r>(

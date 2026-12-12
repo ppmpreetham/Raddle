@@ -14,7 +14,7 @@ use super::{
         PLACEHOLDER_START, POM_EXTENSION, VERIFICATION_DECLARATION, VERIFICATION_DOCS, VERIFICATION_LENIENT,
         VERIFICATION_OFF, VERIFICATION_ORIGIN, VERIFICATION_PROPERTY, VERIFICATION_ROOT, VERIFICATION_UNSUPPORTED,
     },
-    descriptor::{Artifact, Coordinates, Metadata, Variant, VariantFile},
+    descriptor::{Artifact, Coordinates, IvyArtifact, Metadata, Variant, VariantFile},
     error::Failure,
     repository,
     required::{self, ResolveError, VerificationError},
@@ -25,7 +25,7 @@ mod located;
 mod verified;
 mod written;
 
-use located::{descriptors, file_type, legacy_type, module_files, variant_file, variant_kind};
+use located::{descriptors, file_type, legacy_type, module_files, variant_files, variant_kind};
 use verified::Sink;
 
 pub enum File<'b> {
@@ -103,15 +103,12 @@ pub fn into_files<'b: 'r, 'r>(
                 );
                 let selected = transform::select(&resolution, registrations, names, attributes)?;
                 let start = sink.next_index();
-                variant.files.iter().try_for_each(|file| {
-                    variant_file(
-                        (&resolution, signing),
-                        metadata.repository,
-                        (module, version),
-                        file,
-                        &mut sink,
-                    )
-                })?;
+                variant_files(
+                    (&resolution, signing),
+                    node,
+                    (module, version, metadata, variant),
+                    &mut sink,
+                )?;
                 sink.transformed(start, selected);
                 Ok(())
             }

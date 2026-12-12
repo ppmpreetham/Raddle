@@ -1,3 +1,5 @@
+use std::slice;
+
 use raddle_model::{ArtifactSelection, ComponentRequest, PlatformCategory, RuleTarget, Substitute};
 use smallvec::SmallVec;
 
@@ -45,22 +47,22 @@ impl<'a> ResolveState<'a> {
         let Some(target) = ruled.map_or(target, |(ruled, _)| Some(ruled)) else {
             return (dependency, false, Rule::Unruled);
         };
-        let (attributes, capabilities, artifact) = match substituted {
-            None => (dependency.attributes, dependency.capabilities, dependency.artifact),
+        let (attributes, capabilities, artifacts) = match substituted {
+            None => (dependency.attributes, dependency.capabilities, dependency.artifacts),
             Some((_, substitution, _)) if matches!(substitution.target, Substitute::Project(_)) => {
-                (dependency.attributes, dependency.capabilities, dependency.artifact)
+                (dependency.attributes, dependency.capabilities, dependency.artifacts)
             }
             Some((index, substitution, _)) => {
                 let (attributes, capabilities) = self.converted(index, &substitution.target);
-                let artifact = match &substitution.artifacts {
-                    ArtifactSelection::Kept => dependency.artifact,
-                    ArtifactSelection::Jar(classifier) => Some(Artifact {
+                let artifacts = match &substitution.artifacts {
+                    ArtifactSelection::Kept => dependency.artifacts,
+                    ArtifactSelection::Jar(classifier) => slice::from_ref(self.arena.alloc(Artifact {
                         classifier: classifier.as_deref(),
                         extension: Some(JAR_EXTENSION),
-                    }),
-                    ArtifactSelection::Without => None,
+                    })),
+                    ArtifactSelection::Without => &[],
                 };
-                (attributes, capabilities, artifact)
+                (attributes, capabilities, artifacts)
             }
         };
         let (attributes, capabilities) = match ruled {
@@ -69,7 +71,7 @@ impl<'a> ResolveState<'a> {
         };
         let substituted = self.arena.alloc(Dependency {
             target,
-            artifact,
+            artifacts,
             attributes,
             capabilities,
             ..*dependency
