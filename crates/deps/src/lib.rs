@@ -16,8 +16,13 @@ use raddle_model::{Build, ConfigurationId, Declared, VersionConstraint};
 use builder::DependencyGraphBuilder;
 pub use builder::{ComponentId, EdgeId, NodeId, ROOT, Resolution};
 pub use bumpalo::Bump as Arena;
+pub use descriptor::{Attribute, AttributeValue as VariantValue, configuration_attributes, declared_attribute};
 pub use error::Failure;
-pub use result::{Entry, File, Header, Insight, Requested, ResolveError, Row, Section, Session, Variant};
+pub use repository::maven_local;
+pub use result::{
+    Checksum, Digest, Entry, Escaped, File, Header, Insight, Requested, ResolveError, Row, Section, Session, Variant,
+    children as xml_children,
+};
 pub use version::{Selector, compare};
 
 #[must_use]

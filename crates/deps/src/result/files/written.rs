@@ -261,7 +261,7 @@ fn add<'w>(
         .or_default()
         .entry(file)
         .or_default();
-    let Some(digest) = Kind::digests(path, kinds.clone()) else {
+    let Ok(digest) = Kind::digests(path, kinds.clone()) else {
         return;
     };
     kinds.for_each(|kind| {

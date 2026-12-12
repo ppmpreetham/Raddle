@@ -530,3 +530,67 @@ fn only_if_rejects_unknown_specs() {
     "#};
     assert_fixture_snapshot!(fixture, render(fixture, ""));
 }
+
+#[test]
+fn publications_declare_gradle_tasks_and_lifecycle_dependencies() {
+    let fixture = indoc! {r#"
+        --- settings.toml
+        name = "demo"
+        --- build.toml
+        plugins = ["java", "maven-publish"]
+        [publishing]
+        repositories = [{ maven = "repo" }, { maven = { name = "other", url = "other" } }, { ivy = "ivy" }]
+        [publishing.publications.mavenJava]
+        from = "java"
+        [publishing.publications.bare]
+    "#};
+    assert_fixture_snapshot!(fixture, render(fixture, ""));
+}
+
+#[test]
+fn invalid_publishing_declarations_fail_like_gradle() {
+    let fixtures = [
+        indoc! {r#"
+            --- settings.toml
+            name = "demo"
+            --- build.toml
+            [publishing]
+        "#},
+        indoc! {r#"
+            --- build.toml
+            plugins = ["publishing"]
+            [publishing.publications.maven]
+        "#},
+        indoc! {r#"
+            --- build.toml
+            plugins = ["maven-publish"]
+            [publishing.publications.maven]
+            from = "java"
+        "#},
+        indoc! {r#"
+            --- build.toml
+            plugins = ["maven-publish"]
+            [publishing]
+            repositories = [{ maven = { name = "my repo", url = "repo" } }]
+        "#},
+        indoc! {r#"
+            --- build.toml
+            plugins = ["maven-publish"]
+            [publishing.publications."my publication"]
+        "#},
+        indoc! {r#"
+            --- build.toml
+            plugins = ["maven-publish"]
+            [publishing]
+            repositories = [{ maven = "https://repo.example.org/releases" }]
+        "#},
+        indoc! {r#"
+            --- build.toml
+            plugins = ["maven-publish"]
+            [publishing.publications.maven]
+            [tasks.generatePomFileForMavenPublication]
+        "#},
+    ];
+    let out = fixtures.map(|fixture| render(fixture, "")).join("\n");
+    assert_fixture_snapshot!(fixtures.join("\n"), out);
+}

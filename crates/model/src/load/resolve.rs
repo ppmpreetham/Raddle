@@ -1,27 +1,34 @@
 use std::{
     borrow::Cow,
     collections::{BTreeMap, btree_map::Entry},
-    iter, mem,
+    mem,
 };
 
 use enum_map::EnumMap;
-use itertools::{Either, Itertools};
+use itertools::Itertools;
 use strum::IntoEnumIterator;
 use typed_index_collections::{TiSlice, TiVec};
 
 mod context;
 mod lifecycle;
+mod publishing;
+mod wiring;
 
 use context::Context;
+use publishing::PublishingTask;
+use wiring::wired;
 
 use super::{
-    Builtin, Compatibility, ConfigurationId, Configurations, Convention, FileSource, LoadError, LoadErrorKind, Path,
-    Plugin, ProjectId, Projects, Properties, ReferenceError, Relation, Scope, TaskId, TaskSpec, Tasks,
+    Action, Builtin, Compatibility, ConfigurationId, Configurations, Convention, FilePattern, FileSource, LoadError,
+    LoadErrorKind, Path, Plugin, ProjectId, Projects, Properties, PublicationId, Publish, ReferenceError, Relation,
+    RepositoryId, Scope, TaskId, TaskSpec, Tasks,
     apply::{self, TaskFiles},
-    config, dependency,
+    config,
+    dependency::{self, Publications},
     error::Source,
-    file::{self, Invalid, Reference, Relations, TaskFile, UnknownProperty, Unresolved},
+    file::{self, Invalid, Publishing, Reference, Relations, TaskFile, UnknownProperty, Unresolved},
     plugin::BaseFile,
+    task::Implementation,
 };
 
 type Column<T> = TiVec<TaskId, T>;
@@ -31,6 +38,7 @@ enum Draft {
     File,
     Builtin(Builtin),
     Rule(TaskId),
+    Publishing(PublishingTask),
 }
 
 type Slot = (Draft, Option<TaskFile>);
@@ -41,20 +49,23 @@ pub struct Declared {
     drafts: Column<Draft>,
     files: Vec<TaskFile>,
     archives: TiVec<ProjectId, Option<(BaseFile, Option<Compatibility>)>>,
+    publications: Publications,
 }
 
 pub fn declare(
     projects: &Projects,
     tasks: TiVec<ProjectId, TaskFiles>,
-    plugins: &TiSlice<ProjectId, Vec<Plugin>>,
+    publishing: Publishing<'_>,
     bases: TiVec<ProjectId, Option<(BaseFile, Compatibility)>>,
 ) -> Result<Declared, LoadError> {
+    let plugins = publishing.0;
+    let publications = file::publications(projects, publishing)?;
     let mut first = 0;
     let mut files = Vec::new();
     let (project, path, drafts) = tasks
         .into_iter_enumerated()
         .map(|(id, tasks)| {
-            let declared = declare_project(projects, id, tasks, &plugins[id], first)?;
+            let declared = declare_project(projects, (id, tasks), (&plugins[id], &publications), first)?;
             first += declared.len();
             Ok::<_, LoadError>(declared.into_iter().map(move |(path, slot)| (id, path, slot)))
         })
@@ -77,6 +88,7 @@ pub fn declare(
         drafts,
         files,
         archives,
+        publications,
     })
 }
 
@@ -93,15 +105,17 @@ impl Declared {
         (projects, properties): (&Projects, &Properties),
         configurations: &Configurations,
         sources: &mut TiVec<ProjectId, Option<Source>>,
-    ) -> Result<Tasks, LoadError> {
+    ) -> Result<(Tasks, Publications), LoadError> {
         let Self {
             project,
             path,
             drafts,
             files,
             archives,
+            publications,
         } = self;
         let mut files = files.into_iter();
+        let published = publishing::declared(&drafts);
         let (spec, mut relations): (Column<_>, Column<Relations>) = drafts
             .into_iter_enumerated()
             .map(|(task, draft)| {
@@ -122,6 +136,7 @@ impl Declared {
                         (spec, EnumMap::default())
                     }
                     Draft::Rule(target) => (TaskSpec::clean_rule(target), EnumMap::default()),
+                    Draft::Publishing(kind) => kind.spec(&publications, configurations, &published),
                     Draft::File => {
                         let file = files.next().expect("every file draft owns a task file");
                         file::split(file, &context).map_err(|invalid| {
@@ -152,18 +167,8 @@ impl Declared {
                 .map(|related| mem::take(&mut related[relation]))
                 .collect()
         });
-        Ok(Tasks::new(path, project, spec, relations))
+        Ok((Tasks::new(path, project, spec, relations), publications))
     }
-}
-
-fn wired(spec: &TaskSpec, configurations: &Configurations) -> impl Iterator<Item = TaskId> {
-    spec.inputs().chain(spec.sources()).flat_map(|source| match source {
-        FileSource::Pattern(_) => Either::Left(None.into_iter()),
-        FileSource::Outputs(task) => Either::Left(Some(*task).into_iter()),
-        FileSource::Configuration(configuration) => {
-            Either::Right(build_dependencies(configurations, *configuration).into_iter())
-        }
-    })
 }
 
 fn located_reference<T>(reference: &Reference, found: Result<T, ReferenceError>) -> Result<T, Unresolved> {
@@ -204,9 +209,8 @@ fn task(
 
 fn declare_project(
     projects: &Projects,
-    project: ProjectId,
-    tasks: TaskFiles,
-    plugins: &[Plugin],
+    (project, tasks): (ProjectId, TaskFiles),
+    (plugins, publications): (&[Plugin], &Publications),
     first: usize,
 ) -> Result<Vec<(Path, Slot)>, LoadError> {
     let mut declared = tasks
@@ -222,6 +226,7 @@ fn declare_project(
             Ok(())
         }
     })?;
+    publishing::declare(&mut declared, (publications, project), plugins)?;
     let declared = declared.into_iter().collect::<Vec<_>>();
     let rules = if plugins.iter().any(|plugin| plugin.applies(Convention::CleanRule)) {
         rules(&declared, first)
@@ -269,31 +274,4 @@ fn located(invalid: Invalid, task: &Path, src: Source) -> LoadError {
         Invalid::Reference(Unresolved { reason, span }) => LoadErrorKind::Reference { reason, src, span },
     }
     .into()
-}
-
-fn build_dependencies(configurations: &Configurations, id: ConfigurationId) -> Vec<TaskId> {
-    let mut seen = Vec::new();
-    let mut pending = vec![id];
-    let mut tasks = Vec::new();
-    while let Some(next) = pending.pop() {
-        if seen.contains(&next) {
-            continue;
-        }
-        seen.push(next);
-        configurations.dependencies(next).for_each(|dependency| {
-            if let dependency::Declared::Project(project, target, _) = dependency {
-                let targets = target.map_or_else(
-                    || Either::Right(configurations.variants(project)),
-                    |target| Either::Left(iter::once(target)),
-                );
-                targets.for_each(|target| {
-                    tasks.extend(configurations.artifacts(target));
-                    if configurations.get(target).is_transitive() {
-                        pending.push(target);
-                    }
-                });
-            }
-        });
-    }
-    tasks
 }

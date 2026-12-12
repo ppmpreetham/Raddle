@@ -61,7 +61,7 @@ pub fn run<'a>(build: &'a Build, job: Job, shared: Shared<'_, 'a>) -> Done<'a> {
         session: shared.session,
         previous,
     };
-    let result = check(&run, previous.filter(|_| !rerun), shared.files)
+    let result = check(&run, previous.filter(|_| !rerun && action.can_be_up_to_date()), shared.files)
         .and_then(|check| match check {
             Check::NoSource => fingerprint::clean(run.dir, previous).map(|cleaned| Execution {
                 outcome: if cleaned { Outcome::Executed } else { Outcome::NoSource },
@@ -134,7 +134,7 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
         && !rerun
         && cache::load(cache, key, shared.state, dir, spec.outputs(), task)?
     {
-        return record(run, inputs, Outcome::FromCache, shared.files);
+        return fingerprint::record((dir, spec), inputs, Outcome::FromCache, shared.files);
     }
     let did_work = match run.action {
         Action::Exec(command) => spawn(
@@ -152,10 +152,18 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
         Action::Delete(paths) => operations::delete(dir, paths)?,
         Action::Clean(target) => operations::delete(dir, build.tasks().spec(*target).outputs())?,
         Action::Copy { from, into } => operations::copy(dir, fingerprint::roots((build, session), dir, from)?, into)?,
-        Action::Zip { from, archive } | Action::Jar { from, archive } => {
+        Action::Zip { from, archive } | Action::Jar { from, archive, .. } => {
             let manifest = matches!(run.action, Action::Jar { .. });
             operations::zip(dir, fingerprint::roots((build, session), dir, from)?, archive, manifest)?
         }
+        Action::GenerateMavenPom {
+            publication,
+            destination,
+        } => raddle_publish::generate_pom(build, *publication, &dir.join(destination.as_ref())).map(|()| true)?,
+        Action::GenerateModuleMetadata { publication, output } => {
+            raddle_publish::generate_module(build, *publication, &dir.join(output.as_ref())).map(|()| true)?
+        }
+        Action::Publish(publish) => raddle_publish::publish(build, publish).map(|()| true)?,
         Action::JavaCompile(compile) => {
             fingerprint::clean(dir, run.previous)?;
             let (process, javac) = javac::command((build, session), dir, task.name().unwrap_or_default(), compile)?;
@@ -194,7 +202,7 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
         Action::CreateStartScripts(start) => scripts::write((build, session), (dir, run.previous), start)?,
     };
     let outcome = if did_work { Outcome::Executed } else { Outcome::UpToDate };
-    let execution = record(run, inputs, outcome, shared.files)?;
+    let execution = fingerprint::record((dir, spec), inputs, outcome, shared.files)?;
     if let (Some(cache), Entry::Stored(record)) = (cache, &execution.entry) {
         cache::store(cache, key, dir, &record.produced, task)?;
     }
@@ -284,16 +292,4 @@ fn read(reader: &mut impl Read, bytes: &mut [u8]) -> io::Result<usize> {
             read => return read,
         }
     }
-}
-
-fn record(run: &TaskRun, inputs: Hash, outcome: Outcome, files: &Mutex<Files>) -> Result<Execution, ActionError> {
-    let outputs = fingerprint::outputs(run.dir, run.spec, files)?;
-    Ok(Execution {
-        outcome,
-        entry: Entry::Stored(Record {
-            inputs: *inputs.as_bytes(),
-            outputs: *outputs.hash.as_bytes(),
-            produced: outputs.files,
-        }),
-    })
 }

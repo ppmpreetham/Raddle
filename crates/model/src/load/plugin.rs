@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use itertools::Itertools;
 use miette::SourceSpan;
 use serde::Deserialize;
@@ -5,7 +7,7 @@ use strum::{Display, EnumIter, EnumString};
 use toml::Spanned;
 
 use super::{
-    Catalog, CatalogPlugin, LoadErrorKind,
+    Catalog, CatalogPlugin, LoadError, LoadErrorKind,
     config::{
         ARCHIVE_NAME_SEPARATOR, BUILD_RULE_DESCRIPTION, CLEAN_RULE_DESCRIPTION, DEFAULT_STATUS, DISTS_DIRECTORY,
         INTEGRATION_STATUS, JAR_EXTENSION, LIBS_DIRECTORY,
@@ -87,6 +89,9 @@ pub(crate) enum Convention {
     CleanRule,
     IntegrationStatus,
     JvmEcosystem,
+    JavaComponent,
+    Publishing,
+    MavenPublications,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,13 +107,15 @@ pub(crate) enum Plugin {
     JvmEcosystem,
     Java,
     Application,
+    Publishing,
+    MavenPublish,
 }
 
 impl Plugin {
     pub(crate) const fn rules(self) -> &'static [&'static str] {
         match self {
             Self::Base => &[CLEAN_RULE_DESCRIPTION, BUILD_RULE_DESCRIPTION],
-            Self::JvmEcosystem | Self::Java | Self::Application => &[],
+            Self::JvmEcosystem | Self::Java | Self::Application | Self::Publishing | Self::MavenPublish => &[],
         }
     }
 
@@ -118,18 +125,33 @@ impl Plugin {
             Self::JvmEcosystem => &[Self::JvmEcosystem],
             Self::Java => &[Self::Base, Self::JvmEcosystem, Self::Java],
             Self::Application => &[Self::Base, Self::JvmEcosystem, Self::Java, Self::Application],
+            Self::Publishing => &[Self::Publishing],
+            Self::MavenPublish => &[Self::Publishing, Self::MavenPublish],
         }
     }
 
     pub(crate) const fn applies(self, convention: Convention) -> bool {
         match (self, convention) {
             (Self::Base, Convention::CleanRule | Convention::IntegrationStatus)
-            | (Self::JvmEcosystem, Convention::JvmEcosystem) => true,
-            (Self::Base, Convention::JvmEcosystem)
-            | (Self::JvmEcosystem, Convention::CleanRule | Convention::IntegrationStatus)
-            | (Self::Java | Self::Application, _) => false,
+            | (Self::JvmEcosystem, Convention::JvmEcosystem)
+            | (Self::Java, Convention::JavaComponent)
+            | (Self::Publishing, Convention::Publishing)
+            | (Self::MavenPublish, Convention::MavenPublications) => true,
+            (
+                Self::Base | Self::JvmEcosystem | Self::Java | Self::Application | Self::Publishing | Self::MavenPublish,
+                _,
+            ) => false,
         }
     }
+}
+
+pub fn extension(name: &str, span: Range<usize>, src: Source) -> LoadError {
+    LoadErrorKind::UnresolvedReference {
+        name: name.to_owned(),
+        src,
+        span: span.into(),
+    }
+    .into()
 }
 
 pub fn applying(mut applied: Vec<Plugin>, plugin: Plugin) -> Vec<Plugin> {

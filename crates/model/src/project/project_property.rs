@@ -136,6 +136,10 @@ fn shown<'a>(projects: &'a Projects, value: Value<'a>) -> impl Display {
     })
 }
 
+pub(crate) fn implicit_group(projects: &Projects, project: ProjectId) -> impl Display + '_ {
+    fmt::from_fn(move |f| group(f, projects, project))
+}
+
 fn group(f: &mut fmt::Formatter<'_>, projects: &Projects, project: ProjectId) -> fmt::Result {
     let Some(parent) = projects.parent(project) else {
         return Ok(());

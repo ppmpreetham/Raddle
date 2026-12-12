@@ -13,10 +13,28 @@ use raddle_model::{Action, Build, FileSource, Projects, TaskSpec};
 use walkdir::WalkDir;
 
 use super::{
-    ActionError,
+    ActionError, Outcome,
     config::STATE_DIR,
-    history::{FileHash, Files, Record},
+    history::{Entry, FileHash, Files, Record},
+    job::Execution,
 };
+
+pub fn record(
+    (dir, spec): (&Path, &TaskSpec),
+    inputs: Hash,
+    outcome: Outcome,
+    files: &Mutex<Files>,
+) -> Result<Execution, ActionError> {
+    let outputs = outputs(dir, spec, files)?;
+    Ok(Execution {
+        outcome,
+        entry: Entry::Stored(Record {
+            inputs: *inputs.as_bytes(),
+            outputs: *outputs.hash.as_bytes(),
+            produced: outputs.files,
+        }),
+    })
+}
 
 pub fn roots<'a>(
     (build, session): (&'a Build, &Session),
@@ -48,6 +66,9 @@ pub fn inputs(
 ) -> Result<Hash, ActionError> {
     let mut hasher = Hasher::new();
     action.hash(&mut Feed(&mut hasher));
+    if let Action::GenerateMavenPom { publication, .. } = action {
+        raddle_publish::pom(build, *publication)?.hash(&mut Feed(&mut hasher));
+    }
     hasher.update(&u64::try_from(spec.outputs().count()).unwrap_or(u64::MAX).to_le_bytes());
     spec.outputs().for_each(|pattern| word(&mut hasher, pattern.as_ref()));
     let base = build.projects().dir(Projects::ROOT);

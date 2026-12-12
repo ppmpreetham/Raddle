@@ -137,7 +137,11 @@ impl TypedProperties {
         let from = files(from, resolver)?;
         let action = |action| Implementation::Action(action);
         Ok(match task_type {
-            TaskType::DefaultTask => None,
+            TaskType::DefaultTask
+            | TaskType::GenerateMavenPom
+            | TaskType::GenerateModuleMetadata
+            | TaskType::PublishToMavenRepository
+            | TaskType::PublishToMavenLocal => None,
             TaskType::Exec => Some(command.map_or_else(
                 || missing(TaskProperty::Command),
                 |command| action(Action::Exec(command)),
@@ -165,6 +169,7 @@ impl TypedProperties {
                     Some(archive) => action(Action::Jar {
                         from,
                         archive: FilePattern::path(archive),
+                        classifier: archive_classifier,
                     }),
                 },
             ),

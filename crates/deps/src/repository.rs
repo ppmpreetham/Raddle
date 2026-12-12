@@ -26,6 +26,9 @@ use super::{
     error::{self, Broken, Failure, Location},
     version,
 };
+
+pub use local::location as maven_local;
+
 use content::Filters;
 use pattern::Tokens;
 use remote::Remote;

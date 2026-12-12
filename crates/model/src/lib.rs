@@ -12,15 +12,15 @@ mod project;
 mod resolution;
 mod task;
 
-pub use action::{Action, Command};
-pub use config::{RELEASE_FLAG, SEPARATOR};
+pub use action::{Action, Command, Publish};
+pub use config::{IDENTIFIER_PATTERN, RELEASE_FLAG, SEPARATOR};
 pub use dependency::{
     Addition, ArtifactSelection, AttributeRule, AttributeSchema, AttributeValue, CapabilityRequest, CapabilityRules,
-    ComponentDetails, ComponentRule, Configuration, Configurations, Content, ContentMatch, ContentSpec, Credentials,
-    Declared, DependencyRule, DependencyRules, Exclude, Exclusive, FileRules, IvyRepository, IvyRoot, MavenContent,
-    MetadataSource, Modification, Module, ModuleDependency, ModulePattern, Pick, PlatformCategory, PlatformOwner,
-    Repository, RichVersion, RuleDependency, RuleTarget, Substitute, Transform, TransformAction, VariantRule,
-    VersionConstraint,
+    Component, ComponentDetails, ComponentRule, Configuration, Configurations, Content, ContentMatch, ContentSpec,
+    Coordinates, Credentials, Declared, DependencyRule, DependencyRules, Exclude, Exclusive, FileRules, IvyRepository,
+    IvyRoot, MavenContent, MetadataSource, Modification, Module, ModuleDependency, ModulePattern, Pick,
+    PlatformCategory, PlatformOwner, Publication, Publications, PublishingRepository, Repository, RepositoryRoot,
+    RichVersion, RuleDependency, RuleTarget, Substitute, Transform, TransformAction, VariantRule, VersionConstraint,
 };
 pub use error::{CatalogError, LoadError, LoadErrorKind, MissingValue, NotationError, ReferenceError};
 pub(crate) use java::{Compatibility, JavaVersion};
@@ -47,6 +47,12 @@ pub struct TaskId(usize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
 pub struct ConfigurationId(usize);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
+pub struct PublicationId(usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
+pub struct RepositoryId(usize);
+
 #[derive(Debug)]
 pub struct Build {
     projects: Projects,
@@ -55,6 +61,7 @@ pub struct Build {
     strategies: Strategies,
     properties: Properties,
     toolchain: Option<Toolchain>,
+    publications: Publications,
 }
 
 impl Build {
@@ -95,5 +102,10 @@ impl Build {
             return None;
         };
         compile.language(self.toolchain.as_ref()?).map(Language::target_jvm)
+    }
+
+    #[must_use]
+    pub const fn publications(&self) -> &Publications {
+        &self.publications
     }
 }

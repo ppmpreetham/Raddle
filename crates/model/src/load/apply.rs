@@ -29,6 +29,7 @@ const fn fragment(plugin: Plugin) -> &'static str {
         Plugin::JvmEcosystem => include_str!("plugins/jvm-ecosystem.toml"),
         Plugin::Java => include_str!("plugins/java.toml"),
         Plugin::Application => include_str!("plugins/application.toml"),
+        Plugin::Publishing | Plugin::MavenPublish => "",
     }
 }
 
@@ -110,7 +111,10 @@ mod tests {
     fn built_in_plugins_parse() {
         assert!(Plugin::iter().all(|plugin| {
             toml::from_str::<Fragment>(fragment(plugin))
-                .is_ok_and(|parsed| plugin == Plugin::JvmEcosystem || !parsed.tasks.is_empty())
+                .is_ok_and(|parsed| {
+                    matches!(plugin, Plugin::JvmEcosystem | Plugin::Publishing | Plugin::MavenPublish)
+                        || !parsed.tasks.is_empty()
+                })
         }));
         assert!(
             [Feature::JavadocJar, Feature::SourcesJar]

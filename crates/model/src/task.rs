@@ -148,32 +148,29 @@ impl TaskSpec {
         }
     }
 
-    pub(crate) const fn clean_rule(target: TaskId) -> Self {
-        Self {
-            description: None,
-            group: None,
-            implementation: Some(Implementation::Action(Action::Clean(target))),
-            inputs: Vec::new(),
-            sources: Vec::new(),
-            outputs: Vec::new(),
-            destroys: Vec::new(),
-            enabled: true,
-            only_if: Vec::new(),
-            cacheable: false,
-            timeout: None,
-        }
+    pub(crate) fn clean_rule(target: TaskId) -> Self {
+        Self::generated((None, None), Some(Implementation::Action(Action::Clean(target))), true)
     }
 
     pub(crate) fn builtin_spec(builtin: Builtin, project: impl fmt::Display, has_children: bool) -> Self {
+        let named = (Some(builtin.description(project, has_children)), Some(Cow::Borrowed(HELP_GROUP)));
+        Self::generated(named, Some(Implementation::Builtin(builtin)), true)
+    }
+
+    pub(crate) fn generated(
+        (description, group): (Option<Cow<'static, str>>, Option<Cow<'static, str>>),
+        implementation: Option<Implementation>,
+        enabled: bool,
+    ) -> Self {
         Self {
-            description: Some(builtin.description(project, has_children)),
-            group: Some(Cow::Borrowed(HELP_GROUP)),
-            implementation: Some(Implementation::Builtin(builtin)),
+            description,
+            group,
+            implementation,
             inputs: Vec::new(),
             sources: Vec::new(),
             outputs: Vec::new(),
             destroys: Vec::new(),
-            enabled: true,
+            enabled,
             only_if: Vec::new(),
             cacheable: false,
             timeout: None,

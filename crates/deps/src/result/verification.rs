@@ -252,7 +252,7 @@ impl<'d> Verification<'d> {
         if declared.is_none() || checksums.clone().next().is_none() {
             return report(Problem::Missing);
         }
-        let Some(digest) = Kind::digests(path, checksums.clone().map(|(kind, _)| kind)) else {
+        let Ok(digest) = Kind::digests(path, checksums.clone().map(|(kind, _)| kind)) else {
             return report(Problem::Deleted);
         };
         checksums.for_each(|(kind, checksum)| {

@@ -1,9 +1,11 @@
 mod application;
 mod notation;
+mod publishing;
 mod split;
 
 pub use application::ApplicationFile;
 pub use notation::Unresolved;
+pub use publishing::{Publishing, PublishingFile, publications};
 pub use split::{Invalid, UnknownProperty, split};
 
 use application::Launching;
@@ -18,8 +20,11 @@ use serde::Deserialize;
 use toml::Spanned;
 
 use super::{
-    Action, Command, Compatibility, Compile, ConfigurationId, FilePattern, FileSource, Javadoc, Launch, ReferenceError,
-    Relation, StartScripts, TaskId, TaskSpec, config,
+    Action, Command, Compatibility, Compile, ConfigurationId, Convention, FilePattern, FileSource, Javadoc, Launch,
+    LoadError, LoadErrorKind, Plugin, ProjectId, Projects, Properties, ReferenceError, Relation, Repository, Scope,
+    StartScripts, TaskId, TaskSpec, config,
+    dependency::{Component, Identity, Publication, Publications, PublishingRepository, RepositoryRoot},
+    implicit_group,
     dependencies::{
         AttributesSchemaFile, ComponentFile, ConfigurationFile, DependencyNotation, ExclusiveFile, JavaFile,
         LockingFile, ModuleFile, RepositoryFile, TransformFile,
@@ -84,6 +89,7 @@ pub struct BuildFile {
     pub java: Option<Spanned<JavaFile>>,
     pub base: Option<Spanned<BaseFile>>,
     pub application: Option<Spanned<ApplicationFile>>,
+    pub publishing: Option<Spanned<PublishingFile>>,
 }
 
 pub trait Resolve {

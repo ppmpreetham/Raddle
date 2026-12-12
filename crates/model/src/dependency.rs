@@ -1,6 +1,7 @@
 mod catalog;
 mod configuration;
 mod module;
+mod publishing;
 mod repository;
 mod rules;
 mod version;
@@ -19,6 +20,8 @@ pub(crate) use catalog::{Catalog, CatalogPlugin, CatalogVersion, Library};
 pub(crate) use configuration::position;
 pub use configuration::{Configuration, Usage};
 pub use module::{CapabilityRequest, Exclude, Module, ModuleDependency};
+pub(crate) use publishing::Identity;
+pub use publishing::{Component, Coordinates, Publication, Publications, PublishingRepository, RepositoryRoot};
 pub use repository::{
     Content, ContentMatch, ContentSpec, Credentials, Exclusive, IvyRepository, IvyRoot, MavenContent, MetadataSource,
     Patterns, Repository,
@@ -30,7 +33,9 @@ pub use rules::{
 };
 pub use version::{RichVersion, VersionConstraint};
 
-use super::{ConfigurationId, FilePattern, NotationError, ProjectId, Projects, TaskId, config};
+use super::{
+    ConfigurationId, FilePattern, NotationError, ProjectId, Projects, PublicationId, RepositoryId, TaskId, config,
+};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Options {

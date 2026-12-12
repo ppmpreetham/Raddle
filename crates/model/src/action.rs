@@ -6,7 +6,9 @@ use std::{
 
 use serde::Deserialize;
 
-use super::{Compile, FilePattern, FileSource, Javadoc, Launch, StartScripts, TaskId, name::TaskType};
+use super::{
+    Compile, FilePattern, FileSource, Javadoc, Launch, PublicationId, RepositoryId, StartScripts, TaskId, name::TaskType,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "Vec<String>")]
@@ -52,6 +54,14 @@ impl TryFrom<Vec<String>> for Command {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Publish {
+    pub publication: PublicationId,
+    pub repository: Option<RepositoryId>,
+    pub pom: TaskId,
+    pub metadata: Option<TaskId>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Exec(Command),
@@ -68,11 +78,21 @@ pub enum Action {
     Jar {
         from: Vec<FileSource>,
         archive: FilePattern,
+        classifier: Option<String>,
     },
     JavaCompile(Compile),
     Javadoc(Javadoc),
     JavaExec(Launch, Vec<String>),
     CreateStartScripts(StartScripts),
+    GenerateMavenPom {
+        publication: PublicationId,
+        destination: FilePattern,
+    },
+    GenerateModuleMetadata {
+        publication: PublicationId,
+        output: FilePattern,
+    },
+    Publish(Publish),
 }
 
 impl Action {
@@ -81,7 +101,14 @@ impl Action {
             Self::Copy { from, .. } | Self::Zip { from, .. } | Self::Jar { from, .. } => from,
             Self::JavaCompile(compile) => &compile.source,
             Self::Javadoc(javadoc) => &javadoc.source,
-            Self::Exec(_) | Self::Clean(_) | Self::Delete(_) | Self::JavaExec(..) | Self::CreateStartScripts(_) => &[],
+            Self::Exec(_)
+            | Self::Clean(_)
+            | Self::Delete(_)
+            | Self::JavaExec(..)
+            | Self::CreateStartScripts(_)
+            | Self::GenerateMavenPom { .. }
+            | Self::GenerateModuleMetadata { .. }
+            | Self::Publish(_) => &[],
         }
     }
 
@@ -97,7 +124,10 @@ impl Action {
             | Self::Delete(_)
             | Self::Copy { .. }
             | Self::Zip { .. }
-            | Self::Jar { .. } => (&[], &[]),
+            | Self::Jar { .. }
+            | Self::GenerateMavenPom { .. }
+            | Self::GenerateModuleMetadata { .. }
+            | Self::Publish(_) => (&[], &[]),
         };
         classpath.iter().chain(processors)
     }
@@ -113,8 +143,12 @@ impl Action {
             | Self::Javadoc(Javadoc {
                 destination: output, ..
             })
-            | Self::CreateStartScripts(StartScripts { output, .. }) => Some(output),
-            Self::Exec(_) | Self::Clean(_) | Self::Delete(_) | Self::JavaExec(..) => None,
+            | Self::CreateStartScripts(StartScripts { output, .. })
+            | Self::GenerateMavenPom {
+                destination: output, ..
+            }
+            | Self::GenerateModuleMetadata { output, .. } => Some(output),
+            Self::Exec(_) | Self::Clean(_) | Self::Delete(_) | Self::JavaExec(..) | Self::Publish(_) => None,
         }
     }
 
@@ -129,8 +163,25 @@ impl Action {
             | Self::JavaCompile(_)
             | Self::Javadoc(_)
             | Self::JavaExec(..)
-            | Self::CreateStartScripts(_) => &[],
+            | Self::CreateStartScripts(_)
+            | Self::GenerateMavenPom { .. }
+            | Self::GenerateModuleMetadata { .. }
+            | Self::Publish(_) => &[],
         }
+    }
+
+    #[must_use]
+    pub fn classifier(&self) -> Option<&str> {
+        if let Self::Jar { classifier, .. } = self {
+            classifier.as_deref()
+        } else {
+            None
+        }
+    }
+
+    #[must_use]
+    pub const fn can_be_up_to_date(&self) -> bool {
+        !matches!(self, Self::GenerateModuleMetadata { .. })
     }
 
     pub(crate) const fn uses_jdk(&self) -> bool {
@@ -148,6 +199,10 @@ impl Action {
             Self::Javadoc(_) => TaskType::Javadoc,
             Self::JavaExec(..) => TaskType::JavaExec,
             Self::CreateStartScripts(_) => TaskType::CreateStartScripts,
+            Self::GenerateMavenPom { .. } => TaskType::GenerateMavenPom,
+            Self::GenerateModuleMetadata { .. } => TaskType::GenerateModuleMetadata,
+            Self::Publish(Publish { repository: None, .. }) => TaskType::PublishToMavenLocal,
+            Self::Publish(Publish { repository: Some(_), .. }) => TaskType::PublishToMavenRepository,
         }
     }
 }
@@ -157,11 +212,17 @@ impl Hash for Action {
         words(state, [<&str>::from(self.task_type())]);
         match self {
             Self::Exec(command) => command.hash(state),
-            Self::Clean(_) => {}
+            Self::Clean(_) | Self::Publish(_) => {}
+            Self::GenerateMavenPom {
+                destination: output, ..
+            }
+            | Self::GenerateModuleMetadata { output, .. } => words(state, [output]),
             Self::Delete(paths) => words(state, paths),
             Self::Copy { from, into: output }
             | Self::Zip { from, archive: output }
-            | Self::Jar { from, archive: output } => {
+            | Self::Jar {
+                from, archive: output, ..
+            } => {
                 sources(state, from);
                 words(state, [output]);
             }
