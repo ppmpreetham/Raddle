@@ -6,7 +6,7 @@ use roxmltree::Node;
 use super::{
     conf::{self, Conf, Context, Mapping},
     config::{IVY_DEFAULT_CONF, IVY_LIST_SEPARATOR, JAR_EXTENSION, WILDCARD},
-    descriptor::Exclude,
+    descriptor::{Exclude, IvyArtifact},
     error::IvyError,
 };
 
@@ -21,7 +21,7 @@ pub struct IvyDependency<'d> {
     pub transitive: bool,
     pub mapping: &'d [(&'d str, &'d str)],
     pub excludes: &'d [Scoped<'d, Exclude<'d>>],
-    pub artifacts: &'d [Scoped<'d, (Option<&'d str>, &'d str)>],
+    pub artifacts: &'d [Scoped<'d, IvyArtifact<'d>>],
 }
 
 pub struct Published<'d> {
@@ -204,8 +204,13 @@ pub fn dependency<'d>(node: Node<'d, '_>, context: &Context<'d>) -> Result<Optio
     };
     let artifacts = elements(node, "artifact").map(|artifact| {
         let kind = artifact.attribute("type").unwrap_or(JAR_EXTENSION);
-        let ext = artifact.attribute("ext").unwrap_or(kind);
-        ((classifier(artifact), ext), scope(arena, artifact))
+        let ivy = IvyArtifact {
+            name: artifact.attribute("name").unwrap_or(name),
+            kind,
+            ext: artifact.attribute("ext").unwrap_or(kind),
+            classifier: classifier(artifact),
+        };
+        (ivy, scope(arena, artifact))
     });
     Ok(Some(IvyDependency {
         group,

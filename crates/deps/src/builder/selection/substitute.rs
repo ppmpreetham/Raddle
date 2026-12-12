@@ -57,6 +57,8 @@ impl<'a> ResolveState<'a> {
                 let artifacts = match &substitution.artifacts {
                     ArtifactSelection::Kept => dependency.artifacts,
                     ArtifactSelection::Jar(classifier) => slice::from_ref(self.arena.alloc(Artifact {
+                        name: None,
+                        kind: None,
                         classifier: classifier.as_deref(),
                         extension: Some(JAR_EXTENSION),
                     })),

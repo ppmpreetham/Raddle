@@ -62,13 +62,14 @@ pub fn variant_files<'r>(
     }
     requested.try_for_each(|artifact| {
         let ext = artifact.extension.unwrap_or(JAR_EXTENSION);
+        let artifact_name = artifact.name.unwrap_or(module.name);
         let (separator, classifier) = artifact.classifier.map_or(("", ""), |classifier| ("-", classifier));
         let name =
-            bumpalo::format!(in resolution.arena(), "{}-{}{}{}.{}", module.name, version, separator, classifier, ext)
+            bumpalo::format!(in resolution.arena(), "{}-{}{}{}.{}", artifact_name, version, separator, classifier, ext)
                 .into_bump_str();
         let ivy = IvyArtifact {
-            name: module.name,
-            kind: ext,
+            name: artifact_name,
+            kind: artifact.kind.unwrap_or(ext),
             ext,
             classifier: artifact.classifier,
         };

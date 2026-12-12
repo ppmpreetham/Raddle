@@ -42,6 +42,8 @@ pub enum Target<'a> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Artifact<'a> {
+    pub name: Option<&'a str>,
+    pub kind: Option<&'a str>,
     pub classifier: Option<&'a str>,
     pub extension: Option<&'a str>,
 }

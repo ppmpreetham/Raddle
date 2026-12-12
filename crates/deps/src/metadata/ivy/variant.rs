@@ -99,9 +99,11 @@ fn dependency<'a>(arena: &'a Bump, dependency: &IvyDependency<'_>, from: &str, h
         },
         configuration: None,
         artifacts: ArenaVec::from_iter_in(
-            scoped(dependency.artifacts, hierarchy).map(|(classifier, extension)| Artifact {
-                classifier: classifier.map(|classifier| &*arena.alloc_str(classifier)),
-                extension: Some(arena.alloc_str(extension)),
+            scoped(dependency.artifacts, hierarchy).map(|artifact| Artifact {
+                name: Some(arena.alloc_str(artifact.name)),
+                kind: Some(arena.alloc_str(artifact.kind)),
+                classifier: artifact.classifier.map(|classifier| &*arena.alloc_str(classifier)),
+                extension: Some(arena.alloc_str(artifact.ext)),
             }),
             arena,
         )

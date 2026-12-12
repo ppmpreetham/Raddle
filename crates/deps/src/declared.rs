@@ -47,7 +47,12 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 configuration: None,
                 artifacts: single(
                     arena,
-                    artifact.map(|(classifier, extension)| Artifact { classifier, extension }),
+                    artifact.map(|(classifier, extension)| Artifact {
+                        name: None,
+                        kind: None,
+                        classifier,
+                        extension,
+                    }),
                 ),
                 transitive,
                 constraint: false,

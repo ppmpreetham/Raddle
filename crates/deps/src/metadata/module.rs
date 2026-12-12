@@ -101,6 +101,8 @@ impl<'a> Arena<'a> {
                 self.defined(selector.name, "name", at)?;
                 let kind = self.defined(selector.kind, "type", at)?;
                 Ok::<_, String>(Artifact {
+                    name: None,
+                    kind: None,
                     classifier: selector.classifier.map(|classifier| self.text(classifier)),
                     extension: Some(selector.extension.map_or(kind, |extension| self.text(extension))),
                 })

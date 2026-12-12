@@ -237,7 +237,7 @@ const DEPENDENCY_ARTIFACTS: &str = indoc! {r#"
       <dependencies>
         <dependency org="org" name="tools" rev="1.0" conf="default->default">
           <artifact name="tools" type="jar" e:classifier="api"/>
-          <artifact name="tools" type="jar" e:classifier="impl"/>
+          <artifact name="tools-extra" type="jar"/>
         </dependency>
       </dependencies>
     </ivy-module>
@@ -247,8 +247,8 @@ const DEPENDENCY_ARTIFACTS: &str = indoc! {r#"
     <ivy-module version="2.0"><info organisation="org" module="tools" revision="1.0"/></ivy-module>
     --- ivy-repo/org/tools/1.0/tools-1.0-api.jar
     api
-    --- ivy-repo/org/tools/1.0/tools-1.0-impl.jar
-    impl
+    --- ivy-repo/org/tools/1.0/tools-extra-1.0.jar
+    extra
     --- build.toml
     repositories = [{ ivy = "ivy-repo" }]
     [configurations.runtime]

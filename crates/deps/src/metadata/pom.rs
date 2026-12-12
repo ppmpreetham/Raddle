@@ -215,6 +215,8 @@ pub fn dependency<'a>(arena: &'a Bump, declared: &PomDependency) -> Dependency<'
         artifacts: single(
             arena,
             artifact_named.then(|| Artifact {
+                name: None,
+                kind: None,
                 classifier: classifier.map(|classifier| &*arena.alloc_str(classifier)),
                 extension: Some(arena.alloc_str(extension)),
             }),
