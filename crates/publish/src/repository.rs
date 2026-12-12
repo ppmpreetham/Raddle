@@ -7,7 +7,7 @@ use std::{
 };
 
 use raddle_deps::{Checksum, maven_local};
-use raddle_model::{Build, Coordinates, Publication, Publish, PublishingRepository, RepositoryRoot};
+use raddle_model::{Build, Publication, Publish, PublishingRepository, RepositoryRoot, TaskId};
 use roxmltree::Document;
 
 use super::{
@@ -17,7 +17,7 @@ use super::{
         SNAPSHOT, VERSION_SEPARATOR,
     },
     error::{Failure, PublishError},
-    metadata::{self, ModuleMetadata, Snapshot, SnapshotMetadata, Stamp},
+    metadata::{self, Metadata, Published, Snapshot, Stamp},
     validate, write,
 };
 
@@ -32,104 +32,28 @@ pub fn publish(build: &Build, publish: &Publish) -> Result<(), PublishError> {
     })
 }
 
-fn artifacts<'a>(build: &'a Build, publish: &Publish, publication: &'a Publication) -> Vec<Artifact<'a>> {
-    let tasks = build.tasks();
-    let generated = |task, extension| {
-        let dir = build.projects().dir(tasks.project(task));
-        tasks.spec(task).outputs().next().map(|pattern| Artifact {
-            file: dir.join(pattern.as_ref()),
-            extension,
-        })
-    };
-    let mut component = component::component_artifacts(build, publication);
-    let main = component::main_artifact(&component).map(|index| component.remove(index));
-    main.into_iter()
-        .chain(generated(publish.pom, POM_EXTENSION))
-        .chain(component)
-        .chain(publish.metadata.and_then(|task| generated(task, MODULE_EXTENSION)))
-        .collect()
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Target {
+    Local,
+    Remote,
 }
 
-fn deploy(
-    build: &Build,
-    publish: &Publish,
-    publication: &Publication,
-    repository: Option<&PublishingRepository>,
-) -> Result<(), Failure> {
-    let coordinates = publication.coordinates(build);
-    let artifacts = validate::publication(
-        publication.name(),
-        &coordinates,
-        artifacts(build, publish, publication),
-    )?;
-    let root = match repository.map(PublishingRepository::root) {
-        Some(RepositoryRoot::Directory(dir)) => Cow::Borrowed(dir.as_path()),
-        Some(RepositoryRoot::MavenLocal) | None => Cow::Owned(maven_local(build).map_err(Failure::MavenLocal)?),
-    };
-    let module = coordinates
-        .group
-        .split(GROUP_SEPARATOR)
-        .chain([coordinates.artifact])
-        .fold(root.into_owned(), |path, segment| path.join(segment));
-    let directory = module.join(coordinates.version);
-    let local = repository.is_none();
-    let layout = Layout {
-        coordinates: &coordinates,
-        local,
-        updated: SystemTime::now(),
-        metadata: if local { LOCAL_METADATA_FILE } else { METADATA_FILE },
-    };
-    let snapshot = is_snapshot(coordinates.version)
-        .then(|| layout.snapshot(&directory))
-        .transpose()?;
-    let value = match snapshot {
-        Some(Snapshot::Remote { build }) => Cow::Owned(coordinates.version.replace(
-            SNAPSHOT,
-            &format!("{}{VERSION_SEPARATOR}{build}", Stamp::snapshot(layout.updated)),
-        )),
-        Some(Snapshot::Local) | None => Cow::Borrowed(coordinates.version),
-    };
-    artifacts.iter().try_for_each(|artifact| {
-        let name = FileName {
-            artifact: coordinates.artifact,
-            version: &value,
-            extension: artifact.extension,
-        };
-        layout.put(&directory.join(name.to_string()), |out| {
-            io::copy(&mut File::open(&artifact.file)?, out).map(drop)
-        })
-    })?;
-    if let Some(snapshot) = snapshot {
-        let metadata = SnapshotMetadata {
-            group: &coordinates.group,
-            artifact: coordinates.artifact,
-            version: coordinates.version,
-            value: &value,
-            snapshot,
-            extensions: artifacts.iter().map(|artifact| artifact.extension).collect(),
-            updated: layout.updated,
-        };
-        layout.put(&directory.join(layout.metadata), |out| write!(out, "{metadata}"))?;
+impl Target {
+    const fn metadata(self) -> &'static str {
+        match self {
+            Self::Local => LOCAL_METADATA_FILE,
+            Self::Remote => METADATA_FILE,
+        }
     }
-    layout.module(&module.join(layout.metadata), snapshot.is_some())
-}
 
-struct Layout<'a> {
-    coordinates: &'a Coordinates<'a>,
-    local: bool,
-    updated: SystemTime,
-    metadata: &'static str,
-}
-
-impl Layout<'_> {
-    fn put(&self, path: &Path, content: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>) -> Result<(), Failure> {
+    fn put(self, path: &Path, content: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>) -> Result<(), Failure> {
         write(path, content)?;
-        if self.local {
+        if self == Self::Local {
             return Ok(());
         }
-        let digests = Checksum::digests(path, CHECKSUMS.into_iter()).ok_or_else(|| Failure::Read {
+        let digests = Checksum::digests(path, CHECKSUMS.into_iter()).map_err(|source| Failure::Read {
             path: path.to_path_buf(),
-            source: io::ErrorKind::NotFound.into(),
+            source,
         })?;
         CHECKSUMS.into_iter().try_for_each(|kind| {
             digests(kind).map_or(Ok(()), |digest| {
@@ -138,11 +62,11 @@ impl Layout<'_> {
         })
     }
 
-    fn snapshot(&self, directory: &Path) -> Result<Snapshot, Failure> {
-        if self.local {
+    fn snapshot(self, directory: &Path) -> Result<Snapshot, Failure> {
+        if self == Self::Local {
             return Ok(Snapshot::Local);
         }
-        let path = directory.join(self.metadata);
+        let path = directory.join(self.metadata());
         let text = existing(&path)?;
         let build = parse(&path, text.as_deref())?
             .as_ref()
@@ -152,39 +76,86 @@ impl Layout<'_> {
             .map_or(1, |number| number + 1);
         Ok(Snapshot::Remote { build })
     }
-
-    fn module(&self, path: &Path, snapshot: bool) -> Result<(), Failure> {
-        let text = existing(path)?;
-        let document = parse(path, text.as_deref())?;
-        let versioning = document.as_ref().and_then(metadata::versioning);
-        let version = self.coordinates.version;
-        let mut versions = versioning.into_iter().flat_map(metadata::versions).collect::<Vec<_>>();
-        if !versions.contains(&version) {
-            versions.push(version);
-        }
-        let metadata = ModuleMetadata {
-            group: &self.coordinates.group,
-            artifact: self.coordinates.artifact,
-            latest: version,
-            release: if snapshot {
-                versioning.and_then(|node| metadata::child(node, "release"))
-            } else {
-                Some(version)
-            },
-            versions,
-            updated: self.updated,
-        };
-        self.put(path, |out| write!(out, "{metadata}"))
-    }
 }
 
-fn is_snapshot(version: &str) -> bool {
-    version
-        .len()
-        .checked_sub(SNAPSHOT.len())
-        .and_then(|start| version.get(start..))
-        .is_some_and(|suffix| suffix.eq_ignore_ascii_case(SNAPSHOT))
-        || component::is_timestamped(version)
+fn generated(build: &Build, task: TaskId, extension: &'static str) -> impl Iterator<Item = Artifact<'_>> {
+    component::task_artifacts(build, task).map(move |artifact| Artifact { extension, ..artifact })
+}
+
+fn deploy(
+    build: &Build,
+    publish: &Publish,
+    publication: &Publication,
+    repository: Option<&PublishingRepository>,
+) -> Result<(), Failure> {
+    let coordinates = publication.coordinates(build);
+    let mut artifacts = component::component_artifacts(build, publication);
+    let (main, pom) = (component::main_artifact(&artifacts), artifacts.len());
+    artifacts.extend(generated(build, publish.pom, POM_EXTENSION));
+    artifacts.extend(publish.metadata.into_iter().flat_map(|task| generated(build, task, MODULE_EXTENSION)));
+    let artifacts = validate::publication(publication.name(), &coordinates, artifacts)?;
+    let target = if repository.is_some() { Target::Remote } else { Target::Local };
+    let root = match repository.map(PublishingRepository::root) {
+        Some(RepositoryRoot::Directory(dir)) => Cow::Borrowed(dir.as_path()),
+        Some(RepositoryRoot::MavenLocal) | None => Cow::Owned(maven_local(build).map_err(Failure::MavenLocal)?),
+    };
+    let mut module = root.into_owned();
+    coordinates.group.split(GROUP_SEPARATOR).for_each(|segment| module.push(segment));
+    module.push(coordinates.artifact);
+    let directory = module.join(coordinates.version);
+    let updated = SystemTime::now();
+    let snapshot = component::is_snapshot(coordinates.version)
+        .then(|| target.snapshot(&directory))
+        .transpose()?;
+    let value = match snapshot {
+        Some(Snapshot::Remote { build }) => Cow::Owned(coordinates.version.replace(
+            SNAPSHOT,
+            &format!("{}{VERSION_SEPARATOR}{build}", Stamp::snapshot(updated)),
+        )),
+        Some(Snapshot::Local) | None => Cow::Borrowed(coordinates.version),
+    };
+    let others = (0..artifacts.len()).filter(|&index| Some(index) != main && index != pom);
+    main.into_iter()
+        .chain([pom])
+        .chain(others)
+        .filter_map(|index| artifacts.get(index))
+        .try_for_each(|artifact| {
+            let mut source = File::open(&artifact.file).map_err(|source| Failure::Read {
+                path: artifact.file.as_path().to_path_buf(),
+                source,
+            })?;
+            let name = FileName {
+                artifact: coordinates.artifact,
+                version: &value,
+                classifier: artifact.classifier,
+                extension: artifact.extension,
+            };
+            target.put(&directory.join(name.to_string()), |out| io::copy(&mut source, out).map(drop))
+        })?;
+    let record = |path: &Path, existing, published| {
+        let metadata = Metadata {
+            group: &coordinates.group,
+            artifact: coordinates.artifact,
+            version: coordinates.version,
+            updated,
+            existing,
+            release: snapshot.is_none(),
+            published,
+        };
+        target.put(path, |out| write!(out, "{metadata}"))
+    };
+    if let Some(snapshot) = snapshot {
+        let published = Published {
+            snapshot,
+            value: &value,
+            artifacts: &artifacts,
+        };
+        record(&directory.join(target.metadata()), None, Some(published))?;
+    }
+    let path = module.join(target.metadata());
+    let text = existing(&path)?;
+    let document = parse(&path, text.as_deref())?;
+    record(&path, document.as_ref().and_then(metadata::versioning), None)
 }
 
 fn existing(path: &Path) -> Result<Option<String>, Failure> {

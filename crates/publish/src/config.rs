@@ -48,4 +48,6 @@ pub(crate) const ARTIFACT_ID: &str = "artifactId";
 pub(crate) const GROUP_ID: &str = "groupId";
 pub(crate) const VERSION_FIELD: &str = "version";
 pub(crate) const EXTENSION_FIELD: &str = "artifact extension";
+pub(crate) const CLASSIFIER_FIELD: &str = "artifact classifier";
+pub(crate) const NULL: &str = "null";
 pub(crate) const FORBIDDEN_IN_FILE_NAME: [char; 2] = ['\\', '/'];

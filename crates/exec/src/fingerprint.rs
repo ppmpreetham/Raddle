@@ -1,7 +1,7 @@
 use std::{
     fs::{self, File},
     hash::{self, Hash as _},
-    io::{self, ErrorKind, Write},
+    io::{self, ErrorKind},
     path::{Component, Path, PathBuf},
 };
 
@@ -48,13 +48,8 @@ pub fn inputs(
 ) -> Result<Hash, ActionError> {
     let mut hasher = Hasher::new();
     action.hash(&mut Feed(&mut hasher));
-    if let Action::GenerateMavenPom {
-        publication,
-        destination,
-    } = action
-    {
-        let pom = raddle_publish::pom(build, *publication)?;
-        write!(hasher, "{pom}").map_err(|source| unreadable(dir.join(destination.as_ref()), source))?;
+    if let Action::GenerateMavenPom { publication, .. } = action {
+        raddle_publish::pom(build, *publication)?.hash(&mut Feed(&mut hasher));
     }
     hasher.update(&u64::try_from(spec.outputs().count()).unwrap_or(u64::MAX).to_le_bytes());
     spec.outputs().for_each(|pattern| word(&mut hasher, pattern.as_ref()));

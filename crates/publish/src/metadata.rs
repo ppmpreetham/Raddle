@@ -3,11 +3,16 @@ use std::{
     time::SystemTime,
 };
 
+use raddle_deps::xml_children;
 use roxmltree::{Document, Node};
 
 use super::{
-    config::{METADATA_MODEL_VERSION, STAMP_SEPARATOR, TIME_DESIGNATOR, XML_DECLARATION},
-    xml::{nested, text},
+    component::Artifact,
+    config::{
+        ARTIFACT_ID, GROUP_ID, METADATA_MODEL_VERSION, STAMP_SEPARATOR, TIME_DESIGNATOR, VERSION_FIELD,
+        XML_DECLARATION,
+    },
+    xml::{nested, text, value},
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -58,62 +63,24 @@ impl Display for Stamp {
 }
 
 pub fn versioning<'a, 'i>(document: &'a Document<'i>) -> Option<Node<'a, 'i>> {
-    document
-        .root_element()
-        .children()
-        .find(|node| node.has_tag_name("versioning"))
+    xml_children(document.root_element(), "versioning").next()
 }
 
-pub fn child<'a>(node: Node<'a, '_>, name: &str) -> Option<&'a str> {
-    node.children()
-        .find(|child| child.has_tag_name(name))
-        .and_then(|child| child.text())
+fn child<'a>(node: Node<'a, '_>, name: &'static str) -> Option<&'a str> {
+    xml_children(node, name).next().and_then(|child| child.text())
 }
 
-pub fn versions<'a>(versioning: Node<'a, '_>) -> impl Iterator<Item = &'a str> {
-    versioning
-        .children()
-        .filter(|node| node.has_tag_name("versions"))
-        .flat_map(|versions| versions.children())
-        .filter(|node| node.has_tag_name("version"))
-        .filter_map(|version| version.text())
+fn nodes<'a, 'i>(node: Option<Node<'a, 'i>>, path: [&'static str; 2]) -> impl Iterator<Item = Node<'a, 'i>> {
+    node.into_iter()
+        .flat_map(move |node| xml_children(node, path[0]))
+        .flat_map(move |node| xml_children(node, path[1]))
 }
 
 pub fn build_number(versioning: Node<'_, '_>) -> Option<u32> {
-    versioning
-        .children()
-        .find(|node| node.has_tag_name("snapshot"))
+    xml_children(versioning, "snapshot")
+        .next()
         .and_then(|snapshot| child(snapshot, "buildNumber"))
         .and_then(|number| number.trim().parse().ok())
-}
-
-pub struct ModuleMetadata<'a> {
-    pub group: &'a str,
-    pub artifact: &'a str,
-    pub latest: &'a str,
-    pub release: Option<&'a str>,
-    pub versions: Vec<&'a str>,
-    pub updated: SystemTime,
-}
-
-impl Display for ModuleMetadata<'_> {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "{XML_DECLARATION}\n<metadata>")?;
-        text(f, 1, "groupId", self.group)?;
-        text(f, 1, "artifactId", self.artifact)?;
-        nested(f, 1, "versioning", |f| {
-            text(f, 2, "latest", self.latest)?;
-            self.release
-                .map_or(Ok(()), |release| text(f, 2, "release", release))?;
-            nested(f, 2, "versions", |f| {
-                self.versions
-                    .iter()
-                    .try_for_each(|version| text(f, 3, "version", version))
-            })?;
-            text(f, 2, "lastUpdated", Stamp::updated(self.updated))
-        })?;
-        f.write_str("\n</metadata>")
-    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -122,44 +89,99 @@ pub enum Snapshot {
     Local,
 }
 
-pub struct SnapshotMetadata<'a> {
+pub struct Published<'a> {
+    pub snapshot: Snapshot,
+    pub value: &'a str,
+    pub artifacts: &'a [Artifact<'a>],
+}
+
+pub struct Metadata<'a, 'd, 'i> {
     pub group: &'a str,
     pub artifact: &'a str,
     pub version: &'a str,
-    pub value: &'a str,
-    pub snapshot: Snapshot,
-    pub extensions: Vec<&'a str>,
     pub updated: SystemTime,
+    pub existing: Option<Node<'d, 'i>>,
+    pub release: bool,
+    pub published: Option<Published<'a>>,
 }
 
-impl Display for SnapshotMetadata<'_> {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{XML_DECLARATION}\n<metadata modelVersion=\"{METADATA_MODEL_VERSION}\">"
-        )?;
-        text(f, 1, "groupId", self.group)?;
-        text(f, 1, "artifactId", self.artifact)?;
-        text(f, 1, "version", self.version)?;
-        nested(f, 1, "versioning", |f| {
-            nested(f, 2, "snapshot", |f| match self.snapshot {
-                Snapshot::Remote { build } => {
-                    text(f, 3, "timestamp", Stamp::snapshot(self.updated))?;
-                    text(f, 3, "buildNumber", build)
-                }
-                Snapshot::Local => text(f, 3, "localCopy", true),
+impl Metadata<'_, '_, '_> {
+    fn module(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let existing = |name| self.existing.and_then(|node| child(node, name));
+        text(f, 2, "latest", self.version)?;
+        if let Some(release) = Some(self.version).filter(|_| self.release).or_else(|| existing("release")) {
+            text(f, 2, "release", release)?;
+        }
+        if let Some(snapshot) = self.existing.and_then(|node| xml_children(node, "snapshot").next()) {
+            nested(f, 2, "snapshot", |f| {
+                ["timestamp", "buildNumber", "localCopy"]
+                    .into_iter()
+                    .try_for_each(|name| child(snapshot, name).map_or(Ok(()), |found| text(f, 3, name, found)))
             })?;
-            text(f, 2, "lastUpdated", Stamp::updated(self.updated))?;
-            nested(f, 2, "snapshotVersions", |f| {
-                self.extensions.iter().try_for_each(|extension| {
-                    nested(f, 3, "snapshotVersion", |f| {
-                        text(f, 4, "extension", extension)?;
-                        text(f, 4, "value", self.value)?;
-                        text(f, 4, "updated", Stamp::updated(self.updated))
-                    })
+        }
+        let versions = || nodes(self.existing, ["versions", "version"]).filter_map(|node| node.text());
+        let added = !versions().any(|known| known == self.version);
+        nested(f, 2, "versions", |f| {
+            versions()
+                .chain(added.then_some(self.version))
+                .try_for_each(|version| text(f, 3, VERSION_FIELD, version))
+        })?;
+        value(f, 2, "lastUpdated", Stamp::updated(self.updated))?;
+        let mut kept = nodes(self.existing, ["snapshotVersions", "snapshotVersion"]).peekable();
+        if kept.peek().is_none() {
+            return Ok(());
+        }
+        nested(f, 2, "snapshotVersions", |f| {
+            kept.try_for_each(|node| {
+                nested(f, 3, "snapshotVersion", |f| {
+                    ["classifier", "extension", "value", "updated"]
+                        .into_iter()
+                        .try_for_each(|name| child(node, name).map_or(Ok(()), |found| text(f, 4, name, found)))
                 })
             })
+        })
+    }
+
+    fn snapshot(&self, f: &mut Formatter<'_>, published: &Published<'_>) -> fmt::Result {
+        nested(f, 2, "snapshot", |f| match published.snapshot {
+            Snapshot::Remote { build } => {
+                value(f, 3, "timestamp", Stamp::snapshot(self.updated))?;
+                value(f, 3, "buildNumber", build)
+            }
+            Snapshot::Local => value(f, 3, "localCopy", true),
         })?;
-        f.write_str("\n</metadata>")
+        value(f, 2, "lastUpdated", Stamp::updated(self.updated))?;
+        nested(f, 2, "snapshotVersions", |f| {
+            published.artifacts.iter().try_for_each(|artifact| {
+                nested(f, 3, "snapshotVersion", |f| {
+                    if let Some(classifier) = artifact.classifier.filter(|classifier| !classifier.is_empty()) {
+                        text(f, 4, "classifier", classifier)?;
+                    }
+                    text(f, 4, "extension", artifact.extension)?;
+                    text(f, 4, "value", published.value)?;
+                    value(f, 4, "updated", Stamp::updated(self.updated))
+                })
+            })
+        })
+    }
+}
+
+impl Display for Metadata<'_, '_, '_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(XML_DECLARATION)?;
+        match &self.published {
+            Some(_) => write!(f, "\n<metadata modelVersion=\"{METADATA_MODEL_VERSION}\">")?,
+            None => f.write_str("\n<metadata>")?,
+        }
+        text(f, 1, GROUP_ID, self.group)?;
+        text(f, 1, ARTIFACT_ID, self.artifact)?;
+        if self.published.is_some() {
+            text(f, 1, VERSION_FIELD, self.version)?;
+        }
+        nested(f, 1, "versioning", |f| match &self.published {
+            Some(published) => self.snapshot(f, published),
+            None => self.module(f),
+        })?;
+        f.write_str("\n</metadata>\n")
     }
 }

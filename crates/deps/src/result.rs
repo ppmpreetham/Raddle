@@ -15,3 +15,4 @@ pub use insight::{Entry, Header, Insight, Requested, Row, Section, Variant};
 pub use locking::{Lock, check, load};
 pub use required::ResolveError;
 pub use verification::{Digest, Kind as Checksum, Session};
+pub use xml::{Escaped, children};

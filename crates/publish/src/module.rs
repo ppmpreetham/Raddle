@@ -6,12 +6,12 @@ use raddle_model::{Build, CapabilityRequest, Coordinates, Declared, PublicationI
 use super::{
     component::{self, Artifact, Excludes, FileName, Variant},
     config::{
-        CHECKSUMS, DEFAULT_TYPE, FORMAT_VERSION, INTEGRATION_STATUS, RADDLE_VERSION, RELEASE_STATUS, SNAPSHOT,
+        CHECKSUMS, DEFAULT_TYPE, FORMAT_VERSION, INTEGRATION_STATUS, RADDLE_VERSION, RELEASE_STATUS,
     },
     error::Failure,
     json::{
         ArtifactSelector, Attributes, Capability, Constraint, CreatedBy, Creator, Dependency, File, Identity,
-        LocalVariant, Module, Status, ThirdParty, Version,
+        LocalVariant, Module, Rejects, Status, ThirdParty, Version,
     },
 };
 
@@ -27,7 +27,7 @@ impl<'a> Module<'a> {
             artifact,
             version,
         } = coordinates;
-        let integration = version.ends_with(SNAPSHOT) || component::is_timestamped(version);
+        let integration = component::is_integration(version);
         Ok(Self {
             format_version: FORMAT_VERSION,
             component: Identity {
@@ -129,7 +129,7 @@ fn dependency<'a>(build: &'a Build, declared: Declared<'a>) -> Result<Option<Dep
                     strictly: None,
                     requires: Some(version),
                     prefers: None,
-                    rejects: Vec::new(),
+                    rejects: None,
                 }),
                 excludes: Excludes::Listed(&[]),
                 attributes: Attributes(&[]),
@@ -156,9 +156,9 @@ fn constraint(declared: Declared<'_>) -> Option<Constraint<'_>> {
 }
 
 fn version(constraint: &VersionConstraint) -> Option<Version<'_>> {
-    let (required, preferred, strict, rejected) = constraint.parts();
-    let rejects = rejected.collect::<Vec<_>>();
-    if [required, preferred, strict].iter().all(|part| part.is_empty()) && rejects.is_empty() {
+    let (required, preferred, strict, mut rejected) = constraint.parts();
+    let rejects = rejected.next().is_some().then_some(Rejects(constraint));
+    if [required, preferred, strict].iter().all(|part| part.is_empty()) && rejects.is_none() {
         return None;
     }
     let requires = Some(if strict.is_empty() { required } else { strict }).filter(|version| !version.is_empty());
@@ -170,10 +170,17 @@ fn version(constraint: &VersionConstraint) -> Option<Version<'_>> {
     })
 }
 
-fn file<'a>(coordinates: &Coordinates<'a>, Artifact { file, extension }: Artifact<'a>) -> Result<File<'a>, Failure> {
+fn file<'a>(
+    coordinates: &Coordinates<'a>,
+    Artifact {
+        file,
+        extension,
+        classifier,
+    }: Artifact<'a>,
+) -> Result<File<'a>, Failure> {
     let measured = fs::metadata(&file).and_then(|metadata| {
-        let digests = Checksum::digests(&file, CHECKSUMS.into_iter()).ok_or(io::ErrorKind::NotFound)?;
-        let digest = |kind| digests(kind).ok_or(io::ErrorKind::InvalidData);
+        let digests = Checksum::digests(&file, CHECKSUMS.into_iter())?;
+        let digest = |kind| digests(kind).ok_or(io::ErrorKind::Unsupported);
         Ok((
             metadata.len(),
             [
@@ -188,6 +195,7 @@ fn file<'a>(coordinates: &Coordinates<'a>, Artifact { file, extension }: Artifac
     let name = FileName {
         artifact: coordinates.artifact,
         version: coordinates.version,
+        classifier,
         extension,
     };
     Ok(File {

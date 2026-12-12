@@ -1,6 +1,7 @@
-use std::{borrow::Cow, fmt};
+use std::borrow::Cow;
 
 use enum_map::EnumMap;
+use raddle_text::capitalized;
 
 use super::{
     Action, Configurations, FilePattern, Implementation, ProjectId, PublicationId, Publications, Publish, Relation,
@@ -8,8 +9,10 @@ use super::{
     config::{MODULE_FILE, POM_FILE, PUBLICATIONS_DIRECTORY, PUBLISH_GROUP, PUBLISH_LOCAL_TASK, PUBLISH_TASK},
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PublishingTask {
+    Lifecycle(ProjectId),
+    LocalLifecycle(ProjectId),
     Pom(PublicationId),
     Metadata(PublicationId),
     Local(PublicationId),
@@ -18,78 +21,91 @@ pub enum PublishingTask {
 }
 
 impl PublishingTask {
-    pub fn of(publications: &Publications, project: ProjectId) -> impl Iterator<Item = Self> {
-        let repositories = publications.repositories_of(project);
-        let lifecycle = repositories.clone().map(Self::Repository);
-        publications
-            .of(project)
-            .flat_map(move |publication| {
+    pub fn of(
+        publications: &Publications,
+        project: ProjectId,
+        (publishing, maven): (bool, bool),
+    ) -> impl Iterator<Item = Self> {
+        let lifecycle = [
+            publishing.then_some(Self::Lifecycle(project)),
+            maven.then_some(Self::LocalLifecycle(project)),
+        ];
+        let repositories = publications
+            .repositories_of(project)
+            .filter(move |_| maven)
+            .map(Self::Repository);
+        lifecycle
+            .into_iter()
+            .flatten()
+            .chain(repositories)
+            .chain(publications.of(project).flat_map(move |publication| {
                 [Self::Pom(publication), Self::Metadata(publication), Self::Local(publication)]
                     .into_iter()
                     .chain(
-                        repositories
-                            .clone()
+                        publications
+                            .repositories_of(project)
                             .map(move |repository| Self::Remote(publication, repository)),
                     )
-            })
-            .chain(lifecycle)
+            }))
     }
 
-    pub fn name(self, publications: &Publications) -> String {
+    pub fn name(self, publications: &Publications) -> Cow<'static, str> {
         let publication = |id| capitalized(publications.get(id).name());
         let repository = |id| capitalized(publications.repository(id).name());
         match self {
-            Self::Pom(id) => format!("generatePomFileFor{}Publication", publication(id)),
-            Self::Metadata(id) => format!("generateMetadataFileFor{}Publication", publication(id)),
-            Self::Local(id) => format!("publish{}PublicationToMavenLocal", publication(id)),
-            Self::Remote(id, target) => format!(
+            Self::Lifecycle(_) => Cow::Borrowed(PUBLISH_TASK),
+            Self::LocalLifecycle(_) => Cow::Borrowed(PUBLISH_LOCAL_TASK),
+            Self::Pom(id) => Cow::Owned(format!("generatePomFileFor{}Publication", publication(id))),
+            Self::Metadata(id) => Cow::Owned(format!("generateMetadataFileFor{}Publication", publication(id))),
+            Self::Local(id) => Cow::Owned(format!("publish{}PublicationToMavenLocal", publication(id))),
+            Self::Remote(id, target) => Cow::Owned(format!(
                 "publish{}PublicationTo{}Repository",
                 publication(id),
                 repository(target)
-            ),
-            Self::Repository(target) => format!("publishAllPublicationsTo{}Repository", repository(target)),
+            )),
+            Self::Repository(target) => {
+                Cow::Owned(format!("publishAllPublicationsTo{}Repository", repository(target)))
+            }
         }
     }
 
-    fn description(self, publications: &Publications) -> String {
+    fn description(self, publications: &Publications) -> Cow<'static, str> {
         let publication = |id| publications.get(id).name();
         let repository = |id| publications.repository(id).name();
         match self {
-            Self::Pom(id) => format!("Generates the Maven POM file for publication '{}'.", publication(id)),
-            Self::Metadata(id) => format!("Generates the Gradle metadata file for publication '{}'.", publication(id)),
-            Self::Local(id) => format!(
+            Self::Lifecycle(_) => Cow::Borrowed("Publishes all publications produced by this project."),
+            Self::LocalLifecycle(_) => Cow::Borrowed(
+                "Publishes all Maven publications produced by this project to the local Maven cache.",
+            ),
+            Self::Pom(id) => Cow::Owned(format!(
+                "Generates the Maven POM file for publication '{}'.",
+                publication(id)
+            )),
+            Self::Metadata(id) => Cow::Owned(format!(
+                "Generates the Gradle metadata file for publication '{}'.",
+                publication(id)
+            )),
+            Self::Local(id) => Cow::Owned(format!(
                 "Publishes Maven publication '{}' to the local Maven repository.",
                 publication(id)
-            ),
-            Self::Remote(id, target) => format!(
+            )),
+            Self::Remote(id, target) => Cow::Owned(format!(
                 "Publishes Maven publication '{}' to Maven repository '{}'.",
                 publication(id),
                 repository(target)
-            ),
-            Self::Repository(target) => format!(
+            )),
+            Self::Repository(target) => Cow::Owned(format!(
                 "Publishes all Maven publications produced by this project to the {} repository.",
                 repository(target)
-            ),
+            )),
         }
-    }
-
-    pub fn dependents(self, publications: &Publications) -> impl Iterator<Item = Cow<'static, str>> {
-        let names = match self {
-            Self::Local(_) => [Some(Cow::Borrowed(PUBLISH_LOCAL_TASK)), None],
-            Self::Remote(_, target) => [
-                Some(Cow::Borrowed(PUBLISH_TASK)),
-                Some(Cow::Owned(Self::Repository(target).name(publications))),
-            ],
-            Self::Pom(_) | Self::Metadata(_) | Self::Repository(_) => [None, None],
-        };
-        names.into_iter().flatten()
     }
 
     pub fn spec(
         self,
         publications: &Publications,
         configurations: &Configurations,
-        named: impl Fn(&str) -> Option<TaskId>,
+        task: impl Fn(Self) -> Option<TaskId>,
     ) -> (TaskSpec, Relations) {
         let file = |id: PublicationId, name: &str| {
             FilePattern::path(format!("{PUBLICATIONS_DIRECTORY}/{}/{name}", publications.get(id).name()))
@@ -102,7 +118,7 @@ impl PublishingTask {
                 .flat_map(move |component| component.variants(configurations, publication.project()))
                 .flat_map(move |variant| configurations.artifacts(variant))
         };
-        let declared = |kind: Self| named(&kind.name(publications)).expect("publication tasks are declared together");
+        let declared = |kind: Self| task(kind).expect("publication tasks are declared together");
         let publish = |publication: PublicationId, repository: Option<RepositoryId>| {
             let publish = Publish {
                 publication,
@@ -121,6 +137,33 @@ impl PublishingTask {
             )
         };
         let (action, enabled, depends_on) = match self {
+            Self::Lifecycle(project) => (
+                None,
+                true,
+                publications
+                    .of(project)
+                    .flat_map(move |publication| {
+                        publications
+                            .repositories_of(project)
+                            .map(move |repository| Self::Remote(publication, repository))
+                    })
+                    .filter_map(&task)
+                    .collect(),
+            ),
+            Self::LocalLifecycle(project) => (
+                None,
+                true,
+                publications.of(project).map(Self::Local).filter_map(&task).collect(),
+            ),
+            Self::Repository(target) => (
+                None,
+                true,
+                publications
+                    .of(publications.repository(target).project)
+                    .map(|publication| Self::Remote(publication, target))
+                    .filter_map(&task)
+                    .collect(),
+            ),
             Self::Pom(publication) => (
                 Some(Action::GenerateMavenPom {
                     publication,
@@ -135,14 +178,13 @@ impl PublishingTask {
                     output: file(publication, MODULE_FILE),
                 }),
                 publications.get(publication).component().is_some(),
-                artifacts(publication).collect::<Vec<_>>(),
+                artifacts(publication).collect(),
             ),
             Self::Local(publication) => publish(publication, None),
             Self::Remote(publication, target) => publish(publication, Some(target)),
-            Self::Repository(_) => (None, true, Vec::new()),
         };
         let spec = TaskSpec {
-            description: Some(Cow::Owned(self.description(publications))),
+            description: Some(self.description(publications)),
             group: Some(Cow::Borrowed(PUBLISH_GROUP)),
             implementation: action.map(Implementation::Action),
             inputs: Vec::new(),
@@ -157,13 +199,4 @@ impl PublishingTask {
         relations[Relation::DependsOn] = depends_on;
         (spec, relations)
     }
-}
-
-fn capitalized(name: &str) -> impl fmt::Display + '_ {
-    fmt::from_fn(move |f| {
-        let mut characters = name.chars();
-        characters.next().map_or(Ok(()), |first| {
-            write!(f, "{}{}", first.to_uppercase(), characters.as_str())
-        })
-    })
 }

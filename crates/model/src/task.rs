@@ -198,6 +198,11 @@ impl TaskSpec {
             .chain(self.action().into_iter().flat_map(Action::inputs))
     }
 
+    #[must_use]
+    pub fn classifier(&self) -> Option<&str> {
+        self.action().and_then(Action::classifier)
+    }
+
     pub fn outputs(&self) -> impl Iterator<Item = &FilePattern> + Clone {
         self.outputs.iter().chain(self.action().and_then(Action::outputs))
     }

@@ -19,7 +19,8 @@ pub use bumpalo::Bump as Arena;
 pub use error::Failure;
 pub use repository::maven_local;
 pub use result::{
-    Checksum, Digest, Entry, File, Header, Insight, Requested, ResolveError, Row, Section, Session, Variant,
+    Checksum, Digest, Entry, Escaped, File, Header, Insight, Requested, ResolveError, Row, Section, Session, Variant,
+    children as xml_children,
 };
 pub use version::{Selector, compare};
 

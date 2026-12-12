@@ -7,14 +7,14 @@ use std::{
 
 use itertools::Itertools;
 use raddle_model::{
-    AttributeValue, Build, ConfigurationId, Coordinates, Exclude, ProjectId, Publication, VersionConstraint,
+    AttributeValue, Build, ConfigurationId, Coordinates, Exclude, ProjectId, Publication, TaskId, VersionConstraint,
 };
 
 use super::{
     config::{
         API_VARIANTS, CATEGORY_ATTRIBUTE, COMPILE_SCOPE, LATEST, LATEST_INTEGRATION, LATEST_RELEASE,
-        PLATFORM_CATEGORIES, POM_EXTENSION, RANGE_CLOSE, RANGE_OPEN, RELEASE, RUNTIME_SCOPE, STAMP_DATE_DIGITS,
-        STAMP_SEPARATOR, STAMP_TIME_DIGITS, VERSION_SEPARATOR, WILDCARD,
+        PLATFORM_CATEGORIES, POM_EXTENSION, RANGE_CLOSE, RANGE_OPEN, RELEASE, RUNTIME_SCOPE, SNAPSHOT,
+        STAMP_DATE_DIGITS, STAMP_SEPARATOR, STAMP_TIME_DIGITS, VERSION_SEPARATOR, WILDCARD,
     },
     error::Failure,
 };
@@ -50,38 +50,51 @@ pub fn variants<'a>(build: &'a Build, publication: &'a Publication) -> impl Iter
 pub struct Artifact<'a> {
     pub file: PathBuf,
     pub extension: &'a str,
+    pub classifier: Option<&'a str>,
+}
+
+impl Artifact<'_> {
+    fn is_unclassified(&self) -> bool {
+        self.classifier.is_none_or(str::is_empty) && !self.extension.is_empty()
+    }
+}
+
+pub fn task_artifacts(build: &Build, task: TaskId) -> impl Iterator<Item = Artifact<'_>> {
+    let (tasks, dir) = (build.tasks(), build.projects().dir(build.tasks().project(task)));
+    let spec = tasks.spec(task);
+    spec.outputs().map(move |pattern| Artifact {
+        file: dir.join(pattern.as_ref()),
+        extension: Path::new(pattern.as_ref())
+            .extension()
+            .and_then(OsStr::to_str)
+            .unwrap_or_default(),
+        classifier: spec.classifier(),
+    })
 }
 
 pub fn artifacts(build: &Build, configuration: ConfigurationId) -> impl Iterator<Item = Artifact<'_>> {
-    let tasks = build.tasks();
     build
         .configurations()
         .artifacts(configuration)
-        .flat_map(move |task| {
-            let dir = build.projects().dir(tasks.project(task));
-            tasks.spec(task).outputs().map(move |pattern| Artifact {
-                file: dir.join(pattern.as_ref()),
-                extension: Path::new(pattern.as_ref())
-                    .extension()
-                    .and_then(OsStr::to_str)
-                    .unwrap_or_default(),
-            })
-        })
+        .flat_map(move |task| task_artifacts(build, task))
 }
 
 pub fn component_artifacts<'a>(build: &'a Build, publication: &'a Publication) -> Vec<Artifact<'a>> {
     variants(build, publication)
-        .flat_map(|variant| artifacts(build, variant.configuration))
-        .fold(Vec::new(), |mut unique, artifact| {
-            if !unique.iter().any(|known: &Artifact<'_>| known.file == artifact.file) {
-                unique.push(artifact);
+        .flat_map(|variant| build.configurations().artifacts(variant.configuration))
+        .fold(Vec::new(), |mut unique, task| {
+            if !unique.contains(&task) {
+                unique.push(task);
             }
             unique
         })
+        .into_iter()
+        .flat_map(|task| task_artifacts(build, task))
+        .collect()
 }
 
 pub fn packaging<'a>(artifacts: &[Artifact<'a>]) -> &'a str {
-    let mut unclassified = artifacts.iter().filter(|artifact| !artifact.extension.is_empty());
+    let mut unclassified = artifacts.iter().filter(|artifact| artifact.is_unclassified());
     match (unclassified.next(), unclassified.next()) {
         (Some(only), None) => only.extension,
         _ => POM_EXTENSION,
@@ -92,10 +105,10 @@ pub fn main_artifact(artifacts: &[Artifact<'_>]) -> Option<usize> {
     let packaging = packaging(artifacts);
     artifacts
         .iter()
-        .position(|artifact| !artifact.extension.is_empty() && artifact.extension == packaging)
+        .position(|artifact| artifact.is_unclassified() && artifact.extension == packaging)
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Excludes<'a> {
     All,
     Listed(&'a [Exclude]),
@@ -164,12 +177,16 @@ pub fn maven_version(version: &str) -> Cow<'_, str> {
 pub struct FileName<'a> {
     pub artifact: &'a str,
     pub version: &'a str,
+    pub classifier: Option<&'a str>,
     pub extension: &'a str,
 }
 
 impl fmt::Display for FileName<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}{VERSION_SEPARATOR}{}", self.artifact, self.version)?;
+        if let Some(classifier) = self.classifier.filter(|classifier| !classifier.is_empty()) {
+            write!(f, "{VERSION_SEPARATOR}{classifier}")?;
+        }
         if self.extension.is_empty() {
             Ok(())
         } else {
@@ -178,17 +195,29 @@ impl fmt::Display for FileName<'_> {
     }
 }
 
-pub fn is_timestamped(version: &str) -> bool {
-    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+fn stamp(version: &str) -> Option<(&str, &[u8])> {
+    let (stamped, build) = version.rsplit_once(VERSION_SEPARATOR)?;
+    let start = stamped.len().checked_sub(STAMP_DATE_DIGITS + STAMP_TIME_DIGITS + 2)?;
+    let stamp = &stamped.as_bytes()[start..];
+    let (date, time) = (&stamp[1..=STAMP_DATE_DIGITS], &stamp[STAMP_DATE_DIGITS + 2..]);
+    let digits = |text: &[u8]| !text.is_empty() && text.iter().all(u8::is_ascii_digit);
+    (stamp[0] == VERSION_SEPARATOR as u8 && digits(build.as_bytes()) && digits(date) && digits(time))
+        .then(|| (&stamped[..start], &stamp[1..]))
+}
+
+pub fn is_integration(version: &str) -> bool {
+    version.ends_with(SNAPSHOT)
+        || stamp(version)
+            .is_some_and(|(base, stamp)| !base.is_empty() && stamp[STAMP_DATE_DIGITS] == STAMP_SEPARATOR as u8)
+}
+
+pub fn is_snapshot(version: &str) -> bool {
     version
-        .rsplit_once(VERSION_SEPARATOR)
-        .and_then(|(stamped, build)| digits(build).then_some(stamped))
-        .and_then(|stamped| stamped.rsplit_once(VERSION_SEPARATOR))
-        .and_then(|(base, stamp)| (!base.is_empty()).then_some(stamp))
-        .and_then(|stamp| stamp.split_once(STAMP_SEPARATOR))
-        .is_some_and(|(date, time)| {
-            date.len() == STAMP_DATE_DIGITS && time.len() == STAMP_TIME_DIGITS && digits(date) && digits(time)
-        })
+        .len()
+        .checked_sub(SNAPSHOT.len())
+        .and_then(|start| version.get(start..))
+        .is_some_and(|suffix| suffix.eq_ignore_ascii_case(SNAPSHOT))
+        || stamp(version).is_some()
 }
 
 pub fn project_coordinates(build: &Build, project: ProjectId) -> Result<Coordinates<'_>, Failure> {

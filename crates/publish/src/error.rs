@@ -1,7 +1,9 @@
-use std::{io, path::PathBuf};
+use std::{fmt, io, path::PathBuf};
 
 use raddle_model::IDENTIFIER_PATTERN;
 use thiserror::Error;
+
+use super::config::NULL;
 
 #[derive(Debug, Error)]
 pub enum PublishError {
@@ -50,6 +52,8 @@ pub enum Failure {
 pub enum Reason {
     #[error("{0} cannot be empty.")]
     Empty(&'static str),
+    #[error("{0} cannot be an empty string. Use null instead.")]
+    Blank(&'static str),
     #[error("{field} ({value}) is not a valid Maven identifier ({IDENTIFIER_PATTERN}).")]
     Identifier { field: &'static str, value: String },
     #[error("{field} cannot contain ISO control character '\\u{code:04x}'.")]
@@ -60,4 +64,20 @@ pub enum Reason {
     Missing(PathBuf),
     #[error("artifact file is a directory: '{}'", .0.display())]
     Directory(PathBuf),
+    #[error(
+        "multiple artifacts with the identical extension and classifier ('{extension}', '{}').",
+        Nullable(.classifier.as_deref())
+    )]
+    Duplicate {
+        extension: String,
+        classifier: Option<String>,
+    },
+}
+
+struct Nullable<'a>(Option<&'a str>);
+
+impl fmt::Display for Nullable<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0.unwrap_or(NULL))
+    }
 }

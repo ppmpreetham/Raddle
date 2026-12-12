@@ -1,4 +1,9 @@
-use std::{fmt, fs::File, io::Read, path::Path};
+use std::{
+    fmt,
+    fs::File,
+    io::{self, Read},
+    path::Path,
+};
 
 use md5::Md5;
 use sha1::Sha1;
@@ -87,17 +92,17 @@ impl Kind {
         }
     }
 
-    pub fn digests(path: &Path, kinds: impl Iterator<Item = Self>) -> Option<impl Fn(Self) -> Option<Digest>> {
+    pub fn digests(path: &Path, kinds: impl Iterator<Item = Self>) -> io::Result<impl Fn(Self) -> Option<Digest>> {
         let mut wanted = [false; 4];
         kinds.for_each(|kind| wanted[kind as usize] = true);
         let mut md5 = wanted[Self::Md5 as usize].then(Md5::new);
         let mut sha1 = wanted[Self::Sha1 as usize].then(Sha1::new);
         let mut sha256 = wanted[Self::Sha256 as usize].then(Sha256::new);
         let mut sha512 = wanted[Self::Sha512 as usize].then(Sha512::new);
-        let mut file = File::open(path).ok()?;
+        let mut file = File::open(path)?;
         let mut buffer = [0; DIGEST_BUFFER];
         loop {
-            let chunk = match file.read(&mut buffer).ok()? {
+            let chunk = match file.read(&mut buffer)? {
                 0 => break,
                 read => &buffer[..read],
             };
@@ -112,7 +117,7 @@ impl Kind {
             sha256.map(finished),
             sha512.map(finished),
         ];
-        Some(move |kind: Self| digests[kind as usize])
+        Ok(move |kind: Self| digests[kind as usize])
     }
 
     pub fn requested(requested: &[String]) -> Result<impl Iterator<Item = Self> + Clone, VerificationError> {

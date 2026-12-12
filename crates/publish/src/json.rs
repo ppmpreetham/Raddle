@@ -2,7 +2,7 @@ use std::{borrow::Cow, fmt::Display, ops::Not};
 
 use itertools::Itertools;
 use raddle_deps::Digest;
-use raddle_model::AttributeValue;
+use raddle_model::{AttributeValue, VersionConstraint};
 use serde::{Serialize, Serializer};
 
 use super::component::{Excludes, FileName};
@@ -93,8 +93,16 @@ pub struct Version<'a> {
     pub requires: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prefers: Option<&'a str>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub rejects: Vec<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rejects: Option<Rejects<'a>>,
+}
+
+pub struct Rejects<'a>(pub &'a VersionConstraint);
+
+impl Serialize for Rejects<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.parts().3)
+    }
 }
 
 #[derive(Serialize)]

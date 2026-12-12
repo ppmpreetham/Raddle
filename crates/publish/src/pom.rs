@@ -8,14 +8,14 @@ use raddle_model::{Build, Coordinates, Declared, PublicationId};
 use super::{
     component::{self, Excludes, Variant},
     config::{
-        DEFAULT_PACKAGING, DEFAULT_TYPE, GRADLE_METADATA_MARKER, IMPORT_SCOPE, MODEL_VERSION, POM_EXTENSION, POM_ROOT,
-        XML_DECLARATION,
+        ARTIFACT_ID, DEFAULT_PACKAGING, DEFAULT_TYPE, GRADLE_METADATA_MARKER, GROUP_ID, IMPORT_SCOPE, MODEL_VERSION,
+        POM_EXTENSION, POM_ROOT, VERSION_FIELD, XML_DECLARATION,
     },
     error::Failure,
     xml::{comment, nested, text},
 };
 
-#[derive(Debug)]
+#[derive(Debug, Hash)]
 struct Entry<'a> {
     group: Cow<'a, str>,
     artifact: &'a str,
@@ -41,11 +41,11 @@ impl Entry<'_> {
     fn write(&self, f: &mut Formatter<'_>, depth: usize) -> fmt::Result {
         nested(f, depth, "dependency", |f| {
             let inner = depth + 1;
-            text(f, inner, "groupId", &self.group)?;
-            text(f, inner, "artifactId", self.artifact)?;
+            text(f, inner, GROUP_ID, &self.group)?;
+            text(f, inner, ARTIFACT_ID, self.artifact)?;
             self.version
                 .as_ref()
-                .map_or(Ok(()), |version| text(f, inner, "version", version))?;
+                .map_or(Ok(()), |version| text(f, inner, VERSION_FIELD, version))?;
             self.kind
                 .filter(|kind| *kind != DEFAULT_TYPE)
                 .map_or(Ok(()), |kind| text(f, inner, "type", kind))?;
@@ -58,8 +58,8 @@ impl Entry<'_> {
             nested(f, inner, "exclusions", |f| {
                 self.excludes.rules().try_for_each(|(group, module)| {
                     nested(f, inner + 1, "exclusion", |f| {
-                        text(f, inner + 2, "groupId", group)?;
-                        text(f, inner + 2, "artifactId", module)
+                        text(f, inner + 2, GROUP_ID, group)?;
+                        text(f, inner + 2, ARTIFACT_ID, module)
                     })
                 })
             })
@@ -73,7 +73,7 @@ fn insert<'a>(entries: &mut Vec<Entry<'a>>, entry: Entry<'a>) {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Hash)]
 pub struct Pom<'a> {
     coordinates: Coordinates<'a>,
     packaging: &'a str,
@@ -202,9 +202,9 @@ impl fmt::Display for Pom<'_> {
                 .try_for_each(|line| comment(f, 1, line))?;
         }
         text(f, 1, "modelVersion", MODEL_VERSION)?;
-        text(f, 1, "groupId", &self.coordinates.group)?;
-        text(f, 1, "artifactId", self.coordinates.artifact)?;
-        text(f, 1, "version", self.coordinates.version)?;
+        text(f, 1, GROUP_ID, &self.coordinates.group)?;
+        text(f, 1, ARTIFACT_ID, self.coordinates.artifact)?;
+        text(f, 1, VERSION_FIELD, self.coordinates.version)?;
         if self.packaging != DEFAULT_PACKAGING {
             text(f, 1, "packaging", self.packaging)?;
         }
@@ -214,7 +214,7 @@ impl fmt::Display for Pom<'_> {
         if !self.dependencies.is_empty() {
             entries(f, 1, &self.dependencies)?;
         }
-        f.write_str("\n</project>")
+        f.write_str("\n</project>\n")
     }
 }
 

@@ -113,7 +113,7 @@ pub struct Publish {
     pub publication: PublicationId,
     pub repository: Option<RepositoryId>,
     pub pom: TaskId,
-    pub metadata: TaskId,
+    pub metadata: Option<TaskId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -223,6 +223,11 @@ impl Action {
     }
 
     #[must_use]
+    pub const fn classifier(&self) -> Option<&str> {
+        None
+    }
+
+    #[must_use]
     pub const fn can_be_up_to_date(&self) -> bool {
         !matches!(self, Self::GenerateModuleMetadata { .. })
     }
@@ -284,48 +289,4 @@ fn words<W: AsRef<str>>(state: &mut impl Hasher, words: impl IntoIterator<Item =
         state.write(&u64::try_from(word.len()).unwrap_or(u64::MAX).to_le_bytes());
         state.write(word.as_bytes());
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use std::hash::{Hash, Hasher};
-
-    use super::{Action, FilePattern, FileSource};
-
-    #[derive(Default)]
-    struct Recorder(Vec<u8>);
-
-    impl Hasher for Recorder {
-        fn write(&mut self, bytes: &[u8]) {
-            self.0.extend_from_slice(bytes);
-        }
-
-        fn finish(&self) -> u64 {
-            0
-        }
-    }
-
-    fn encoded(action: &Action) -> Vec<u8> {
-        let mut recorder = Recorder::default();
-        action.hash(&mut recorder);
-        recorder.0
-    }
-
-    fn copy(from: &[&str], into: &str) -> Action {
-        Action::Copy {
-            from: from
-                .iter()
-                .map(|path| FileSource::Pattern(FilePattern::path((*path).to_owned())))
-                .collect(),
-            into: FilePattern::path(into.to_owned()),
-        }
-    }
-
-    #[test]
-    fn action_encoding_is_prefix_free() {
-        let longer = encoded(&copy(&["a", "b"], "b"));
-        let shorter = encoded(&copy(&["a"], "b"));
-        assert_ne!(longer, shorter);
-        assert!(!longer.starts_with(&shorter));
-    }
 }

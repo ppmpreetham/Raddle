@@ -73,7 +73,7 @@ impl Publication {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Coordinates<'a> {
     pub group: Cow<'a, str>,
     pub artifact: &'a str,
@@ -181,7 +181,7 @@ impl Publications {
         (start..end).map(PublicationId::from)
     }
 
-    pub(crate) fn repositories_of(&self, project: ProjectId) -> impl Iterator<Item = RepositoryId> + Clone {
+    pub(crate) fn repositories_of(&self, project: ProjectId) -> impl Iterator<Item = RepositoryId> {
         let start: usize = self
             .repositories
             .partition_point(|repository| repository.project < project)

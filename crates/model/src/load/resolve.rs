@@ -1,11 +1,11 @@
 use std::{
     borrow::Cow,
     collections::{BTreeMap, btree_map::Entry},
-    iter, mem,
+    mem,
 };
 
 use enum_map::EnumMap;
-use itertools::{Either, Itertools};
+use itertools::Itertools;
 use strum::IntoEnumIterator;
 use typed_index_collections::{TiSlice, TiVec};
 
@@ -91,15 +91,20 @@ impl Declared {
             files,
         } = self;
         let mut files = files.into_iter();
-        let (owners, paths) = (&project, &path);
-        let lifecycle = drafts
+        let mut publishing = drafts
             .iter_enumerated()
-            .flat_map(|(task, draft)| match draft {
-                Draft::Publishing(kind) => Either::Left(kind.dependents(publications).map(move |name| (task, name))),
-                Draft::File | Draft::Builtin(_) | Draft::Rule(_) => Either::Right(iter::empty()),
+            .filter_map(|(task, draft)| match draft {
+                Draft::Publishing(kind) => Some((*kind, task)),
+                Draft::File | Draft::Builtin(_) | Draft::Rule(_) => None,
             })
-            .filter_map(|(task, name)| Some((self::task(projects, owners, paths, owners[task], &name).ok()?, task)))
             .collect::<Vec<_>>();
+        publishing.sort_unstable();
+        let published = |kind: PublishingTask| {
+            publishing
+                .binary_search_by_key(&kind, |&(known, _)| known)
+                .ok()
+                .map(|index| publishing[index].1)
+        };
         let (spec, mut relations): (Column<_>, Column<Relations>) = drafts
             .into_iter_enumerated()
             .map(|(task, draft)| {
@@ -118,9 +123,7 @@ impl Declared {
                         (spec, EnumMap::default())
                     }
                     Draft::Rule(target) => (TaskSpec::clean_rule(target), EnumMap::default()),
-                    Draft::Publishing(kind) => kind.spec(publications, configurations, |name| {
-                        self::task(projects, &project, &path, owner, name).ok()
-                    }),
+                    Draft::Publishing(kind) => kind.spec(publications, configurations, &published),
                     Draft::File => {
                         let file = files.next().expect("every file draft owns a task file");
                         file::split(file, &context).map_err(|invalid| {
@@ -133,9 +136,6 @@ impl Declared {
                 Ok::<_, LoadError>((spec, relations))
             })
             .process_results(|specs| specs.unzip())?;
-        lifecycle
-            .into_iter()
-            .for_each(|(dependent, dependency)| relations[dependent][Relation::DependsOn].push(dependency));
         let relations = EnumMap::from_fn(|relation| {
             relations
                 .iter_mut()
@@ -231,8 +231,10 @@ fn declare_project(
         .map(|(name, task)| (Cow::Owned(name.into_string()), (Draft::File, Some(task))))
         .collect::<BTreeMap<_, Slot>>();
     let builtins = Builtin::iter().map(|builtin| (Cow::Borrowed(builtin.name()), Draft::Builtin(builtin)));
-    let publishing = PublishingTask::of(publications, project)
-        .map(|kind| (Cow::Owned(kind.name(publications)), Draft::Publishing(kind)));
+    let applies = |convention| plugins.iter().any(|plugin| plugin.applies(convention));
+    let flags = (applies(Convention::Publishing), applies(Convention::MavenPublications));
+    let publishing = PublishingTask::of(publications, project, flags)
+        .map(|kind| (kind.name(publications), Draft::Publishing(kind)));
     builtins
         .chain(publishing)
         .try_for_each(|(name, draft)| match declared.entry(name) {
@@ -243,7 +245,7 @@ fn declare_project(
             }
         })?;
     let declared = declared.into_iter().collect::<Vec<_>>();
-    let rules = if plugins.iter().any(|plugin| plugin.applies(Convention::CleanRule)) {
+    let rules = if applies(Convention::CleanRule) {
         rules(&declared, first)
     } else {
         Vec::new()
