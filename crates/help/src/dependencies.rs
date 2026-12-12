@@ -1,13 +1,13 @@
 use std::fmt::{self, Write};
 
 use raddle_deps::{Arena, EdgeId, ROOT};
-use raddle_model::{Build, ConfigurationId, ProjectId};
+use raddle_model::{Build, Configuration, ConfigurationId, ProjectId};
 use raddle_plan::NameMatcher;
 use raddle_text::{capitalized, forest, heading};
 
 use super::{
     Problem,
-    config::{CONFIGURATION, CONFIGURATIONS, CONSTRAINT_LEGEND, REPEATED_LEGEND, UNRESOLVABLE_LEGEND},
+    config::{CONFIGURATION, CONFIGURATIONS, CONSTRAINT_LEGEND, REPEATED_LEGEND, SCAN_HINT, UNRESOLVABLE_LEGEND},
 };
 
 #[derive(Default)]
@@ -26,7 +26,10 @@ pub fn report(
     let configurations = build.configurations();
     write!(out, "{}", heading(capitalized(build.projects().display(project))))?;
     let selected = match configuration {
-        None => configurations.of(project).collect::<Vec<_>>(),
+        None => configurations
+            .of(project)
+            .filter(|&id| configurations.hierarchy(id).any(Configuration::is_declarable))
+            .collect::<Vec<_>>(),
         Some(name) => {
             let candidates = configurations.of(project).map(|id| (configurations.get(id).name(), id));
             match NameMatcher::new(name).map(|matcher| matcher.find(candidates)) {
@@ -39,7 +42,7 @@ pub fn report(
         }
     };
     if selected.is_empty() {
-        return Ok(writeln!(out, "No configurations")?);
+        return Ok(writeln!(out, "No configurations\n\n{SCAN_HINT}")?);
     }
     let mut legend = Legend::default();
     selected.iter().enumerate().try_for_each(|(index, &id)| {
@@ -61,7 +64,7 @@ pub fn report(
     if legend.unresolvable {
         writeln!(out, "\n{UNRESOLVABLE_LEGEND}")?;
     }
-    Ok(())
+    Ok(writeln!(out, "\n{SCAN_HINT}")?)
 }
 
 fn section(out: &mut impl Write, build: &Build, id: ConfigurationId, legend: &mut Legend) -> fmt::Result {

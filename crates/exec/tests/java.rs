@@ -1,6 +1,6 @@
 use std::{borrow::Cow, error::Error, fmt::Write, fs, io::Read, iter, num::NonZeroUsize, path::Path};
 
-use raddle_exec::{Options, execute};
+use raddle_exec::{LogLevel, Options, execute};
 use raddle_model::{JavaTool, StartParameter, load};
 use raddle_plan::plan;
 use raddle_testing::{assert_fixture_snapshot, indoc, unpack};
@@ -10,7 +10,7 @@ const OPTIONS: Options = Options {
     workers: NonZeroUsize::MIN,
     keep_going: false,
     rerun: false,
-    quiet: true,
+    log_level: LogLevel::Quiet,
     build_cache: None,
 };
 
@@ -59,6 +59,7 @@ const LIBRARY: &str = indoc! {r#"
     include = ["lib"]
     --- lib/build.toml
     plugins = ["java"]
+    version = "1.0"
     --- lib/src/main/java/lib/Greeting.java
     package lib;
 
@@ -107,7 +108,10 @@ fn java_plugin_compiles_and_jars_like_gradle() {
         built,
         arguments,
         format!("app.jar: {}", entries(&dir.path().join("build/libs/app.jar"))),
-        format!("lib.jar: {}", entries(&dir.path().join("lib/build/libs/lib.jar"))),
+        format!(
+            "lib-1.0.jar: {}",
+            entries(&dir.path().join("lib/build/libs/lib-1.0.jar"))
+        ),
         format!("manifest: {manifest:?}"),
         unchanged,
     ];
@@ -269,13 +273,13 @@ fn javadoc_and_documentation_jars_run_like_gradle() {
     let dir = unpack(DOCUMENTED).expect("fixture unpacks");
     let built = summary(dir.path(), &["assemble"], &[]);
     let options = fs::read_to_string(dir.path().join("build/tmp/javadoc/javadoc.options")).expect("options are written");
-    let javadoc = entries(&dir.path().join("build/libs/docs-javadoc.jar"));
+    let javadoc = entries(&dir.path().join("build/libs/docs-1.0-javadoc.jar"));
     let unchanged = summary(dir.path(), &["javadoc"], &[]);
     let out = [
         built,
         normalized(dir.path(), &options),
         format!("documented: {}", javadoc.split(' ').any(|entry| entry == "docs/Greeting.html")),
-        format!("docs-sources.jar: {}", entries(&dir.path().join("build/libs/docs-sources.jar"))),
+        format!("docs-1.0-sources.jar: {}", entries(&dir.path().join("build/libs/docs-1.0-sources.jar"))),
         unchanged,
     ];
     assert_fixture_snapshot!(DOCUMENTED, out.join("\n"));

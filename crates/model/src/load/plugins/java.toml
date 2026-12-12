@@ -64,79 +64,86 @@ group = "build"
 depends-on = ["build"]
 
 [configurations.implementation]
+role = "dependency-scope"
 description = "Implementation dependencies for the 'main' feature."
-can-be-resolved = false
 
 [configurations.compileOnly]
+role = "dependency-scope"
 description = "Compile-only dependencies for the 'main' feature."
-can-be-resolved = false
 
 [configurations.runtimeOnly]
+role = "dependency-scope"
 description = "Runtime-only dependencies for the 'main' feature."
-can-be-resolved = false
 
 [configurations.compileClasspath]
 target-jvm-from = "compileJava"
+role = "resolvable"
 description = "Compile classpath for source set 'main'."
 extends-from = ["compileOnly", "implementation"]
 attributes = { "org.gradle.category" = "library", "org.gradle.usage" = "java-api", "org.gradle.dependency.bundling" = "external", "org.gradle.jvm.environment" = "standard-jvm", "org.gradle.libraryelements" = "classes" }
 
 [configurations.annotationProcessor]
+role = "resolvable-dependency-scope"
 description = "Annotation processors and their dependencies for source set 'main'."
 attributes = { "org.gradle.category" = "library", "org.gradle.usage" = "java-runtime", "org.gradle.libraryelements" = "jar", "org.gradle.dependency.bundling" = "external", "org.gradle.jvm.environment" = "standard-jvm" }
 
 [configurations.runtimeClasspath]
 target-jvm-from = "compileJava"
+role = "resolvable"
 description = "Runtime classpath of source set 'main'."
 extends-from = ["runtimeOnly", "implementation"]
 attributes = { "org.gradle.category" = "library", "org.gradle.usage" = "java-runtime", "org.gradle.libraryelements" = "jar", "org.gradle.dependency.bundling" = "external", "org.gradle.jvm.environment" = "standard-jvm" }
 
 [configurations.apiElements]
 target-jvm-from = "compileJava"
+role = "consumable"
 description = "API elements for the 'main' feature."
-can-be-resolved = false
 artifacts = ["jar"]
 attributes = { "org.gradle.category" = "library", "org.gradle.usage" = "java-api", "org.gradle.libraryelements" = "jar", "org.gradle.dependency.bundling" = "external" }
 
 [configurations.runtimeElements]
 target-jvm-from = "compileJava"
+role = "consumable"
 description = "Runtime elements for the 'main' feature."
-can-be-resolved = false
 extends-from = ["implementation", "runtimeOnly"]
 artifacts = ["jar"]
 attributes = { "org.gradle.category" = "library", "org.gradle.usage" = "java-runtime", "org.gradle.libraryelements" = "jar", "org.gradle.dependency.bundling" = "external" }
 
 [configurations.default]
-description = "Configuration for default artifacts."
-can-be-resolved = false
 extends-from = ["runtimeElements"]
 
+[configurations.archives]
+artifacts = ["jar"]
+
 [configurations.testImplementation]
+role = "dependency-scope"
 description = "Implementation only dependencies for source set 'test'."
-can-be-resolved = false
 extends-from = ["implementation"]
 
 [configurations.testCompileOnly]
+role = "dependency-scope"
 description = "Compile only dependencies for source set 'test'."
-can-be-resolved = false
 
 [configurations.testRuntimeOnly]
+role = "dependency-scope"
 description = "Runtime only dependencies for source set 'test'."
-can-be-resolved = false
 extends-from = ["runtimeOnly"]
 
 [configurations.testCompileClasspath]
 target-jvm-from = "compileTestJava"
+role = "resolvable"
 description = "Compile classpath for source set 'test'."
 extends-from = ["testCompileOnly", "testImplementation"]
 attributes = { "org.gradle.category" = "library", "org.gradle.usage" = "java-api", "org.gradle.dependency.bundling" = "external", "org.gradle.jvm.environment" = "standard-jvm", "org.gradle.libraryelements" = "classes" }
 
 [configurations.testAnnotationProcessor]
+role = "resolvable-dependency-scope"
 description = "Annotation processors and their dependencies for source set 'test'."
 attributes = { "org.gradle.category" = "library", "org.gradle.usage" = "java-runtime", "org.gradle.libraryelements" = "jar", "org.gradle.dependency.bundling" = "external", "org.gradle.jvm.environment" = "standard-jvm" }
 
 [configurations.testRuntimeClasspath]
 target-jvm-from = "compileTestJava"
+role = "resolvable"
 description = "Runtime classpath of source set 'test'."
 extends-from = ["testRuntimeOnly", "testImplementation"]
 attributes = { "org.gradle.category" = "library", "org.gradle.usage" = "java-runtime", "org.gradle.libraryelements" = "jar", "org.gradle.dependency.bundling" = "external", "org.gradle.jvm.environment" = "standard-jvm" }

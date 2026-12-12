@@ -15,19 +15,15 @@ impl<'a> ResolveState<'a> {
         let capabilities = self.declared_capabilities(node);
         let component = self.nodes[node].component;
         let implicit = self.implicit_capability(component);
-        let has_seen = |state: &Self| implicit.is_some_and(|implicit| state.tracker(implicit).is_some());
+        let has_seen = |state: &Self| state.tracker(implicit).is_some();
         if capabilities.is_empty() {
-            return match implicit {
-                Some(implicit) if self.has_more_than_one_variant_aware_node(component) || has_seen(self) => {
-                    self.register_capability(node, implicit)
-                }
-                Some(_) | None => false,
-            };
+            return (self.has_more_than_one_variant_aware_node(component) || has_seen(self))
+                && self.register_capability(node, implicit);
         }
         let default_has_conflict = has_seen(self);
         let many = self.has_more_than_one_variant_aware_node(component);
         capabilities.iter().fold(false, |found, &capability| {
-            if Some(capability) != implicit || default_has_conflict || many {
+            if capability != implicit || default_has_conflict || many {
                 self.register_capability(node, capability) || found
             } else {
                 found

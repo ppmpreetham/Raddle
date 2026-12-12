@@ -1,13 +1,14 @@
 use std::collections::VecDeque;
 
-use bumpalo::Bump;
 use bumpalo::collections::Vec as ArenaVec;
-use raddle_model::{Build, ConfigurationId};
+use bumpalo::{Bump, collections::String as BumpString};
+use raddle_model::{Build, ConfigurationId, ProjectId, Projects, Scope};
 use typed_index_collections::TiVec;
 
 use super::{
-    declared::declared_with,
-    descriptor::{Attribute, CapabilitySelector, Dependency, Target, declared_attribute},
+    config::{GROUP_PROPERTY, GROUP_SEPARATOR, PROJECT_VERSION, VERSION_PROPERTY},
+    declared::{ProjectVariants, configuration_excludes, declared_with, project_variants},
+    descriptor::{Attribute, CapabilitySelector, Coordinates, Dependency, Exclude, Target, declared_attribute},
     entities::{
         CapabilityConflicts, ComponentId, ComponentKey, ComponentState, Conflicts, EdgeId, EdgeState, ModuleId,
         ModuleKey, ModuleState, NodeId, NodeState, PlatformState, ROOT, Replacement, Resolved, Reuse, SelectorId,
@@ -44,6 +45,9 @@ pub struct ResolveState<'a> {
     pub(super) aborted: Option<usize>,
     pub(super) forced_platforms: bool,
     pub(super) order: Vec<NodeId>,
+    pub(super) projects: &'a [ComponentKey<'a>],
+    pub(super) variants: &'a [ProjectVariants<'a>],
+    pub(super) excludes: &'a [&'a [Exclude<'a>]],
 }
 
 impl<'a> ResolveState<'a> {
@@ -55,7 +59,7 @@ impl<'a> ResolveState<'a> {
             arena,
         )
         .into_bump_slice();
-        let mut state = Self {
+        Self {
             build,
             root,
             arena,
@@ -78,36 +82,10 @@ impl<'a> ResolveState<'a> {
             aborted: None,
             forced_platforms: false,
             order: Vec::new(),
-        };
-        let module = state.module(ModuleKey::Project(project));
-        state.modules[module].root = true;
-        let component = state.version(module, ComponentKey::Project(project));
-        state.select(module, component);
-        state.node(component, Variant::Configuration(root));
-        state
-    }
-
-    pub fn module(&mut self, key: ModuleKey<'a>) -> ModuleId {
-        self.modules.iter().position(|module| module.key == key).map_or_else(
-            || {
-                self.modules.push_and_get_key(ModuleState {
-                    key,
-                    root: false,
-                    unattached: VecDeque::new(),
-                    versions: Vec::new(),
-                    selectors: Selectors::default(),
-                    selected: None,
-                    changes: 0,
-                    in_conflict: false,
-                    replacement: Replacement::Own,
-                    hard_edges: 0,
-                    providers: Vec::new(),
-                    platform: PlatformState::default(),
-                    owners: Vec::new(),
-                })
-            },
-            ModuleId::from,
-        )
+            projects: projects(build, arena),
+            variants: project_variants(arena, build),
+            excludes: configuration_excludes(arena, build),
+        }
     }
 
     pub fn version(&mut self, module: ModuleId, key: ComponentKey<'a>) -> ComponentId {
@@ -246,38 +224,39 @@ impl<'a> ResolveState<'a> {
         Some(node)
     }
 
-    pub fn select(&mut self, module: ModuleId, selected: ComponentId) {
-        self.modules[module].selected = Some(selected);
-        self.unreplace(module);
-        self.evict_other_components(module, selected);
+    pub fn module(&mut self, key: ModuleKey<'a>) -> ModuleId {
+        let key = self.module_key(key);
+        self.modules.iter().position(|module| module.key == key).map_or_else(
+            || {
+                self.modules.push_and_get_key(ModuleState {
+                    key,
+                    root: false,
+                    unattached: VecDeque::new(),
+                    versions: Vec::new(),
+                    selectors: Selectors::default(),
+                    selected: None,
+                    changes: 0,
+                    in_conflict: false,
+                    replacement: Replacement::Own,
+                    hard_edges: 0,
+                    providers: Vec::new(),
+                    platform: PlatformState::default(),
+                    owners: Vec::new(),
+                })
+            },
+            ModuleId::from,
+        )
     }
 
-    pub fn unreplace(&mut self, module: ModuleId) {
-        if self.modules[module].replacement == Replacement::Replaced {
-            self.modules[module].replacement = Replacement::Overridden;
+    pub fn module_key(&self, key: ModuleKey<'a>) -> ModuleKey<'a> {
+        match key {
+            ModuleKey::Project(project) => self.project(project).module(),
+            ModuleKey::Module(_) => key,
         }
     }
 
-    pub fn pending_module(&self, module: ModuleId) -> ModuleId {
-        let mut module = module;
-        while let (Replacement::Replaced, Some(selected)) =
-            (self.modules[module].replacement, self.modules[module].selected)
-        {
-            let owner = self.components[selected].module;
-            if owner == module {
-                break;
-            }
-            module = owner;
-        }
-        module
-    }
-
-    pub fn evict_other_components(&mut self, module: ModuleId, selected: ComponentId) {
-        let components = &mut self.components;
-        self.modules[module]
-            .versions
-            .iter()
-            .for_each(|&version| components[version].evicted = version != selected);
+    pub fn project(&self, project: ProjectId) -> ComponentKey<'a> {
+        self.projects[usize::from(project)]
     }
 
     pub fn should_build_subgraph(&self, node: NodeId) -> bool {
@@ -290,4 +269,31 @@ impl<'a> ResolveState<'a> {
     pub fn is_selected(&self, node: NodeId) -> bool {
         node == ROOT || !self.nodes[node].incoming.is_empty()
     }
+}
+
+pub fn projects<'a>(build: &'a Build, arena: &'a Bump) -> &'a [ComponentKey<'a>] {
+    let (projects, properties) = (build.projects(), build.properties());
+    arena.alloc_slice_fill_iter(projects.ids().map(|project| {
+        let property = |name| properties.get(Scope::Project(project), name);
+        let group = property(GROUP_PROPERTY).unwrap_or_else(|| {
+            let mut segments = projects.path(project).segments();
+            if segments.next_back().is_none() {
+                return "";
+            }
+            let mut group = BumpString::from_str_in(projects.name(Projects::ROOT), arena);
+            segments.for_each(|segment| {
+                group.push(GROUP_SEPARATOR);
+                group.push_str(segment);
+            });
+            group.into_bump_str()
+        });
+        ComponentKey::Project {
+            project,
+            module: Coordinates {
+                group,
+                name: projects.name(project),
+            },
+            version: property(VERSION_PROPERTY).unwrap_or(PROJECT_VERSION),
+        }
+    }))
 }

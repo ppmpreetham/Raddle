@@ -4,7 +4,6 @@ use derive_more::{From, Into};
 use raddle_model::{ConfigurationId, ProjectId};
 
 use super::{
-    config::PROJECT_VERSION,
     descriptor::{Attribute, Capability, Coordinates, Dependency, Metadata, Target},
     exclude::ExcludeSpec,
     version::Constraint,
@@ -35,24 +34,27 @@ pub enum ModuleKey<'a> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ComponentKey<'a> {
-    Module { module: Coordinates<'a>, version: &'a str },
-    Project(ProjectId),
+    Module {
+        module: Coordinates<'a>,
+        version: &'a str,
+    },
+    Project {
+        project: ProjectId,
+        module: Coordinates<'a>,
+        version: &'a str,
+    },
 }
 
 impl<'a> ComponentKey<'a> {
     pub const fn module(self) -> ModuleKey<'a> {
         match self {
-            Self::Module { module, .. } => ModuleKey::Module(module),
-            Self::Project(project) => ModuleKey::Project(project),
+            Self::Module { module, .. } | Self::Project { module, .. } => ModuleKey::Module(module),
         }
     }
-}
 
-impl<'a> ComponentKey<'a> {
     pub const fn version(self) -> &'a str {
         match self {
-            Self::Module { version, .. } => version,
-            Self::Project(_) => PROJECT_VERSION,
+            Self::Module { version, .. } | Self::Project { version, .. } => version,
         }
     }
 }
@@ -87,6 +89,8 @@ pub enum Resolved<'a> {
 pub struct Choice<'a> {
     pub(super) component: ComponentKey<'a>,
     pub(super) rejected: bool,
+    pub(super) unmatched: &'a [&'a str],
+    pub(super) by_rule: &'a [(&'a str, Option<&'a str>)],
 }
 
 pub type IdResult<'a> = Result<Choice<'a>, usize>;

@@ -6,11 +6,10 @@ use miette::SourceSpan;
 use serde::Deserialize;
 
 use super::{
-    Action, Command, Compile, Conventions, FileNotation, FilePattern, FileSource, Implementation, Javadoc, LoadError,
-    LoadErrorKind, MissingValue, Path, Reference, ReferenceError, Relation, Relations, Resolve, Source, TaskFile,
-    TaskProperty, TaskSpec, TaskType,
-    config::{CLASSIFIER_SEPARATOR, JAR_EXTENSION, JAVADOC_DIRECTORY, LIBS_DIRECTORY},
-    api_title, extended,
+    Action, Command, Compile, FileNotation, FilePattern, FileSource, Implementation, Javadoc, MissingValue, Reference,
+    ReferenceError, Relation, Relations, Resolve, TaskFile, TaskProperty, TaskSpec, TaskType,
+    config::{JAR_EXTENSION, JAVADOC_DIRECTORY, ZIP_EXTENSION},
+    extended,
 };
 
 type Notations = Option<Vec<FileNotation<String>>>;
@@ -75,18 +74,6 @@ pub struct Unresolved {
 pub enum Invalid {
     Property(UnknownProperty),
     Reference(Unresolved),
-}
-
-pub fn located(invalid: Invalid, task: &Path, src: Source) -> LoadError {
-    match invalid {
-        Invalid::Property(UnknownProperty { property, task_type }) => LoadErrorKind::UnknownProperty {
-            task: task.to_owned(),
-            property,
-            task_type,
-        },
-        Invalid::Reference(Unresolved { reason, span }) => LoadErrorKind::Reference { reason, src, span },
-    }
-    .into()
 }
 
 struct TypedProperties {
@@ -169,25 +156,22 @@ impl TypedProperties {
                     into: FilePattern::path(into),
                 }),
             }),
-            TaskType::Zip => Some(match archive {
+            TaskType::Zip => Some(match archive.or_else(|| resolver.archive(ZIP_EXTENSION, None)) {
                 None => missing(TaskProperty::Archive),
                 Some(archive) => action(Action::Zip {
                     from,
                     archive: FilePattern::path(archive),
                 }),
             }),
-            TaskType::Jar => Some(action(Action::Jar {
-                from,
-                archive: FilePattern::path(archive.unwrap_or_else(|| {
-                    let classifier = archive_classifier.as_deref().filter(|classifier| !classifier.is_empty());
-                    format!(
-                        "{LIBS_DIRECTORY}/{}{}{}.{JAR_EXTENSION}",
-                        resolver.archives_name(),
-                        classifier.map_or("", |_| CLASSIFIER_SEPARATOR),
-                        classifier.unwrap_or_default()
-                    )
-                })),
-            })),
+            TaskType::Jar => Some(
+                match archive.or_else(|| resolver.archive(JAR_EXTENSION, archive_classifier.as_deref())) {
+                    None => missing(TaskProperty::Archive),
+                    Some(archive) => action(Action::Jar {
+                        from,
+                        archive: FilePattern::path(archive),
+                    }),
+                },
+            ),
             TaskType::JavaCompile => Some(match (classpath, destination_directory) {
                 (None, _) => missing(TaskProperty::Classpath),
                 (_, None) => missing(TaskProperty::DestinationDirectory),
@@ -201,10 +185,7 @@ impl TypedProperties {
                 source: patterns(source, resolver)?,
                 classpath: files(classpath, resolver)?,
                 destination: FilePattern::path(destination_directory.unwrap_or_else(|| JAVADOC_DIRECTORY.to_owned())),
-                title: title.unwrap_or_else(|| {
-                    let Conventions { name, version, .. } = resolver.conventions();
-                    api_title(name, version)
-                }),
+                title: title.unwrap_or_else(|| resolver.api_title()),
             }))),
         })
     }
@@ -231,7 +212,7 @@ fn compile(
         generated: generated_source_output_directory.map(FilePattern::path),
         arguments: compiler_args.unwrap_or_default(),
         release,
-        compatibility: resolver.conventions().compatibility,
+        compatibility: resolver.compatibility(),
     })
 }
 
@@ -256,6 +237,7 @@ pub fn split(task: TaskFile, resolver: &impl Resolve) -> Result<(TaskSpec, Relat
         outputs,
         destroys,
         enabled,
+        only_if,
         cacheable,
         timeout,
         depends_on,
@@ -285,6 +267,7 @@ pub fn split(task: TaskFile, resolver: &impl Resolve) -> Result<(TaskSpec, Relat
         outputs,
         destroys,
         enabled: enabled.unwrap_or(true),
+        only_if,
         cacheable,
         timeout,
     };

@@ -16,22 +16,20 @@ impl<'a> ResolveState<'a> {
         }
     }
 
-    pub fn implicit_capability(&self, component: ComponentId) -> Option<Capability<'a>> {
+    pub fn implicit_capability(&self, component: ComponentId) -> Capability<'a> {
         match self.components[component].key {
-            ComponentKey::Module { module, version } => Some(Capability {
+            ComponentKey::Module { module, version } | ComponentKey::Project { module, version, .. } => Capability {
                 group: module.group,
                 name: module.name,
                 version: Some(version),
                 appendix: "",
-            }),
-            ComponentKey::Project(_) => None,
+            },
         }
     }
 
     pub fn find_capability(&self, node: NodeId, (group, name, appendix): (&str, &str, &str)) -> Option<Capability<'a>> {
         match self.declared_capabilities(node) {
-            [] => self
-                .implicit_capability(self.nodes[node].component)
+            [] => Some(self.implicit_capability(self.nodes[node].component))
                 .filter(|implicit| implicit.is(group, name, appendix)),
             declared => declared
                 .iter()

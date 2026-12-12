@@ -104,6 +104,7 @@ fn virtual_platforms_align_modules_like_gradle() {
             configuration: Some("aligned"),
             dependency: Some("databind"),
             single_path: false,
+            all_variants: false,
         },
     );
     assert_fixture_snapshot!(PLATFORMS, format!("{report}\n{files}\n\n{insight}"));

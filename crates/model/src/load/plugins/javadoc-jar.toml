@@ -10,6 +10,6 @@ depends-on = ["javadocJar"]
 
 [configurations.javadocElements]
 description = "javadoc elements for main."
-can-be-resolved = false
+role = "consumable"
 artifacts = ["javadocJar"]
 attributes = { "org.gradle.usage" = "java-runtime", "org.gradle.category" = "documentation", "org.gradle.dependency.bundling" = "external", "org.gradle.docstype" = "javadoc" }

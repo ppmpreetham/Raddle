@@ -6,8 +6,8 @@ use std::{
 use bumpalo::{Bump, collections::Vec as ArenaVec};
 
 use super::{
-    Coordinates, DEFAULT_STATUS_SCHEME, Dependency, Failure, INTEGRATION_STATUS, MODULE_SEPARATOR, Metadata, Options,
-    PARENT_DEPTH, POM_EXTENSION, RELEASE_STATUS, RUNTIME_SCOPES, Repositories, Requested, SNAPSHOT_MARKER,
+    Broken, Coordinates, DEFAULT_STATUS_SCHEME, Dependency, Failure, INTEGRATION_STATUS, MODULE_SEPARATOR, Metadata,
+    Options, PARENT_DEPTH, POM_EXTENSION, RELEASE_STATUS, RUNTIME_SCOPES, Repositories, Requested, SNAPSHOT_MARKER,
     SNAPSHOT_SUFFIX, Target, described,
     pom::{self, Chain, Pom, PomDependency, first_wins},
     repository,
@@ -29,7 +29,7 @@ pub fn pom<'a>(
     depth: usize,
 ) -> Result<&'a Metadata<'a>, Failure> {
     if depth >= PARENT_DEPTH {
-        return Err(Failure::Cycle { path });
+        return Err(Failure::Broken(Broken::Cycle { path }));
     }
     let (poms, paths) = read_chain(repositories, path)?;
     let chain = Chain::new(&poms);
@@ -61,6 +61,8 @@ pub fn pom<'a>(
                 relocated: true,
                 descriptors: ArenaVec::from_iter_in(descriptors.iter().chain(relocated.descriptors).copied(), arena)
                     .into_bump_slice(),
+                attributes: relocated.attributes,
+                snapshot: None,
                 variants: relocated.variants,
             }));
         }
@@ -73,7 +75,7 @@ pub fn pom<'a>(
                 version: Requested::Required(arena.alloc_str(&relocated_version)),
             },
             configuration: None,
-            artifact: None,
+            artifacts: &[],
             transitive: true,
             constraint: false,
             options: Options::default(),
@@ -93,6 +95,8 @@ pub fn pom<'a>(
             maven: Some(arena.alloc_slice_copy(&[(relocation, RUNTIME_SCOPES[0])])),
             relocated: true,
             descriptors,
+            attributes: &[],
+            snapshot: None,
             variants: &[],
         }));
     }
@@ -114,6 +118,8 @@ pub fn pom<'a>(
         maven: Some(maven),
         relocated: false,
         descriptors,
+        attributes: &[],
+        snapshot: None,
         variants: &[],
     }))
 }
@@ -141,7 +147,7 @@ fn imports(
     chain.imports(level).try_fold(Vec::new(), |mut imported, bom| {
         let path = find_pom(repositories, &bom.group, &bom.artifact, &bom.version)?;
         if depth >= PARENT_DEPTH {
-            return Err(Failure::Cycle { path });
+            return Err(Failure::Broken(Broken::Cycle { path }));
         }
         let (poms, _) = read_chain(repositories, path)?;
         Chain::new(&poms)
@@ -181,8 +187,10 @@ fn parse(path: &Path) -> Result<Pom, Failure> {
     let parsed = fs::read_to_string(path)
         .map_err(|error| error.to_string())
         .and_then(|text| Pom::parse(&text));
-    parsed.map_err(|message| Failure::Pom {
-        path: path.to_path_buf(),
-        message,
+    parsed.map_err(|message| {
+        Failure::Broken(Broken::Pom {
+            path: path.to_path_buf(),
+            message,
+        })
     })
 }

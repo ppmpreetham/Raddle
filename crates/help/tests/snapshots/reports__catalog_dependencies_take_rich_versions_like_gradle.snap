@@ -1,0 +1,21 @@
+---
+source: crates/help/tests/reports.rs
+description: "--- settings.toml\nname = \"demo\"\n--- gradle/libs.versions.toml\n[libraries]\na = \"g:a:1\"\nb = \"g:b:1\"\nc = \"g:c:1\"\n[bundles]\npair = [\"b\", \"c\"]\n--- repo/g/a/1/a-1.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n--- repo/g/a/2/a-2.pom\n<project><groupId>g</groupId><artifactId>a</artifactId><version>2</version></project>\n--- repo/g/b/1/b-1.pom\n<project><groupId>g</groupId><artifactId>b</artifactId><version>1</version></project>\n--- repo/g/c/1/c-1.pom\n<project><groupId>g</groupId><artifactId>c</artifactId><version>1</version></project>\n--- repo/g/d/1/d-1.pom\n<project><groupId>g</groupId><artifactId>d</artifactId><version>1</version>\n  <dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId><version>2</version></dependency></dependencies>\n</project>\n--- build.toml\nrepositories = [{ maven = \"repo\" }]\n[configurations.runtime]\n[configurations.constrained]\n[dependencies]\nruntime = [{ library = \"a\", version = { strictly = \"2\" } }, { bundle = \"pair\", version = { prefer = \"1\" } }]\nconstrained = [\"g:d:1\"]\n[constraints]\nconstrained = [{ library = \"a\", version = { strictly = \"1\" } }]\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+constrained
++--- g:d:1
+|    \--- g:a:2 -> 1
+\--- g:a:{strictly 1} -> 1 (c)
+
+runtime
++--- g:a:{strictly 2} -> 2
++--- g:b:1
+\--- g:c:1
+
+(c) - A dependency constraint, not a dependency. The dependency affected by the constraint occurs elsewhere in the tree.
+A web-based, searchable dependency report is available by adding the --scan option.

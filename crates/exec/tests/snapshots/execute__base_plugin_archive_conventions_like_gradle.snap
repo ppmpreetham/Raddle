@@ -1,0 +1,9 @@
+---
+source: crates/exec/tests/execute.rs
+description: "--- settings.toml\nname = \"demo\"\ninclude = [\"plain\", \"named\"]\n--- plain/build.toml\nplugins = [\"base\"]\n[tasks.dist]\ntype = \"Zip\"\nfrom = [\"src\"]\n[tasks.bundle]\ntype = \"Jar\"\nfrom = [\"src\"]\n--- plain/src/a.txt\na\n--- named/build.toml\nplugins = [\"base\"]\nversion = \"1.0\"\n[base]\narchives-name = \"custom\"\ndists-directory = \"out/dists\"\n[tasks.dist]\ntype = \"Zip\"\nfrom = [\"src\"]\n--- named/src/a.txt\na\n"
+---
+3 actionable tasks: 3 executed
+named/out/dists/custom-1.0.zip
+plain/build/distributions/plain.jar
+plain/build/distributions/plain.zip
+Unresolved reference: base

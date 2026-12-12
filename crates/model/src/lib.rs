@@ -25,7 +25,7 @@ pub use load::load;
 pub use option::{Argument, Builtin, OptionError, TaskOption, Token};
 pub use path::{Path, compare_ignoring_case, compare_names, compare_paths};
 pub use project::{
-    Network, Projects, Properties, Property, StartParameter, Writes, project_properties, project_property,
+    Network, Projects, Properties, Property, Scope, StartParameter, Writes, project_properties, project_property,
 };
 pub use resolution::{
     CapabilityRule, CapabilitySelect, ComponentRequest, FailOn, LockMode, Locking, ResolutionStrategy, SelectionRule,

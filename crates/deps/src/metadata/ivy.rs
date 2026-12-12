@@ -15,8 +15,8 @@ use read::{Configurations, IvyDependency};
 use variant::Module;
 
 use super::{
-    Failure, Repositories, config,
-    config::{IVY_DESCRIPTOR, IVY_EXTENSION, PARENT_DEPTH},
+    Broken, Failure, Repositories, config,
+    config::{IVY_DESCRIPTOR, IVY_EXTENSION, IVY_INCLUDE_LOCATION, PARENT_DEPTH},
     described, descriptor,
     descriptor::Metadata,
     error, read_in, repository, version,
@@ -25,6 +25,7 @@ use super::{
 struct Level<'d> {
     root: Node<'d, 'd>,
     merge: Merge,
+    included: &'d [Node<'d, 'd>],
 }
 
 fn organisation<'d>(levels: &[Level<'d>], group: &'d str) -> &'d str {
@@ -74,14 +75,22 @@ fn dependencies<'d>(
 fn parse<'a, 'd>(
     arena: &'a Bump,
     scratch: &'d Bump,
-    documents: &'d [Document<'a>],
+    (documents, included): (&'d [Document<'a>], &'d [(usize, Document<'a>)]),
     repository: usize,
     (group, version): (&'a str, &'a str),
 ) -> Result<&'a Metadata<'a>, IvyError<'d>> {
-    let levels = documents.iter().map(|document| {
+    let levels = documents.iter().enumerate().map(|(index, document)| {
         let root = document.root_element();
         let merge = parent::extends(root).map_or_else(Merge::default, |extends| extends.merge);
-        Level { root, merge }
+        let included = included
+            .iter()
+            .filter(|&&(level, _)| level == index)
+            .map(|(_, document)| document.root_element());
+        Level {
+            root,
+            merge,
+            included: ArenaVec::from_iter_in(included, scratch).into_bump_slice(),
+        }
     });
     let levels = ArenaVec::from_iter_in(levels, scratch).into_bump_slice();
     let root = levels[0].root;
@@ -92,7 +101,7 @@ fn parse<'a, 'd>(
             Some(&Configurations { confs, .. }) if level.merge.configurations => confs,
             _ => &[],
         };
-        configurations.push(read::configurations(scratch, level.root, inherited));
+        configurations.push(read::configurations(scratch, level.root, inherited, level.included));
     }
     configurations.reverse();
     let own = configurations[0];
@@ -122,6 +131,8 @@ fn parse<'a, 'd>(
         maven: None,
         relocated: false,
         descriptors: &[],
+        attributes: &[],
+        snapshot: None,
         variants: ArenaVec::from_iter_in(variants, arena).into_bump_slice(),
     }))
 }
@@ -132,9 +143,11 @@ pub fn read<'a>(
     (index, path): (usize, &Path),
     (group, name, version): (&str, &str, &str),
 ) -> Result<&'a Metadata<'a>, Failure> {
-    let failed = |message: String| Failure::IvyFile {
-        path: path.to_path_buf(),
-        message,
+    let failed = |message: String| {
+        Failure::Broken(Broken::IvyFile {
+            path: path.to_path_buf(),
+            message,
+        })
     };
     let scratch = Bump::new();
     let text = read_in(arena, path).map_err(|error| failed(error.to_string()))?;
@@ -143,6 +156,7 @@ pub fn read<'a>(
     documents.push(document);
     let file = format_args!("{IVY_DESCRIPTOR}-{version}.{IVY_EXTENSION}");
     let mut descriptors = ArenaVec::from_iter_in(described(arena, (group, name, version), file, path), arena);
+    let mut bases = ArenaVec::with_capacity_in(PARENT_DEPTH, &scratch);
     let mut base = Cow::Borrowed(path);
     while let Some(last) = documents.last()
         && documents.len() < PARENT_DEPTH
@@ -161,12 +175,27 @@ pub fn read<'a>(
             descriptors.extend(described(arena, coordinates, file, &parent));
         }
         documents.push(document);
+        bases.push(base);
         base = Cow::Owned(parent);
     }
+    bases.push(base);
+    let mut included = ArenaVec::new_in(&scratch);
+    for (level, (document, base)) in documents.iter().zip(&bases).enumerate() {
+        for file in read::includes(document.root_element()) {
+            let file = file.ok_or_else(|| failed(IVY_INCLUDE_LOCATION.to_owned()))?;
+            let path = base
+                .parent()
+                .map_or_else(|| Path::new(file).to_path_buf(), |dir| dir.join(file));
+            let text = read_in(arena, &path).map_err(|error| failed(error.to_string()))?;
+            included.push((level, Document::parse(text).map_err(|error| failed(error.to_string()))?));
+        }
+    }
     let coordinates = (&*arena.alloc_str(group), &*arena.alloc_str(version));
-    let metadata = parse(arena, &scratch, &documents, index, coordinates).map_err(|error| failed(error.to_string()))?;
+    let metadata = parse(arena, &scratch, (&documents, &included), index, coordinates)
+        .map_err(|error| failed(error.to_string()))?;
     Ok(arena.alloc(Metadata {
         descriptors: descriptors.into_bump_slice(),
+        attributes: &[],
         ..*metadata
     }))
 }

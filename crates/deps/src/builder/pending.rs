@@ -1,9 +1,23 @@
 use super::{
-    entities::{EdgeId, ModuleId, NodeId},
+    entities::{EdgeId, ModuleId, NodeId, Replacement},
     state::ResolveState,
 };
 
 impl ResolveState<'_> {
+    pub fn pending_module(&self, module: ModuleId) -> ModuleId {
+        let mut module = module;
+        while let (Replacement::Replaced, Some(selected)) =
+            (self.modules[module].replacement, self.modules[module].selected)
+        {
+            let owner = self.components[selected].module;
+            if owner == module {
+                break;
+            }
+            module = owner;
+        }
+        module
+    }
+
     pub fn is_pending(&self, module: ModuleId) -> bool {
         self.modules[module].hard_edges == 0
     }

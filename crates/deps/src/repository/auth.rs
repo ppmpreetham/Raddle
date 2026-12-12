@@ -1,7 +1,7 @@
 use std::fmt::Write;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use raddle_model::{Build, Credentials, ProjectId};
+use raddle_model::{Build, Credentials, ProjectId, Scope};
 
 use super::config::{
     AUTHORIZATION_HEADER, BASIC_SCHEME, HEADER_NAME_PROPERTY, HEADER_VALUE_PROPERTY, PASSWORD_PROPERTY,
@@ -27,7 +27,7 @@ fn from_properties(build: &Build, project: ProjectId, identity: &str, names: [&s
     }
     let properties = build.properties();
     let keys = names.map(|name| format!("{identity}{name}"));
-    let values = keys.each_ref().map(|key| properties.get(project, key));
+    let values = keys.each_ref().map(|key| properties.get(Scope::Gradle(project), key));
     if let [Some(first), Some(second)] = values {
         return Ok([first.to_owned(), second.to_owned()]);
     }

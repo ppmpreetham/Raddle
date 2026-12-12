@@ -1,37 +1,58 @@
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 
-use raddle_model::Build;
+use raddle_model::{Build, Scope};
 use roxmltree::Document;
 
 use super::config::{
     ENV_PREFIX, GLOBAL_SETTINGS, LOCAL_REPOSITORY, LOCAL_REPOSITORY_DIR, M2_HOME, PLACEHOLDER_END, PLACEHOLDER_START,
-    REPO_LOCAL, SYSTEM_REPO_LOCAL, USER_MAVEN_DIR, USER_SETTINGS,
+    REPO_LOCAL, SYSTEM_REPO_LOCAL, UNPARSEABLE_SETTINGS, USER_MAVEN_DIR, USER_SETTINGS,
 };
 
 pub fn location(build: &Build) -> Result<PathBuf, String> {
-    let property = |name: &str| build.properties().build_option(name);
+    let property = |name: &str| build.properties().get(Scope::Build, name);
     if let Some(path) = property(REPO_LOCAL).or_else(|| property(SYSTEM_REPO_LOCAL)) {
         return Ok(PathBuf::from(path));
     }
     let user = env::home_dir().map(|home| home.join(USER_MAVEN_DIR));
-    let configured = user
-        .as_ref()
-        .and_then(|dir| local_repository(dir.join(USER_SETTINGS)))
-        .or_else(|| env::var_os(M2_HOME).and_then(|home| local_repository(PathBuf::from(home).join(GLOBAL_SETTINGS))));
+    let personal = match &user {
+        Some(dir) => local_repository(&dir.join(USER_SETTINGS))?,
+        None => None,
+    };
+    let configured = match (personal, env::var_os(M2_HOME)) {
+        (Some(path), _) => Some(path),
+        (None, Some(home)) => local_repository(&PathBuf::from(home).join(GLOBAL_SETTINGS))?,
+        (None, None) => None,
+    };
     match configured {
-        Some(path) => placeholders(path.trim(), property).map(PathBuf::from),
+        Some(path) => placeholders(path.trim(), property).map(|path| {
+            let path = PathBuf::from(path);
+            if path.has_root() && !path.is_absolute() {
+                std::path::absolute(&path).unwrap_or(path)
+            } else {
+                path
+            }
+        }),
         None => Ok(user.unwrap_or_default().join(LOCAL_REPOSITORY_DIR)),
     }
 }
 
-fn local_repository(settings: PathBuf) -> Option<String> {
-    let text = fs::read_to_string(settings).ok()?;
-    let document = Document::parse(&text).ok()?;
-    document
+fn local_repository(settings: &Path) -> Result<Option<String>, String> {
+    let Ok(text) = fs::read_to_string(settings) else {
+        return Ok(None);
+    };
+    let document = Document::parse(&text).map_err(|_| {
+        let path = std::path::absolute(settings).unwrap_or_else(|_| settings.to_path_buf());
+        format!("{UNPARSEABLE_SETTINGS}{}", path.display())
+    })?;
+    Ok(document
         .root_element()
         .children()
         .find(|node| node.has_tag_name(LOCAL_REPOSITORY))
-        .map(|node| node.descendants().filter_map(|text| text.text()).collect())
+        .map(|node| node.descendants().filter_map(|text| text.text()).collect::<String>())
+        .filter(|path| !path.is_empty()))
 }
 
 fn placeholders<'p>(value: &str, property: impl Fn(&str) -> Option<&'p str>) -> Result<String, String> {
@@ -58,7 +79,22 @@ fn placeholders<'p>(value: &str, property: impl Fn(&str) -> Option<&'p str>) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::placeholders;
+    use super::{local_repository, placeholders};
+
+    #[test]
+    fn unparseable_settings_fail_like_gradle() {
+        let dir = std::env::temp_dir().join("raddle-unparseable-settings");
+        std::fs::create_dir_all(&dir).expect("temporary directory exists");
+        let settings = dir.join("settings.xml");
+        std::fs::write(&settings, "<settings>").expect("settings are written");
+        assert_eq!(
+            local_repository(&settings),
+            Err(format!("Unable to parse local Maven settings: {}", settings.display()))
+        );
+        assert_eq!(local_repository(&dir.join("missing.xml")), Ok(None));
+        std::fs::write(&settings, "<settings><localRepository/></settings>").expect("settings are written");
+        assert_eq!(local_repository(&settings), Ok(None));
+    }
 
     #[test]
     fn placeholders_resolve_like_gradle() {

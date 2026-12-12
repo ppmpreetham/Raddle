@@ -4,7 +4,9 @@ description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/1/a-1.pom\n<proje
 ---
 g:a:1
   Variant runtime:
-
+    | Attribute Name    | Provided | Requested |
+    |-------------------|----------|-----------|
+    | org.gradle.status | release  |           |
    Selection reasons:
       - Was requested: tested
 
@@ -13,12 +15,16 @@ g:a:1
 
 g:b:1
   Variant runtime:
-
+    | Attribute Name    | Provided | Requested |
+    |-------------------|----------|-----------|
+    | org.gradle.status | release  |           |
    Selection reasons:
       - By constraint: aligned
 
 g:b:1
 \--- requested
+
+A web-based, searchable dependency report is available by adding the --scan option.
 
 g:a:{strictly 1} FAILED
    Failures:
@@ -39,3 +45,5 @@ g:a:{strictly 2} FAILED
 
 g:a:{strictly 2} FAILED
 \--- rejected
+
+A web-based, searchable dependency report is available by adding the --scan option.

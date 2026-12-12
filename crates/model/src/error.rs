@@ -10,7 +10,6 @@ use thiserror::Error;
 
 use super::{
     Path,
-    config::JAVA_EXTENSION,
     name::{NameError, TaskProperty, TaskType},
 };
 
@@ -50,6 +49,12 @@ pub enum LoadErrorKind {
         #[source]
         source: java_properties::PropertiesError,
     },
+    #[error("The specified initialization script '{}' does not exist.", .0.display())]
+    #[diagnostic(code(raddle::missing_init_script))]
+    MissingInitScript(PathBuf),
+    #[error("The specified initialization script '{}' is not a file.", .0.display())]
+    #[diagnostic(code(raddle::init_script_not_file))]
+    InitScriptNotFile(PathBuf),
     #[error("Directory '{}' does not contain a Raddle build.", .dir.display())]
     #[diagnostic(code(raddle::no_build))]
     NoBuild { dir: PathBuf },
@@ -69,6 +74,26 @@ pub enum LoadErrorKind {
         property: TaskProperty,
         task_type: TaskType,
     },
+    #[error("Unresolved reference: {name}")]
+    #[diagnostic(code(raddle::unresolved_reference))]
+    UnresolvedReference {
+        name: String,
+        #[source_code]
+        src: Source,
+        #[label("not found")]
+        span: SourceSpan,
+    },
+    #[error(
+        "Plugin '{id}' is a core Gradle plugin, which cannot be specified with a version number. Such plugins are versioned as part of Gradle. Please remove the version number from the declaration."
+    )]
+    #[diagnostic(code(raddle::core_plugin_version))]
+    CorePluginVersion {
+        id: String,
+        #[source_code]
+        src: Source,
+        #[label("requested here")]
+        span: SourceSpan,
+    },
     #[error("Plugin with id '{id}' not found.")]
     #[diagnostic(code(raddle::unknown_plugin))]
     UnknownPlugin {
@@ -78,18 +103,18 @@ pub enum LoadErrorKind {
         #[label("applied here")]
         span: SourceSpan,
     },
-    #[error("Extension with name '{JAVA_EXTENSION}' does not exist. Currently registered extension names: [{names}]")]
-    #[diagnostic(code(raddle::unknown_extension))]
-    UnknownExtension {
-        names: String,
-        #[source_code]
-        src: Source,
-        #[label("configured here")]
-        span: SourceSpan,
-    },
     #[error("Cannot add task '{0}' as a task with that name already exists.")]
     #[diagnostic(code(raddle::duplicate_task))]
     DuplicateTask(Cow<'static, str>),
+    #[error(
+        "Calling {method}({value}) on {configuration} is not allowed.  This configuration's role was set upon creation and its usage should not be changed."
+    )]
+    #[diagnostic(code(raddle::locked_usage))]
+    LockedUsage {
+        method: &'static str,
+        value: bool,
+        configuration: String,
+    },
     #[error("Cyclic extendsFrom from {child} and {parent} is not allowed. See existing hierarchy: [{hierarchy}]")]
     #[diagnostic(code(raddle::cyclic_configuration))]
     CyclicConfiguration {
@@ -144,6 +169,14 @@ pub enum ReferenceError {
     Task { name: String, project: String },
     #[error("Configuration with name '{0}' not found.")]
     Configuration(String),
+    #[error(
+        "A dependency was declared on configuration '{name}' of '{project}' but no variant with that configuration name exists."
+    )]
+    Unconsumable { name: String, project: String },
+    #[error("Dependencies can not be declared against the `{0}` configuration.")]
+    Undeclarable(String),
+    #[error("Dependency constraints can not be declared against the `{0}` configuration.")]
+    UnconstrainedConfiguration(String),
     #[error("Library '{0}' not found in version catalog 'libs'.")]
     Library(String),
     #[error("Bundle '{0}' not found in version catalog 'libs'.")]
@@ -188,6 +221,14 @@ pub enum CatalogError {
         "Invalid catalog definition: In version catalog libs, on alias '{alias}' module '{module}' is not a valid module notation."
     )]
     ModuleNotation { alias: String, module: String },
+    #[error(
+        "Invalid catalog definition: In version catalog libs, on alias '{alias}' notation '{notation}' is not a valid plugin notation."
+    )]
+    PluginNotation { alias: String, notation: String },
+    #[error(
+        "Invalid catalog definition: Alias definition '{alias}' is invalid: Id for plugin alias '{alias}' wasn't set."
+    )]
+    PluginId { alias: String },
     #[error(
         "Invalid catalog definition: In version catalog libs, a bundle with name '{bundle}' declares a dependency on '{library}' which doesn't exist."
     )]

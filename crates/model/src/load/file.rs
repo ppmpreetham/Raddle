@@ -1,6 +1,6 @@
 mod split;
 
-pub use split::{Invalid, UnknownProperty, Unresolved, located, split};
+pub use split::{Invalid, UnknownProperty, Unresolved, split};
 
 use split::OptionsFile;
 
@@ -15,16 +15,16 @@ use serde::{
 use toml::Spanned;
 
 use super::{
-    Action, Command, Compile, ConfigurationId, Conventions, FilePattern, FileSource, JavaFile, Javadoc, LoadError,
-    LoadErrorKind, Path, ReferenceError, Relation, TaskId, TaskSpec, config,
+    Action, Command, Compatibility, Compile, ConfigurationId, FilePattern, FileSource, Javadoc, ReferenceError,
+    Relation, TaskId, TaskSpec, config,
     dependencies::{
-        AttributesSchemaFile, ComponentFile, ConfigurationFile, DependencyNotation, ExclusiveFile, LockingFile,
-        ModuleFile, RepositoryFile, TransformFile,
+        AttributesSchemaFile, ComponentFile, ConfigurationFile, DependencyNotation, ExclusiveFile, JavaFile,
+        LockingFile, ModuleFile, RepositoryFile, TransformFile,
     },
-    error::{MissingValue, Source},
+    error::MissingValue,
     name::{Configuration as ConfigurationNoun, Include, Name, Project, Task, TaskProperty, TaskType},
-    project::api_title,
-    task::Implementation,
+    plugin::{BaseFile, PluginRequest},
+    task::{Implementation, OnlyIf},
 };
 
 const _: () = assert!(
@@ -50,7 +50,10 @@ pub struct SettingsFile {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct BuildFile {
     #[serde(default)]
-    pub plugins: Vec<Spanned<String>>,
+    pub plugins: Vec<Spanned<PluginRequest>>,
+    pub group: Option<String>,
+    pub version: Option<String>,
+    pub description: Option<String>,
     #[serde(default)]
     pub default_tasks: Vec<String>,
     #[serde(default)]
@@ -76,6 +79,7 @@ pub struct BuildFile {
     #[serde(default)]
     pub exclusive_content: Vec<ExclusiveFile>,
     pub java: Option<Spanned<JavaFile>>,
+    pub base: Option<Spanned<BaseFile>>,
 }
 
 pub trait Resolve {
@@ -83,9 +87,11 @@ pub trait Resolve {
 
     fn configuration(&self, reference: &Reference) -> Result<ConfigurationId, Unresolved>;
 
-    fn archives_name(&self) -> &str;
+    fn archive(&self, extension: &str, classifier: Option<&str>) -> Option<String>;
 
-    fn conventions(&self) -> Conventions<'_>;
+    fn compatibility(&self) -> Compatibility;
+
+    fn api_title(&self) -> String;
 }
 
 #[derive(Debug)]
@@ -169,6 +175,8 @@ pub struct TaskFile {
     destroys: Vec<FilePattern>,
     enabled: Option<bool>,
     #[serde(default)]
+    only_if: Vec<OnlyIf>,
+    #[serde(default)]
     cacheable: bool,
     #[serde(default, with = "humantime_serde")]
     timeout: Option<Duration>,
@@ -208,6 +216,7 @@ impl TaskFile {
             outputs,
             destroys,
             enabled,
+            only_if,
             cacheable,
             timeout,
             depends_on,
@@ -236,6 +245,7 @@ impl TaskFile {
         self.outputs.extend(outputs);
         self.destroys.extend(destroys);
         self.enabled = enabled.or(self.enabled);
+        self.only_if.extend(only_if);
         self.cacheable |= cacheable;
         self.timeout = timeout.or(self.timeout);
         self.depends_on.extend(depends_on);

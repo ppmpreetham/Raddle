@@ -8,12 +8,12 @@ use std::{
 
 use clap::{Args, CommandFactory, Parser, error::ErrorKind};
 use miette::{IntoDiagnostic, Result};
-use raddle_exec::Summary;
+use raddle_exec::{LogLevel, Summary};
 use raddle_model::{Build, Builtin, LoadErrorKind, ProjectId, StartParameter};
 
 use super::{
     config::{BUILD_CACHE, END_OF_OPTIONS},
-    logging::{LogLevel, Logging},
+    logging::Logging,
     options::{Execution, options},
     report,
     split::split,
@@ -111,12 +111,11 @@ impl Launch {
         user_home: Option<&Path>,
         level: LogLevel,
     ) -> Result<Summary<'a>> {
-        let quiet = !level.shows_lifecycle();
         let build_cache = user_home.map(|home| home.join(BUILD_CACHE));
-        let options = options(&self.execution, build.properties(), build_cache.as_deref(), quiet)?;
+        let options = options(&self.execution, build.properties(), build_cache.as_deref(), level)?;
         let plan = raddle_plan::plan(build, current, &self.tasks, &self.excluded)?;
         if self.dry_run {
-            raddle_exec::dry_run(build, &plan, quiet);
+            raddle_exec::dry_run(build, &plan, level);
             return Ok(Summary::default());
         }
         Ok(raddle_exec::execute(build, &plan, options)?)

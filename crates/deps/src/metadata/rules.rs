@@ -5,13 +5,13 @@ use bumpalo::{Bump, collections::Vec as ArenaVec};
 use raddle_model::{AttributeValue as DeclaredValue, ComponentDetails, VariantRule};
 
 use list::Actions;
-use parts::merged;
+pub use parts::RuleError;
+use parts::{attributed, merged};
 
 use super::{
     config::{self, LEGACY_CONFIGURATIONS, STATUS_ATTRIBUTE},
     derive,
     descriptor::{self, Attribute, Capability, IvyConfiguration, Metadata, Variant, declared_attribute as attribute},
-    error::{self, RuleError},
     version,
 };
 
@@ -181,7 +181,7 @@ pub fn apply<'a>(
         rewrite(arena, metadata, details, coordinates)?
     };
     if processed.status_scheme.contains(&processed.status) {
-        return Ok(processed);
+        return Ok(attributed(arena, processed));
     }
     Err(RuleError::Status {
         status: processed.status,
@@ -260,6 +260,8 @@ fn rewrite<'a>(
         maven: metadata.maven,
         relocated: metadata.relocated,
         descriptors: metadata.descriptors,
+        attributes: merged(arena, metadata.attributes, component.attributes.iter().copied()),
+        snapshot: metadata.snapshot,
         variants,
     }))
 }

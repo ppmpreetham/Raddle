@@ -13,6 +13,7 @@ Could not resolve all files for configuration ':skipped'.
 Could not resolve all files for configuration ':snapshot'.
  > Could not find s:d:1.0-SNAPSHOT.
    Searched in the following locations:
+     - <dir>/third/s/d/1.0-SNAPSHOT/maven-metadata.xml
      - <dir>/third/s/d/1.0-SNAPSHOT/d-1.0-SNAPSHOT.pom
    Required by:
        root project 'demo'

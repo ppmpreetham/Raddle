@@ -14,7 +14,7 @@ use super::{
         PLACEHOLDER_START, POM_EXTENSION, VERIFICATION_DECLARATION, VERIFICATION_DOCS, VERIFICATION_LENIENT,
         VERIFICATION_OFF, VERIFICATION_ORIGIN, VERIFICATION_PROPERTY, VERIFICATION_ROOT, VERIFICATION_UNSUPPORTED,
     },
-    descriptor::{Artifact, Coordinates, Metadata, Variant, VariantFile},
+    descriptor::{Artifact, Coordinates, IvyArtifact, Metadata, Variant, VariantFile},
     error::Failure,
     repository,
     required::{self, ResolveError, VerificationError},
@@ -25,7 +25,7 @@ mod located;
 mod verified;
 mod written;
 
-use located::{descriptors, file_type, legacy_type, module_files, variant_file, variant_kind};
+use located::{descriptors, file_type, legacy_type, module_files, variant_files, variant_kind};
 use verified::Sink;
 
 pub enum File<'b> {
@@ -63,16 +63,16 @@ pub fn into_files<'b: 'r, 'r>(
                 metadata,
             } => {
                 sink.read(metadata);
-                let explicit = resolution.artifacts(node).next().is_some();
-                let types = match (explicit, metadata.files) {
-                    (true, _) => Either::Left(Either::Left(
-                        resolution
-                            .artifacts(node)
-                            .map(|artifact| artifact.extension.unwrap_or(JAR_EXTENSION)),
-                    )),
-                    (false, Some(declared)) => Either::Left(Either::Right(declared.iter().map(file_type))),
-                    (false, None) => Either::Right(iter::once(legacy_type(metadata.packaging))),
+                let requested = resolution
+                    .artifacts(node)
+                    .map(|artifact| artifact.kind.or(artifact.extension).unwrap_or(JAR_EXTENSION));
+                let plain = resolution.plain(node);
+                let types = match (plain, metadata.files) {
+                    (false, _) => Either::Left(iter::empty()),
+                    (true, Some(declared)) => Either::Right(Either::Left(declared.iter().map(file_type))),
+                    (true, None) => Either::Right(Either::Right(iter::once(legacy_type(metadata.packaging)))),
                 };
+                let types = requested.chain(types);
                 let attributes = transform::typed(resolution.arena(), &[], types);
                 let names = (
                     format_args!("{module}{MODULE_SEPARATOR}{version}"),
@@ -95,7 +95,13 @@ pub fn into_files<'b: 'r, 'r>(
             } => {
                 sink.read(metadata);
                 let kind = variant_kind(metadata, variant);
-                let types = variant.files.iter().map(file_type);
+                let own = (variant.ivy.is_none() || resolution.plain(node)).then_some(variant.files);
+                let requested = variant.ivy.and(Some(resolution.artifacts(node))).into_iter().flatten();
+                let types = own
+                    .into_iter()
+                    .flatten()
+                    .map(file_type)
+                    .chain(requested.map(|artifact| artifact.kind.or(artifact.extension).unwrap_or(JAR_EXTENSION)));
                 let attributes = transform::typed(resolution.arena(), variant.attributes, types);
                 let names = (
                     format_args!("{module}{MODULE_SEPARATOR}{version}"),
@@ -103,15 +109,12 @@ pub fn into_files<'b: 'r, 'r>(
                 );
                 let selected = transform::select(&resolution, registrations, names, attributes)?;
                 let start = sink.next_index();
-                variant.files.iter().try_for_each(|file| {
-                    variant_file(
-                        (&resolution, signing),
-                        metadata.repository,
-                        (module, version),
-                        file,
-                        &mut sink,
-                    )
-                })?;
+                variant_files(
+                    (&resolution, signing),
+                    node,
+                    (module, version, metadata, variant),
+                    &mut sink,
+                )?;
                 sink.transformed(start, selected);
                 Ok(())
             }
@@ -165,7 +168,10 @@ fn declared_files(build: &Build, configuration: ConfigurationId) -> impl Iterato
         .dependencies(configuration)
         .filter_map(|dependency| match dependency {
             Declared::Files(patterns) => Some(patterns),
-            Declared::Module { .. } | Declared::Project(_) | Declared::Constraint { .. } => None,
+            Declared::Module { .. }
+            | Declared::Project(..)
+            | Declared::ProjectConstraint(..)
+            | Declared::Constraint { .. } => None,
         })
         .flatten()
         .map(move |pattern| File::Pattern(dir, pattern))

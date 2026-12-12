@@ -5,9 +5,10 @@ description: "--- settings.toml\nname = \"demo\"\n--- repo/g/a/1/a-1.pom\n<proje
 ## conflict
 g:a:2
   Variant runtime:
-    | Attribute Name   | Provided | Requested    |
-    |------------------|----------|--------------|
-    | org.gradle.usage |          | java-runtime |
+    | Attribute Name    | Provided | Requested    |
+    |-------------------|----------|--------------|
+    | org.gradle.status | release  |              |
+    | org.gradle.usage  |          | java-runtime |
    Selection reasons:
       - By conflict resolution: between versions 2 and 1
 
@@ -22,12 +23,15 @@ g:a:1 -> 2
 
 (*) - Indicates repeated occurrences of a transitive dependency subtree. Gradle expands transitive dependency subtrees only once per project; repeat occurrences only display the root of the subtree, followed by this annotation.
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 ## constraint
 g:b:1 (by constraint)
   Variant runtime:
-    | Attribute Name   | Provided | Requested    |
-    |------------------|----------|--------------|
-    | org.gradle.usage |          | java-runtime |
+    | Attribute Name    | Provided | Requested    |
+    |-------------------|----------|--------------|
+    | org.gradle.status | release  |              |
+    | org.gradle.usage  |          | java-runtime |
 
 g:b:1
 +--- runtime
@@ -36,12 +40,15 @@ g:b:1
 
 (*) - Indicates repeated occurrences of a transitive dependency subtree. Gradle expands transitive dependency subtrees only once per project; repeat occurrences only display the root of the subtree, followed by this annotation.
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 ## single path
 g:a:2
   Variant runtime:
-    | Attribute Name   | Provided | Requested    |
-    |------------------|----------|--------------|
-    | org.gradle.usage |          | java-runtime |
+    | Attribute Name    | Provided | Requested    |
+    |-------------------|----------|--------------|
+    | org.gradle.status | release  |              |
+    | org.gradle.usage  |          | java-runtime |
    Selection reasons:
       - By conflict resolution: between versions 2 and 1
 
@@ -53,6 +60,8 @@ g:a:1 -> 2
      \--- g:c:1
           \--- runtime
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 ## failed
 g:missing:1 FAILED
    Failures:
@@ -63,10 +72,14 @@ g:missing:1 FAILED
 g:missing:1 FAILED
 \--- runtime
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 ## forced
 g:a:1 (forced)
   Variant runtime:
-
+    | Attribute Name    | Provided | Requested |
+    |-------------------|----------|-----------|
+    | org.gradle.status | release  |           |
 
 g:a:1
 \--- g:b:1
@@ -75,12 +88,15 @@ g:a:1
 g:a:2 -> 1
 \--- forced
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 ## capability
 g:y:2
   Variant runtime:
-    | Attribute Name   | Provided     | Requested |
-    |------------------|--------------|-----------|
-    | org.gradle.usage | java-runtime |           |
+    | Attribute Name    | Provided     | Requested |
+    |-------------------|--------------|-----------|
+    | org.gradle.status | integration  |           |
+    | org.gradle.usage  | java-runtime |           |
    Selection reasons:
       - By conflict resolution: latest version of capability g:log
 
@@ -90,10 +106,18 @@ g:x:1 -> g:y:2
 g:y:2
 \--- capability
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 ## nothing
 No dependencies matching given input were found in configuration ':runtime'
 
 ## blank
+Cannot convert the provided notation to an object of type Spec:   .
+The following types/formats are supported:
+  - Instances of Spec.
+  - Closure that returns boolean and takes a single DependencyResult as a parameter.
+  - Non-empty String or CharSequence value, for example 'some-lib' or 'org.libs:some-lib'.
+
 Please check the input for the DependencyInsight.dependency element.
 
 ## rejected
@@ -105,6 +129,8 @@ g:x:1 FAILED
 
 g:x:1 FAILED
 \--- clash
+
+A web-based, searchable dependency report is available by adding the --scan option.
 
 ## no configuration
 Dependency insight report cannot be generated because the input configuration was not specified. 

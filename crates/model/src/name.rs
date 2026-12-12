@@ -115,6 +115,10 @@ impl<N: Noun> Name<N> {
     pub fn into_string(self) -> String {
         self.text
     }
+
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
 }
 
 impl<N: Noun> TryFrom<String> for Name<N> {

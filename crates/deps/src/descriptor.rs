@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{fmt, slice};
 
 use bumpalo::Bump;
 use raddle_model::{
@@ -42,6 +42,8 @@ pub enum Target<'a> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Artifact<'a> {
+    pub name: Option<&'a str>,
+    pub kind: Option<&'a str>,
     pub classifier: Option<&'a str>,
     pub extension: Option<&'a str>,
 }
@@ -216,7 +218,7 @@ pub struct Options<'a> {
 pub struct Dependency<'a> {
     pub target: Target<'a>,
     pub configuration: Option<ConfigurationId>,
-    pub artifact: Option<Artifact<'a>>,
+    pub artifacts: &'a [Artifact<'a>],
     pub transitive: bool,
     pub constraint: bool,
     pub options: Options<'a>,
@@ -242,6 +244,8 @@ pub struct Metadata<'a> {
     pub maven: Option<&'a [Scoped<'a>]>,
     pub relocated: bool,
     pub descriptors: &'a [Descriptor<'a>],
+    pub attributes: &'a [Attribute<'a>],
+    pub snapshot: Option<&'a str>,
     pub variants: &'a [Variant<'a>],
 }
 
@@ -254,6 +258,7 @@ pub enum SelectionCause {
     ConflictResolution,
     Constraint,
     ByAncestor,
+    Rejection,
 }
 
 impl SelectionCause {
@@ -272,6 +277,11 @@ impl SelectionCause {
             Self::ConflictResolution => "By conflict resolution",
             Self::Constraint => "By constraint",
             Self::ByAncestor => "By ancestor",
+            Self::Rejection => "Rejection",
         }
     }
+}
+
+pub fn single<'a>(arena: &'a Bump, artifact: Option<Artifact<'a>>) -> &'a [Artifact<'a>] {
+    artifact.map_or(&[], |artifact| slice::from_ref(arena.alloc(artifact)))
 }

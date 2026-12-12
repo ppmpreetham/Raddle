@@ -10,6 +10,6 @@ depends-on = ["sourcesJar"]
 
 [configurations.sourcesElements]
 description = "sources elements for main."
-can-be-resolved = false
+role = "consumable"
 artifacts = ["sourcesJar"]
 attributes = { "org.gradle.usage" = "java-runtime", "org.gradle.category" = "documentation", "org.gradle.dependency.bundling" = "external", "org.gradle.docstype" = "sources" }

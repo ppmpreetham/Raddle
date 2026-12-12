@@ -15,6 +15,15 @@ pub struct TaskFailure<'a> {
     pub cause: ActionError,
 }
 
+#[derive(Debug, Error, Diagnostic)]
+#[error("Could not evaluate onlyIf predicate for task '{task}'.")]
+#[diagnostic(code(raddle::only_if))]
+pub struct Predicate<'a> {
+    pub task: &'a Path,
+    #[source]
+    pub source: io::Error,
+}
+
 #[derive(Debug, Error)]
 #[error("Process 'command '{program}'' finished with non-zero exit value {code}")]
 pub struct Exited {
@@ -182,6 +191,7 @@ impl fmt::Display for Invalid<'_> {
 #[derive(Debug, From)]
 pub enum BuildFailure<'a> {
     Task(TaskFailure<'a>),
+    Predicate(Predicate<'a>),
     Invalid(Invalid<'a>),
     Stalled(Stalled),
 }
@@ -190,6 +200,7 @@ impl fmt::Display for BuildFailure<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Task(failure) => failure.fmt(f),
+            Self::Predicate(failure) => failure.fmt(f),
             Self::Invalid(invalid) => invalid.fmt(f),
             Self::Stalled(stalled) => stalled.fmt(f),
         }
@@ -200,6 +211,7 @@ impl Error for BuildFailure<'_> {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Task(failure) => failure.source(),
+            Self::Predicate(failure) => failure.source(),
             Self::Invalid(_) | Self::Stalled(_) => None,
         }
     }

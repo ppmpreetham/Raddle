@@ -2,9 +2,13 @@ mod auth;
 mod content;
 mod listing;
 mod local;
+mod locator;
 mod pattern;
 mod remote;
 mod store;
+
+use locator::module_location;
+pub use locator::{artifacts, ivy_descriptors, module, pom, variant_file};
 
 use std::{
     borrow::Cow,
@@ -19,7 +23,7 @@ use super::{
         POM_EXTENSION, SIGNATURE_EXTENSION,
     },
     descriptor::{self, Attribute, VariantFile},
-    error::{self, Failure, Location},
+    error::{self, Broken, Failure, Location},
     version,
 };
 use content::Filters;
@@ -32,120 +36,6 @@ pub enum Root<'a> {
     Flat(&'a [PathBuf]),
     Remote(&'a str),
     Ivy(&'a IvyRepository),
-}
-
-fn file_name(artifact: &str, version: Option<&str>, classifier: Option<&str>, extension: &str) -> String {
-    let mut name = artifact.to_owned();
-    [version, classifier].into_iter().flatten().for_each(|part| {
-        name.push('-');
-        name.push_str(part);
-    });
-    name.push('.');
-    name.push_str(extension);
-    name
-}
-
-fn module_location(root: Root<'_>, group: &str, name: &str, file: &[&str]) -> Option<Location> {
-    let group = group.replace(GROUP_SEPARATOR, PATH_SEPARATOR);
-    match root {
-        Root::Maven(root) => Some(Location::Path(
-            file.iter()
-                .fold(root.join(group).join(name), |path, part| path.join(part)),
-        )),
-        Root::Remote(url) => {
-            let base = url.trim_end_matches(PATH_SEPARATOR);
-            Some(Location::Url(file.iter().fold(
-                format!("{base}{PATH_SEPARATOR}{group}{PATH_SEPARATOR}{name}"),
-                |url, part| format!("{url}{PATH_SEPARATOR}{part}"),
-            )))
-        }
-        Root::Flat(_) | Root::Ivy(_) => None,
-    }
-}
-
-pub fn pom(root: Root<'_>, group: &str, name: &str, version: &str) -> Option<Location> {
-    let file = file_name(name, Some(version), None, POM_EXTENSION);
-    module_location(root, group, name, &[version, &file])
-}
-
-pub fn module(root: Root<'_>, group: &str, name: &str, version: &str) -> Option<Location> {
-    let file = file_name(name, Some(version), None, MODULE_EXTENSION);
-    module_location(root, group, name, &[version, &file])
-}
-
-pub fn variant_file(root: Root<'_>, group: &str, name: &str, version: &str, file: &VariantFile<'_>) -> Vec<Location> {
-    match (root, file.ivy) {
-        (Root::Ivy(repository), Some(artifact)) => pattern::artifacts(
-            repository,
-            &Tokens {
-                organisation: group,
-                module: name,
-                revision: Some(version),
-                artifact: artifact.name,
-                kind: artifact.kind,
-                ext: artifact.ext,
-                classifier: artifact.classifier,
-            },
-        ),
-        (Root::Ivy(repository), None) => pattern::module_files(
-            repository,
-            &Tokens {
-                organisation: group,
-                module: name,
-                revision: Some(version),
-                artifact: name,
-                ..Tokens::default()
-            },
-            file.url,
-        ),
-        _ => module_location(root, group, name, &[version, file.url])
-            .into_iter()
-            .collect(),
-    }
-}
-
-pub fn ivy_descriptors(root: Root<'_>, group: &str, name: &str, version: &str) -> Option<Vec<Location>> {
-    match root {
-        Root::Ivy(repository) => Some(pattern::descriptors(repository, group, name, version)),
-        Root::Maven(_) | Root::Flat(_) | Root::Remote(_) => None,
-    }
-}
-
-pub fn artifacts(
-    root: Root<'_>,
-    group: &str,
-    name: &str,
-    version: &str,
-    classifier: Option<&str>,
-    extension: &str,
-) -> Vec<Location> {
-    match root {
-        Root::Flat(dirs) => dirs
-            .iter()
-            .flat_map(|dir| {
-                [Some(version), None]
-                    .map(|version| Location::Path(dir.join(file_name(name, version, classifier, extension))))
-            })
-            .collect(),
-        Root::Ivy(repository) => pattern::artifacts(
-            repository,
-            &Tokens {
-                organisation: group,
-                module: name,
-                revision: Some(version),
-                artifact: name,
-                kind: extension,
-                ext: extension,
-                classifier,
-            },
-        ),
-        Root::Maven(_) | Root::Remote(_) => {
-            let file = file_name(name, Some(version), classifier, extension);
-            module_location(root, group, name, &[version, &file])
-                .into_iter()
-                .collect()
-        }
-    }
 }
 
 pub struct Repositories<'b> {
@@ -248,6 +138,13 @@ impl<'b> Repositories<'b> {
 
     pub fn key(&self, url: &str, id: &str) -> Result<Option<PathBuf>, Failure> {
         self.remote.fetch(url, &[KEY_STORE, id], None)
+    }
+
+    pub const fn is_maven(&self, index: usize) -> bool {
+        matches!(
+            self.declared[index],
+            Repository::Maven(_) | Repository::Remote(..) | Repository::MavenLocal
+        )
     }
 
     pub fn sources(&self, index: usize) -> &[MetadataSource] {

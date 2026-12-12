@@ -1,7 +1,7 @@
 use std::{
     borrow::Cow,
     collections::{BTreeMap, btree_map::Entry},
-    mem,
+    iter, mem,
 };
 
 use enum_map::EnumMap;
@@ -9,13 +9,19 @@ use itertools::{Either, Itertools};
 use strum::IntoEnumIterator;
 use typed_index_collections::{TiSlice, TiVec};
 
+mod context;
+mod lifecycle;
+
+use context::Context;
+
 use super::{
-    Builtin, ConfigurationId, Configurations, Conventions, Convention, FileSource, LoadError, LoadErrorKind, Path,
-    Plugin, ProjectId, Projects, ReferenceError, Relation, TaskId, TaskSpec, Tasks,
+    Builtin, Compatibility, ConfigurationId, Configurations, Convention, FileSource, LoadError, LoadErrorKind, Path, Plugin,
+    ProjectId, Projects, Properties, ReferenceError, Relation, Scope, TaskId, TaskSpec, Tasks,
     apply::{self, TaskFiles},
-    dependency,
+    config, dependency,
     error::Source,
-    file::{self, Reference, Relations, Resolve, TaskFile, Unresolved, located},
+    file::{self, Invalid, Reference, Relations, TaskFile, UnknownProperty, Unresolved},
+    plugin::BaseFile,
 };
 
 type Column<T> = TiVec<TaskId, T>;
@@ -34,12 +40,14 @@ pub struct Declared {
     path: Column<Path>,
     drafts: Column<Draft>,
     files: Vec<TaskFile>,
+    archives: TiVec<ProjectId, Option<(BaseFile, Option<Compatibility>)>>,
 }
 
 pub fn declare(
     projects: &Projects,
     tasks: TiVec<ProjectId, TaskFiles>,
     plugins: &TiSlice<ProjectId, Vec<Plugin>>,
+    bases: TiVec<ProjectId, Option<(BaseFile, Compatibility)>>,
 ) -> Result<Declared, LoadError> {
     let mut first = 0;
     let mut files = Vec::new();
@@ -59,11 +67,16 @@ pub fn declare(
                 })
                 .multiunzip()
         })?;
+    let archives = bases
+        .into_iter_enumerated()
+        .map(|(id, base)| base.map(|(base, java)| (base, plugins[id].contains(&Plugin::Java).then_some(java))))
+        .collect();
     Ok(Declared {
         project,
         path,
         drafts,
         files,
+        archives,
     })
 }
 
@@ -77,9 +90,8 @@ impl Declared {
 
     pub fn finish(
         self,
-        projects: &Projects,
+        (projects, properties): (&Projects, &Properties),
         configurations: &Configurations,
-        conventions: &TiSlice<ProjectId, Conventions<'_>>,
         sources: &mut TiVec<ProjectId, Option<Source>>,
     ) -> Result<Tasks, LoadError> {
         let Self {
@@ -87,6 +99,7 @@ impl Declared {
             path,
             drafts,
             files,
+            archives,
         } = self;
         let mut files = files.into_iter();
         let (spec, mut relations): (Column<_>, Column<Relations>) = drafts
@@ -95,11 +108,12 @@ impl Declared {
                 let owner = project[task];
                 let context = Context {
                     projects,
+                    properties,
                     project: &project,
                     path: &path,
                     configurations,
                     owner,
-                    conventions: conventions[owner],
+                    archives: archives[owner].as_ref(),
                 };
                 let (spec, mut relations) = match draft {
                     Draft::Builtin(builtin) => {
@@ -117,13 +131,21 @@ impl Declared {
                     }
                 };
                 relations[Relation::DependsOn].extend(wired(&spec, configurations));
-                relations.values_mut().for_each(|related| {
-                    related.sort_unstable();
-                    related.dedup();
-                });
                 Ok::<_, LoadError>((spec, relations))
             })
             .process_results(|specs| specs.unzip())?;
+        lifecycle::link(
+            (projects, configurations),
+            |owner, name| task(projects, &project, &path, owner, name).ok(),
+            &mut relations,
+        );
+        relations
+            .iter_mut()
+            .flat_map(|related| related.values_mut())
+            .for_each(|related| {
+                related.sort_unstable();
+                related.dedup();
+            });
         let relations = EnumMap::from_fn(|relation| {
             relations
                 .iter_mut()
@@ -142,43 +164,6 @@ fn wired(spec: &TaskSpec, configurations: &Configurations) -> impl Iterator<Item
             Either::Right(build_dependencies(configurations, *configuration).into_iter())
         }
     })
-}
-
-struct Context<'a> {
-    projects: &'a Projects,
-    project: &'a TiSlice<TaskId, ProjectId>,
-    path: &'a TiSlice<TaskId, Path>,
-    configurations: &'a Configurations,
-    owner: ProjectId,
-    conventions: Conventions<'a>,
-}
-
-impl Resolve for Context<'_> {
-    fn task(&self, reference: &Reference) -> Result<TaskId, Unresolved> {
-        located_reference(
-            reference,
-            task(self.projects, self.project, self.path, self.owner, reference.get_ref()),
-        )
-    }
-
-    fn archives_name(&self) -> &str {
-        self.projects.name(self.owner)
-    }
-
-    fn conventions(&self) -> Conventions<'_> {
-        self.conventions
-    }
-
-    fn configuration(&self, reference: &Reference) -> Result<ConfigurationId, Unresolved> {
-        let name = reference.get_ref();
-        located_reference(
-            reference,
-            self.configurations
-                .of(self.owner)
-                .find(|&id| self.configurations.get(id).name() == name)
-                .ok_or_else(|| ReferenceError::Configuration(name.to_owned())),
-        )
-    }
 }
 
 fn located_reference<T>(reference: &Reference, found: Result<T, ReferenceError>) -> Result<T, Unresolved> {
@@ -274,6 +259,18 @@ fn rules(declared: &[(Cow<'static, str>, Slot)], first: usize) -> Vec<(Cow<'stat
         .collect()
 }
 
+fn located(invalid: Invalid, task: &Path, src: Source) -> LoadError {
+    match invalid {
+        Invalid::Property(UnknownProperty { property, task_type }) => LoadErrorKind::UnknownProperty {
+            task: task.to_owned(),
+            property,
+            task_type,
+        },
+        Invalid::Reference(Unresolved { reason, span }) => LoadErrorKind::Reference { reason, src, span },
+    }
+    .into()
+}
+
 fn build_dependencies(configurations: &Configurations, id: ConfigurationId) -> Vec<TaskId> {
     let mut seen = Vec::new();
     let mut pending = vec![id];
@@ -284,11 +281,17 @@ fn build_dependencies(configurations: &Configurations, id: ConfigurationId) -> V
         }
         seen.push(next);
         configurations.dependencies(next).for_each(|dependency| {
-            if let dependency::Declared::Project(target) = dependency {
-                tasks.extend(configurations.artifacts(target));
-                if configurations.get(target).is_transitive() {
-                    pending.push(target);
-                }
+            if let dependency::Declared::Project(project, target, _) = dependency {
+                let targets = target.map_or_else(
+                    || Either::Right(configurations.variants(project)),
+                    |target| Either::Left(iter::once(target)),
+                );
+                targets.for_each(|target| {
+                    tasks.extend(configurations.artifacts(target));
+                    if configurations.get(target).is_transitive() {
+                        pending.push(target);
+                    }
+                });
             }
         });
     }

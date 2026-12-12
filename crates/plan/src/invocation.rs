@@ -14,6 +14,7 @@ pub enum Invocation<'a> {
         configuration: Option<&'a str>,
         dependency: Option<&'a str>,
         single_path: bool,
+        all_variants: bool,
     },
     Help(Option<TaskHelp<'a>>),
     Projects,
@@ -52,6 +53,7 @@ impl Invocation<'_> {
                 configuration: None,
                 dependency: None,
                 single_path: false,
+                all_variants: false,
             },
             Builtin::Help => Self::Help(None),
             Builtin::Projects => Self::Projects,
@@ -77,9 +79,10 @@ pub fn invocation<'t>(
             configuration: value(TaskOption::Configuration).flatten(),
         }),
         Builtin::DependencyInsight => Ok(Invocation::DependencyInsight {
-            configuration: value(TaskOption::Configuration).flatten(),
+            configuration: value(TaskOption::InsightConfiguration).flatten(),
             dependency: value(TaskOption::Dependency).flatten(),
             single_path: value(TaskOption::SinglePath).is_some(),
+            all_variants: value(TaskOption::AllVariants).is_some(),
         }),
         Builtin::Help => value(TaskOption::Task)
             .flatten()

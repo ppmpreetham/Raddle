@@ -82,6 +82,7 @@ fn insight(
             configuration,
             dependency,
             single_path,
+            all_variants: false,
         },
     )
 }
@@ -267,6 +268,7 @@ fn metadata_sources_choose_descriptors_like_gradle() {
                     configuration: Some("runtime"),
                     dependency: Some("g:"),
                     single_path: false,
+                    all_variants: false,
                 },
             )
         })
@@ -339,4 +341,327 @@ fn consistent_resolution_aligns_versions_like_gradle() {
         failures.join("\n\n"),
     ];
     assert_fixture_snapshot!(CONSISTENT, out.join("\n"));
+}
+
+const ALL_VARIANTS: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/lib/1/lib-1.pom
+    <project>
+      <!-- do_not_remove: published-with-gradle-metadata -->
+      <groupId>g</groupId><artifactId>lib</artifactId><version>1</version>
+    </project>
+    --- repo/g/lib/1/lib-1.module
+    {
+      "formatVersion": "1.1",
+      "component": { "group": "g", "module": "lib", "version": "1" },
+      "variants": [
+        { "name": "runtimeElements", "attributes": { "org.gradle.usage": "java-runtime" } },
+        { "name": "apiElements", "attributes": { "org.gradle.usage": "java-api" } },
+        { "name": "sourcesElements", "attributes": { "org.gradle.docstype": "sources", "org.gradle.usage": "java-runtime" } }
+      ]
+    }
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.runtime]
+    attributes = { "org.gradle.usage" = "java-runtime" }
+    [dependencies]
+    runtime = ["g:lib:1"]
+"#};
+
+#[test]
+fn all_variants_list_unselected_variants_like_gradle() {
+    let dir = unpack(ALL_VARIANTS).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let report = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::DependencyInsight {
+            configuration: Some("runtime"),
+            dependency: Some("g:lib"),
+            single_path: false,
+            all_variants: true,
+        },
+    );
+    assert_fixture_snapshot!(ALL_VARIANTS, report);
+}
+
+const PROJECT_VARIANTS: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["app", "lib"]
+    --- lib/build.toml
+    plugins = ["java"]
+    [configurations.docs]
+    role = "consumable"
+    attributes = { "org.gradle.usage" = "java-runtime", "org.gradle.category" = "documentation" }
+    --- app/build.toml
+    plugins = ["java"]
+    [configurations.native]
+    attributes = { "org.gradle.usage" = "native-link" }
+    [configurations.anything]
+    [dependencies]
+    implementation = [{ project = ":lib" }]
+    native = [{ project = ":lib" }]
+    anything = [{ project = ":lib" }]
+"#};
+
+#[test]
+fn project_variants_are_selected_by_attributes_like_gradle() {
+    let dir = unpack(PROJECT_VARIANTS).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let app = build
+        .projects()
+        .ids()
+        .find(|&id| build.projects().path(id).to_string() == ":app")
+        .expect("app exists");
+    let fallback = raddle_help::render(
+        &build,
+        app,
+        &Invocation::DependencyInsight {
+            configuration: None,
+            dependency: Some(":lib"),
+            single_path: false,
+            all_variants: false,
+        },
+    );
+    let out = ["compileClasspath", "runtimeClasspath", "native", "anything"]
+        .map(|configuration| {
+            let text = raddle_help::render(
+                &build,
+                app,
+                &Invocation::DependencyInsight {
+                    configuration: Some(configuration),
+                    dependency: Some(":lib"),
+                    single_path: false,
+                    all_variants: false,
+                },
+            );
+            format!("## {configuration}\n{text}")
+        })
+        .join("\n");
+    let all = raddle_help::render(
+        &build,
+        app,
+        &Invocation::DependencyInsight {
+            configuration: Some("compileClasspath"),
+            dependency: Some(":lib"),
+            single_path: false,
+            all_variants: true,
+        },
+    );
+    assert_fixture_snapshot!(
+        PROJECT_VARIANTS,
+        format!("{out}\n## all variants\n{all}\n## default\n{fallback}")
+    );
+}
+
+const JAVA_CONSISTENCY: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/a/1/a-1.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>
+    --- repo/g/a/2/a-2.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>2</version></project>
+    --- build.toml
+    plugins = ["java"]
+    repositories = [{ maven = "repo" }]
+    [java]
+    consistent-resolution = "use-compile-classpath-versions"
+    [dependencies]
+    implementation = ["g:a:1"]
+    runtimeOnly = ["g:a:2"]
+    testImplementation = ["g:a:2"]
+"#};
+
+const JAVA_MISSING: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- build.toml
+    plugins = ["base"]
+    [java]
+    consistent-resolution = "use-runtime-classpath-versions"
+"#};
+
+#[test]
+fn java_consistent_resolution_uses_compile_classpath_versions_like_gradle() {
+    let dir = unpack(JAVA_CONSISTENCY).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let out = ["runtimeClasspath", "testCompileClasspath", "testRuntimeClasspath"]
+        .map(|configuration| {
+            format!(
+                "## {configuration}\n{}",
+                insight(&build, Some(configuration), Some("g:a"), false)
+            )
+        })
+        .join("\n");
+    let missing = unpack(JAVA_MISSING).expect("fixture unpacks");
+    let error =
+        load(missing.path(), StartParameter::default()).map_or_else(|error| error.to_string(), |_| String::new());
+    assert_fixture_snapshot!(JAVA_CONSISTENCY, format!("{out}\n## without java\n{error}\n"));
+}
+
+const REASONS: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["lib"]
+    --- gradle/libs.versions.toml
+    [libraries]
+    a = "g:a:1"
+    b = "g:b:1"
+    --- repo/g/a/1/a-1.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>
+    --- repo/g/b/1/b-1.pom
+    <project><groupId>g</groupId><artifactId>b</artifactId><version>1</version></project>
+    --- lib/build.toml
+    [configurations.default]
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.runtime]
+    [dependencies]
+    runtime = [
+      { library = "a", because = "the catalog pins it" },
+      { project = ":lib", because = "shared code" },
+      { files = ["a.jar"], because = "local" },
+    ]
+    [constraints]
+    runtime = [{ library = "b", because = "aligned with a" }]
+"#};
+
+#[test]
+fn because_applies_to_library_project_and_constraint_dependencies_like_gradle() {
+    let dir = unpack(REASONS).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let out = [("g:a"), (":lib")]
+        .map(|dependency| insight(&build, Some("runtime"), Some(dependency), false))
+        .join("\n");
+    assert_fixture_snapshot!(REASONS, out);
+}
+
+const PROJECT_FALLBACKS: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["java", "legacy", "bare"]
+    --- java/build.toml
+    plugins = ["java"]
+    --- legacy/build.toml
+    plugins = ["base"]
+    --- bare/build.toml
+    [configurations.internal]
+    can-be-consumed = false
+    --- build.toml
+    [configurations.plain]
+    [dependencies]
+    plain = [{ project = ":java" }, { project = ":legacy" }, { project = ":bare" }]
+"#};
+
+#[test]
+fn project_variant_fallbacks_follow_gradle() {
+    let dir = unpack(PROJECT_FALLBACKS).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let render = |dependency, all_variants| {
+        raddle_help::render(
+            &build,
+            Projects::ROOT,
+            &Invocation::DependencyInsight {
+                configuration: Some("plain"),
+                dependency: Some(dependency),
+                single_path: false,
+                all_variants,
+            },
+        )
+    };
+    let out = [render(":java", false), render(":legacy", true), render(":bare", false)].join("\n");
+    assert_fixture_snapshot!(PROJECT_FALLBACKS, out);
+}
+
+const MODULE_ORDER: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/a/1/a-1.pom
+    <project>
+      <!-- do_not_remove: published-with-gradle-metadata -->
+      <groupId>g</groupId><artifactId>a</artifactId><version>1</version>
+    </project>
+    --- repo/g/a/1/a-1.module
+    {
+      "formatVersion": "1.1",
+      "component": { "group": "g", "module": "a", "version": "1", "attributes": { "org.gradle.status": "release", "custom": "kept" } },
+      "variants": [
+        {
+          "name": "runtime",
+          "attributes": { "org.gradle.usage": "java-runtime" },
+          "available-at": { "url": "../../b/1/b-1.module", "group": "g", "module": "b", "version": "1" },
+          "dependencies": [{ "group": "g", "module": "c", "version": { "requires": "1" } }]
+        }
+      ]
+    }
+    --- repo/g/c/1/c-1.pom
+    <project><groupId>g</groupId><artifactId>c</artifactId><version>1</version></project>
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.runtime]
+    attributes = { "org.gradle.usage" = "java-runtime" }
+    [dependencies]
+    runtime = ["g:a:1"]
+"#};
+
+#[test]
+fn module_metadata_keys_follow_gradle_order() {
+    let dir = unpack(MODULE_ORDER).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let tree = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::Dependencies {
+            configuration: Some("runtime"),
+        },
+    );
+    let insight = insight(&build, Some("runtime"), Some("g:a"), false);
+    let module = dir.path().join("repo/g/a/1/a-1.module");
+    let errors = [
+        "{}",
+        r#"{ "component": {}, "formatVersion": "1.1" }"#,
+        r#"{ "formatVersion": 1.1 }"#,
+    ]
+    .map(|text| {
+        std::fs::write(&module, text).expect("module rewrites");
+        let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+        let id = build
+            .configurations()
+            .of(Projects::ROOT)
+            .next()
+            .expect("runtime exists");
+        raddle_deps::files(&build, id).map_or_else(|error| error.to_string(), |_| String::new())
+    })
+    .join("\n")
+    .replace(&*dir.path().to_string_lossy(), "<dir>")
+    .replace('\\', "/");
+    assert_fixture_snapshot!(MODULE_ORDER, format!("{tree}\n{insight}\n{errors}\n"));
+}
+
+const UNMATCHED: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- repo/g/a/maven-metadata.xml
+    <metadata><versioning><versions><version>1.0</version><version>1.5</version><version>2.0</version></versions></versioning></metadata>
+    --- repo/g/a/1.0/a-1.0.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1.0</version></project>
+    --- repo/g/a/1.5/a-1.5.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1.5</version></project>
+    --- repo/g/a/2.0/a-2.0.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>2.0</version></project>
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.runtime.resolution-strategy]
+    component-selection = [{ module = "g:a", reject = ["1.5"], because = "buggy" }]
+    [dependencies]
+    runtime = [{ module = "g:a:[1.0,1.9]", because = "known range" }]
+"#};
+
+#[test]
+fn insight_lists_unmatched_and_rejected_versions_like_gradle() {
+    let dir = unpack(UNMATCHED).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    assert_fixture_snapshot!(UNMATCHED, insight(&build, Some("runtime"), Some("g:a"), false));
 }

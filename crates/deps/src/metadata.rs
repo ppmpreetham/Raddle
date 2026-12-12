@@ -25,7 +25,7 @@ use super::{
         SNAPSHOT_SUFFIX,
     },
     descriptor::{self, Coordinates, Dependency, Descriptor, Metadata, Options, Target},
-    error::{self, Failure},
+    error::{self, Broken, Failure},
     repository::{self, Repositories, Root},
     version::{self, Requested},
 };
@@ -36,8 +36,34 @@ pub fn located<'a>(
     module: Coordinates<'_>,
     (version, rejected): (&str, bool),
 ) -> Result<&'a Metadata<'a>, Failure> {
-    locate(repositories, arena, module, (version, rejected))
-        .map_err(|failure| failure.offline_version(|| format!("{module}{MODULE_SEPARATOR}{version}")))
+    locate(repositories, arena, module, (version, rejected)).map_err(|failure| {
+        let notation = || format!("{module}{MODULE_SEPARATOR}{version}");
+        failure.offline_version(notation).resolving(notation)
+    })
+}
+
+fn sourced(declared: &[MetadataSource], root: Root<'_>, source: MetadataSource) -> bool {
+    if declared.is_empty() {
+        matches!(
+            (source, root),
+            (
+                MetadataSource::Descriptor,
+                Root::Maven(_) | Root::Remote(_) | Root::Ivy(_)
+            ) | (MetadataSource::Artifact, Root::Flat(_))
+        )
+    } else {
+        declared.contains(&source)
+    }
+}
+
+fn snapshot<'a>(arena: &'a Bump, metadata: &'a Metadata<'a>, unique: Option<&'a str>) -> &'a Metadata<'a> {
+    match unique {
+        Some(_) => arena.alloc(Metadata {
+            snapshot: unique,
+            ..*metadata
+        }),
+        None => metadata,
+    }
 }
 
 fn locate<'a>(
@@ -51,31 +77,24 @@ fn locate<'a>(
     let mut locations = Vec::new();
     for (index, root) in repositories.roots_for((group, name), Some(version)) {
         let root = root?;
+        let unique = repositories.snapshot((index, root), (group, name, version), (arena, &mut locations))?;
+        let file = unique.unwrap_or(version);
         let declared = repositories.sources(index);
-        let has = |source| {
-            if declared.is_empty() {
-                matches!(
-                    (source, root),
-                    (
-                        MetadataSource::Descriptor,
-                        Root::Maven(_) | Root::Remote(_) | Root::Ivy(_)
-                    ) | (MetadataSource::Artifact, Root::Flat(_))
-                )
-            } else {
-                declared.contains(&source)
+        let has = |source| sourced(declared, root, source);
+        if has(MetadataSource::GradleMetadata) {
+            let candidates = repository::module(root, group, name, file);
+            for candidate in &candidates {
+                if let Some(path) = repositories
+                    .fetch(index, candidate, (group, name, version))?
+                    .filter(|_| !rejected)
+                {
+                    return module_metadata(arena, (index, module, version), &path)
+                        .map(|metadata| snapshot(arena, metadata, unique));
+                }
             }
-        };
-        if has(MetadataSource::GradleMetadata)
-            && let Some(location) = repository::module(root, group, name, version)
-        {
-            if let Some(path) = repositories
-                .fetch(index, &location, (group, name, version))?
-                .filter(|_| !rejected)
-            {
-                return module_metadata(arena, (index, module, version), &path);
-            }
-            locations.push(location);
+            locations.extend(candidates);
         }
+        let redirect = !has(MetadataSource::IgnoreRedirection);
         let descriptors = if has(MetadataSource::Descriptor) {
             repository::ivy_descriptors(root, group, name, version)
         } else {
@@ -87,27 +106,30 @@ fn locate<'a>(
                     .fetch(index, candidate, (group, name, version))?
                     .filter(|_| !rejected)
                 {
-                    return ivy::read(repositories, arena, (index, &path), (group, name, version));
+                    return redirect
+                        .then(|| redirected(repositories, root, arena, (index, module, (version, file)), &path))
+                        .flatten()
+                        .unwrap_or_else(|| ivy::read(repositories, arena, (index, &path), (group, name, version)));
                 }
             }
             locations.extend(candidates);
-        } else if let Some(location) = repository::pom(root, group, name, version) {
+        } else if let Some(location) = repository::pom(root, group, name, file) {
             if let Some(path) = repositories
                 .fetch(index, &location, (group, name, version))?
                 .filter(|_| !rejected)
             {
-                let redirect = !has(MetadataSource::IgnoreRedirection);
                 return redirect
-                    .then(|| redirected(repositories, root, arena, (index, module, version), &path))
+                    .then(|| redirected(repositories, root, arena, (index, module, (version, file)), &path))
                     .flatten()
-                    .unwrap_or_else(|| maven::pom(repositories, arena, index, path.into_owned(), 0));
+                    .unwrap_or_else(|| maven::pom(repositories, arena, index, path.into_owned(), 0))
+                    .map(|metadata| snapshot(arena, metadata, unique));
             }
             locations.push(location);
         }
         if !has(MetadataSource::Artifact) {
             continue;
         }
-        let candidates = repository::artifacts(root, group, name, version, None, JAR_EXTENSION);
+        let candidates = repository::artifacts(root, group, name, file, None, JAR_EXTENSION);
         let found = candidates.iter().try_fold(false, |found, candidate| {
             Ok::<_, Failure>(
                 found || repositories.fetch(index, candidate, (group, name, version))?.is_some() && !rejected,
@@ -117,7 +139,7 @@ fn locate<'a>(
             return Ok(arena.alloc(Metadata {
                 repository: index,
                 changing: version.ends_with(SNAPSHOT_SUFFIX),
-                status: maven::maven_status(version),
+                status: maven::maven_status(if unique.is_some() { SNAPSHOT_SUFFIX } else { version }),
                 status_scheme: &DEFAULT_STATUS_SCHEME,
                 packaging: JAR_EXTENSION,
                 dependencies: &[],
@@ -126,6 +148,8 @@ fn locate<'a>(
                 maven: None,
                 relocated: false,
                 descriptors: &[],
+                attributes: &[],
+                snapshot: unique,
                 variants: &[],
             }));
         }
@@ -141,7 +165,7 @@ fn redirected<'a>(
     repositories: &Repositories<'_>,
     root: Root<'_>,
     arena: &'a Bump,
-    (repository, module, version): (usize, Coordinates<'_>, &str),
+    (repository, module, (version, file)): (usize, Coordinates<'_>, (&str, &str)),
     pom: &Path,
 ) -> Option<Result<&'a Metadata<'a>, Failure>> {
     let text = fs::read_to_string(pom).ok()?;
@@ -153,12 +177,14 @@ fn redirected<'a>(
     if !marked {
         return None;
     }
-    let location = repository::module(root, module.group, module.name, version)?;
-    let path = match repositories.fetch(repository, &location, (module.group, module.name, version)) {
-        Ok(path) => path?,
-        Err(failure) => return Some(Err(failure)),
-    };
-    Some(module_metadata(arena, (repository, module, version), &path))
+    repository::module(root, module.group, module.name, file)
+        .iter()
+        .find_map(|location| {
+            repositories
+                .fetch(repository, location, (module.group, module.name, version))
+                .transpose()
+        })
+        .map(|path| path.and_then(|path| module_metadata(arena, (repository, module, version), &path)))
 }
 
 fn module_metadata<'a>(
@@ -175,7 +201,7 @@ fn module_metadata<'a>(
     let file = format_args!("{}-{version}.{MODULE_EXTENSION}", module.name);
     let descriptors = ArenaVec::from_iter_in(described(arena, coordinates, file, path), arena).into_bump_slice();
     module::parse(arena, path, module, version)
-        .map(|(variants, status)| {
+        .map(|(variants, status, attributes)| {
             &*arena.alloc(Metadata {
                 repository,
                 changing: version.ends_with(SNAPSHOT_SUFFIX),
@@ -188,12 +214,16 @@ fn module_metadata<'a>(
                 maven: None,
                 relocated: false,
                 descriptors,
+                attributes,
+                snapshot: None,
                 variants,
             })
         })
-        .map_err(|message| Failure::ModuleMetadata {
-            path: path.to_path_buf(),
-            message,
+        .map_err(|message| {
+            Failure::Broken(Broken::ModuleMetadata {
+                path: path.to_path_buf(),
+                message,
+            })
         })
 }
 

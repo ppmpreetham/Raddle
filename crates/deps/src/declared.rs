@@ -1,8 +1,8 @@
 use bumpalo::{Bump, collections::Vec as ArenaVec};
-use raddle_model::{Build, ConfigurationId, Declared, Exclude as DeclaredExclude, Module};
+use raddle_model::{Build, Configuration, ConfigurationId, Declared, Exclude as DeclaredExclude, Module};
 
 use super::{
-    descriptor::{Artifact, Dependency, Exclude, Options, Target, declared_attribute, selectors},
+    descriptor::{Artifact, Dependency, Exclude, Options, Target, Variant, declared_attribute, selectors, single},
     version::Requested,
 };
 
@@ -45,7 +45,15 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
             } => Some(Dependency {
                 target: module(coordinates, version),
                 configuration: None,
-                artifact: artifact.map(|(classifier, extension)| Artifact { classifier, extension }),
+                artifacts: single(
+                    arena,
+                    artifact.map(|(classifier, extension)| Artifact {
+                        name: None,
+                        kind: None,
+                        classifier,
+                        extension,
+                    }),
+                ),
                 transitive,
                 constraint: false,
                 options: Options {
@@ -58,13 +66,30 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 attributes: arena.alloc_slice_fill_iter(attributes.iter().map(declared_attribute)),
                 capabilities: selectors(arena, capabilities),
             }),
-            Declared::Project(target) => Some(Dependency {
-                target: Target::Project(configurations.get(target).project()),
-                configuration: Some(target),
-                artifact: None,
+            Declared::Project(project, configuration, reason) => Some(Dependency {
+                target: Target::Project(project),
+                configuration,
+                artifacts: &[],
                 transitive: true,
                 constraint: false,
-                options: Options::default(),
+                options: Options {
+                    reason,
+                    ..Options::default()
+                },
+                excludes: &[],
+                attributes: &[],
+                capabilities: &[],
+            }),
+            Declared::ProjectConstraint(project, reason) => Some(Dependency {
+                target: Target::Project(project),
+                configuration: None,
+                artifacts: &[],
+                transitive: false,
+                constraint: true,
+                options: Options {
+                    reason,
+                    ..Options::default()
+                },
                 excludes: &[],
                 attributes: &[],
                 capabilities: &[],
@@ -76,7 +101,7 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
             } => Some(Dependency {
                 target: module(coordinates, version),
                 configuration: None,
-                artifact: None,
+                artifacts: &[],
                 transitive: false,
                 constraint: true,
                 options: Options {
@@ -90,4 +115,44 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
             Declared::Files(_) => None,
         });
     ArenaVec::from_iter_in(dependencies, arena).into_bump_slice()
+}
+
+pub type ProjectVariants<'a> = (&'a [ConfigurationId], &'a [Variant<'a>]);
+
+pub fn project_variants<'a>(arena: &'a Bump, build: &'a Build) -> &'a [ProjectVariants<'a>] {
+    let configurations = build.configurations();
+    arena.alloc_slice_fill_iter(build.projects().ids().map(|project| {
+        let ids = ArenaVec::from_iter_in(configurations.variants(project), arena).into_bump_slice();
+        let variants = arena.alloc_slice_fill_iter(ids.iter().map(|&id| {
+            let configuration = configurations.get(id);
+            Variant {
+                name: configuration.name(),
+                attributes: arena.alloc_slice_fill_iter(configuration.attributes().iter().map(declared_attribute)),
+                dependencies: &[],
+                files: &[],
+                capabilities: &[],
+                ivy: None,
+            }
+        }));
+        (ids, &*variants)
+    }))
+}
+
+pub fn configuration_excludes<'a>(arena: &'a Bump, build: &'a Build) -> &'a [&'a [Exclude<'a>]] {
+    let configurations = build.configurations();
+    let excludes = build
+        .projects()
+        .ids()
+        .flat_map(|project| configurations.of(project))
+        .map(|id| {
+            ArenaVec::from_iter_in(
+                configurations
+                    .hierarchy(id)
+                    .flat_map(Configuration::excludes)
+                    .map(Exclude::from),
+                arena,
+            )
+            .into_bump_slice()
+        });
+    ArenaVec::from_iter_in(excludes, arena).into_bump_slice()
 }

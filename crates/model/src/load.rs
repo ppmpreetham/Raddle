@@ -2,14 +2,13 @@ use std::{
     borrow::Cow,
     fs,
     io::ErrorKind,
-    iter,
+    ops::Range,
     path::{Path as FsPath, PathBuf},
 };
 
 use itertools::Itertools;
 use miette::NamedSource;
 use serde::de::DeserializeOwned;
-use toml::Spanned;
 use typed_index_collections::{TiSlice, TiVec};
 
 mod apply;
@@ -17,6 +16,7 @@ mod catalog;
 mod configure;
 mod dependencies;
 mod file;
+mod init;
 mod plugin;
 mod resolve;
 mod strategy;
@@ -25,17 +25,22 @@ use apply::TaskFiles;
 use catalog::CatalogFile;
 use dependencies::DependencyFile;
 use file::{BuildFile, SettingsFile};
-use plugin::{Convention, Conventions, Feature, JavaFile, Plugin};
+use init::{Init, Loaded};
+use plugin::{BaseFile, Convention, Feature, Plugin};
+use toml::Spanned;
 
 use super::{
     Action, AttributeValue, Build, Builtin, CapabilityRequest, CatalogError, Command, Compatibility, Compile,
     Configuration, ConfigurationId, Configurations, Credentials, Exclude, FilePattern, FileSource, IvyRepository,
     IvyRoot, JavaVersion, Javadoc, LoadError, LoadErrorKind, Module, ModuleDependency, NotationError, Path, ProjectId,
-    Projects, Properties, ReferenceError, Relation, Repository, StartParameter, TaskId, TaskSpec, Tasks, Toolchain,
+    Projects, Properties, Property, ReferenceError, Relation, Repository, Scope, StartParameter, TaskId, TaskSpec,
+    Tasks, Toolchain,
     config::{
-        self, BUILD_FILE, CATALOG_FILE, DEFAULT_STATUS, EXTRA_PROPERTIES_EXTENSION, INTEGRATION_STATUS, SETTINGS_FILE,
+        self, BASE_EXTENSION, BUILD_FILE, CATALOG_FILE, DESCRIPTION, GROUP, JAVA_EXTENSION, SETTINGS_FILE, VERSION,
     },
-    dependency::{self, Catalog, CatalogVersion, Dependency, Library, Options, RichVersion, VersionConstraint},
+    dependency::{
+        self, Catalog, CatalogPlugin, CatalogVersion, Dependency, Library, Options, RichVersion, VersionConstraint,
+    },
     error::{self, Source},
     name::{self, Name, Project},
     project, resolution, task,
@@ -43,6 +48,7 @@ use super::{
 
 pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, ProjectId), LoadError> {
     let start = canonical(start)?;
+    let init = Init::execute(&start, &parameter)?;
     let layout = layout(&start)?;
     let Some(current) = layout
         .dirs()
@@ -54,58 +60,41 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         }
         .into());
     };
+    let init = init.loaded()?;
+    let catalog = catalog(&layout.dirs()[Projects::ROOT])?;
     let Declarations {
         default_tasks,
+        assigned,
         plugins,
         mut sources,
+        bases,
         tasks,
         dependencies,
-        compatibility,
-    } = documents(layout.dirs())?;
+    } = documents(layout.dirs(), &catalog, &init)?;
     let rules = plugins
         .iter()
         .map(|plugins| plugins.iter().flat_map(|plugin| plugin.rules()).copied().collect())
         .collect();
-    let status = plugins
-        .iter()
-        .map(|plugins| {
-            if plugins
-                .iter()
-                .any(|plugin| plugin.applies(Convention::IntegrationStatus))
-            {
-                INTEGRATION_STATUS
-            } else {
-                DEFAULT_STATUS
-            }
-        })
-        .collect();
+    let status = plugins.iter().map(|plugins| plugin::status(plugins)).collect();
     let projects = layout.into_projects(default_tasks, rules, status);
-    let catalog = catalog(projects.dir(Projects::ROOT))?;
-    let declared = resolve::declare(&projects, tasks, &plugins)?;
+    let declared = resolve::declare(&projects, tasks, &plugins, bases)?;
     let jvm = plugins
         .iter()
         .map(|plugins| plugins.iter().any(|plugin| plugin.applies(Convention::JvmEcosystem)))
         .collect::<Vec<_>>();
-    let (mut configurations, strategies) =
-        configure::configurations(&projects, dependencies, &declared, catalog, &mut sources, &jvm)?;
-    let properties = Properties::load(&projects, parameter)?;
-    let conventions = compatibility
-        .into_iter_enumerated()
-        .map(|(project, compatibility)| Conventions {
-            compatibility,
-            name: projects.name(project),
-            version: project::version(&properties, project),
-        })
-        .collect::<TiVec<ProjectId, _>>();
-    let tasks = declared.finish(&projects, &configurations, &conventions, &mut sources)?;
-    let toolchain = tasks
-        .ids()
-        .any(|task| matches!(tasks.spec(task).action(), Some(Action::JavaCompile(_) | Action::Javadoc(_))))
-        .then(task::toolchain)
-        .flatten();
-    if let Some(version) = toolchain.as_ref().and_then(Toolchain::version) {
-        configurations.infer_target_jvm(&tasks, version);
-    }
+    let (mut configurations, strategies) = configure::configurations(
+        &projects,
+        dependencies,
+        init.repositories(),
+        &declared,
+        catalog,
+        &mut sources,
+        &jvm,
+    )?;
+    let properties = Properties::load(&projects, parameter, (assigned, init.into_properties()))?;
+    let tasks = declared.finish((&projects, &properties), &configurations, &mut sources)?;
+    let toolchain = task::toolchain(&tasks);
+    configurations.infer_target_jvm(&tasks, toolchain.as_ref().and_then(Toolchain::version));
     Ok((
         Build {
             projects,
@@ -139,36 +128,57 @@ fn layout(start: &FsPath) -> Result<project::Layout, LoadError> {
 #[derive(Default)]
 struct Declarations {
     default_tasks: TiVec<ProjectId, Vec<String>>,
+    assigned: TiVec<ProjectId, Vec<Property>>,
     plugins: TiVec<ProjectId, Vec<Plugin>>,
     sources: TiVec<ProjectId, Option<Source>>,
+    bases: TiVec<ProjectId, Option<(BaseFile, Compatibility)>>,
     tasks: TiVec<ProjectId, TaskFiles>,
     dependencies: TiVec<ProjectId, DependencyFile>,
-    compatibility: TiVec<ProjectId, Compatibility>,
 }
 
-fn documents(dirs: &TiSlice<ProjectId, PathBuf>) -> Result<Declarations, LoadError> {
+fn documents(dirs: &TiSlice<ProjectId, PathBuf>, catalog: &Catalog, init: &Loaded) -> Result<Declarations, LoadError> {
     dirs.iter()
-        .map(|dir| read::<BuildFile>(&dir.join(BUILD_FILE)).and_then(|file| file.map(declaration).transpose()))
+        .map(|dir| {
+            read::<BuildFile>(&dir.join(BUILD_FILE))
+                .and_then(|file| file.map_or_else(|| init.bare(), |file| declaration(file, catalog, init)))
+        })
         .process_results(|declarations| {
             declarations.fold(Declarations::default(), |mut all, declaration| {
-                let (default_tasks, plugins, source, tasks, dependencies, compatibility) =
-                    declaration.unwrap_or_default();
+                let ((default_tasks, assigned), (plugins, base), source, tasks, dependencies) = declaration;
+                all.bases.push(base);
                 all.default_tasks.push(default_tasks);
+                all.assigned.push(assigned);
                 all.plugins.push(plugins);
                 all.sources.push(source);
                 all.tasks.push(tasks);
                 all.dependencies.push(dependencies);
-                all.compatibility.push(compatibility);
                 all
             })
         })
 }
 
-type Declaration = (Vec<String>, Vec<Plugin>, Option<Source>, TaskFiles, DependencyFile, Compatibility);
+type Declaration = (
+    (Vec<String>, Vec<Property>),
+    (Vec<Plugin>, Option<(BaseFile, Compatibility)>),
+    Option<Source>,
+    TaskFiles,
+    DependencyFile,
+);
 
-fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadError> {
+fn duplicate(name: Name<name::Task>) -> LoadError {
+    LoadErrorKind::DuplicateTask(Cow::Owned(name.into_string())).into()
+}
+
+fn declaration(
+    (source, file): (Source, BuildFile),
+    catalog: &Catalog,
+    init: &Loaded,
+) -> Result<Declaration, LoadError> {
     let BuildFile {
         plugins,
+        group,
+        version,
+        description,
         default_tasks,
         tasks,
         repositories,
@@ -182,64 +192,66 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
         transforms,
         exclusive_content,
         java,
+        base,
     } = file;
-    let plugins = plugins.into_iter().try_fold(Vec::new(), |mut applied, id| {
-        let Ok(plugin) = id.get_ref().parse::<Plugin>() else {
-            return Err(id);
-        };
-        plugin.applied().iter().for_each(|&plugin| {
-            if !applied.contains(&plugin) {
-                applied.push(plugin);
-            }
+    let plugins = plugins
+        .into_iter()
+        .try_fold(init.plugins().to_vec(), |applied, request| {
+            plugin::requested(request, catalog).map(|plugin| plugin::applying(applied, plugin))
         });
-        Ok(applied)
-    });
-    let plugins = match plugins {
-        Ok(plugins) => plugins,
-        Err(id) => {
-            let span = id.span().into();
-            return Err(LoadErrorKind::UnknownPlugin {
-                id: id.into_inner(),
-                src: source,
-                span,
+    match plugins {
+        Ok(plugins) => {
+            let java = match java {
+                Some(java) if !plugins.contains(&Plugin::Java) => {
+                    return Err(extension(JAVA_EXTENSION, java.span(), source));
+                }
+                java => java.map(Spanned::into_inner).unwrap_or_default(),
+            };
+            let features = (&plugins[..], java.features());
+            let (tasks, mut configurations) = apply::apply(features, tasks, configurations).map_err(duplicate)?;
+            if let Some(consistency) = java.consistent_resolution {
+                consistency.apply(&mut configurations);
             }
-            .into());
+            let dependencies = DependencyFile {
+                repositories,
+                configurations,
+                dependencies,
+                constraints,
+                modules,
+                components,
+                locking: dependency_locking,
+                attributes_schema,
+                transforms,
+                exclusive_content,
+            };
+            let assigned = [(GROUP, group), (VERSION, version), (DESCRIPTION, description)]
+                .into_iter()
+                .filter_map(|(name, value)| Some((name.to_owned(), value?)))
+                .collect();
+            let base = match (base, plugins.contains(&Plugin::Base)) {
+                (Some(base), false) => return Err(extension(BASE_EXTENSION, base.span(), source)),
+                (base, true) => Some((base.map_or_else(BaseFile::default, Spanned::into_inner), java.compatibility())),
+                (None, false) => None,
+            };
+            Ok((
+                (default_tasks, assigned),
+                (plugins, base),
+                Some(source),
+                tasks,
+                dependencies,
+            ))
         }
-    };
-    if let Some(java) = &java
-        && !plugins.iter().any(|plugin| plugin.applies(Convention::JavaExtension))
-    {
-        let names = iter::once(EXTRA_PROPERTIES_EXTENSION).chain(plugins.iter().copied().map(Plugin::extension));
-        return Err(LoadErrorKind::UnknownExtension {
-            names: names.format(", ").to_string(),
-            src: source,
-            span: java.span().into(),
-        }
-        .into());
+        Err((rejected, span)) => Err(rejected.into_error(source, span).into()),
     }
-    let java = java.map(Spanned::into_inner).unwrap_or_default();
-    let (tasks, configurations) = apply::apply((&plugins, java.features()), tasks, configurations)
-        .map_err(|name| LoadError::from(LoadErrorKind::DuplicateTask(Cow::Owned(name.into_string()))))?;
-    let dependencies = DependencyFile {
-        repositories,
-        configurations,
-        dependencies,
-        constraints,
-        modules,
-        components,
-        locking: dependency_locking,
-        attributes_schema,
-        transforms,
-        exclusive_content,
-    };
-    Ok((
-        default_tasks,
-        plugins,
-        Some(source),
-        tasks,
-        dependencies,
-        java.compatibility(),
-    ))
+}
+
+fn extension(name: &str, span: Range<usize>, src: Source) -> LoadError {
+    LoadErrorKind::UnresolvedReference {
+        name: name.to_owned(),
+        src,
+        span: span.into(),
+    }
+    .into()
 }
 
 fn catalog(root: &FsPath) -> Result<Catalog, LoadError> {

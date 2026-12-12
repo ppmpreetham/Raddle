@@ -1,5 +1,6 @@
 use super::{
     entities::{ComponentId, ComponentKey, EdgeId, ModuleId, NodeId, ROOT, Resolved, Variant},
+    error::Failure,
     exclude::ExcludeSpec,
     state::ResolveState,
 };
@@ -88,7 +89,7 @@ impl<'a> ResolveState<'a> {
                 return;
             }
             Resolved::Module(metadata) if !metadata.variants.is_empty() => {
-                match self.select_variant(edge, target, metadata) {
+                match self.select_variant(edge, target, metadata.variants) {
                     Ok(index) => Variant::Module(index),
                     Err(reason) => {
                         self.fail_edge(edge, reason);
@@ -98,12 +99,37 @@ impl<'a> ResolveState<'a> {
             }
             Resolved::Module(_) => Variant::Runtime,
             Resolved::Virtual => Variant::Platform,
-            Resolved::Project => match self.edges[edge].dependency.configuration {
-                Some(configuration) => Variant::Configuration(configuration),
-                None => return,
+            Resolved::Project => match (self.edges[edge].dependency.configuration, self.components[target].key) {
+                (Some(configuration), _) => Variant::Configuration(configuration),
+                (None, ComponentKey::Project { project, .. }) => {
+                    let (ids, variants) = self.variants[usize::from(project)];
+                    let selected = match variants {
+                        [legacy] if legacy.attributes.is_empty() => Ok(0),
+                        _ => self.select_variant(edge, target, variants),
+                    };
+                    match selected {
+                        Ok(index) => Variant::Configuration(ids[index]),
+                        Err(reason) => {
+                            self.fail_edge(edge, reason);
+                            return;
+                        }
+                    }
+                }
+                (None, ComponentKey::Module { .. }) => return,
             },
         };
         let node = self.node(target, variant);
+        if node == ROOT {
+            if self.aborted.is_none() {
+                let root = self
+                    .build
+                    .configurations()
+                    .get(self.root)
+                    .display(self.build.projects());
+                self.aborted = Some(self.fail(Failure::RootVariant(root.to_string())));
+            }
+            return;
+        }
         let node = self.capability_target(node);
         self.edges[edge].targets.push(node);
     }
@@ -141,22 +167,6 @@ impl<'a> ResolveState<'a> {
                 })
             });
         self.edges[edge].failure = failure;
-    }
-
-    pub fn resolve_component(&mut self, component: ComponentId) -> Resolved<'a> {
-        if let Resolved::Pending = self.components[component].resolved {
-            let resolved = match self.components[component].key {
-                ComponentKey::Project(_) => Resolved::Project,
-                ComponentKey::Module { .. } if self.is_virtual_platform(self.components[component].module) => {
-                    Resolved::Virtual
-                }
-                ComponentKey::Module { module, version } => self
-                    .component_metadata(module, version)
-                    .map_or_else(|failure| Resolved::Failed(self.fail(failure)), Resolved::Module),
-            };
-            self.components[component].resolved = resolved;
-        }
-        self.components[component].resolved
     }
 
     pub fn failure(&self, edge: EdgeId) -> Option<usize> {

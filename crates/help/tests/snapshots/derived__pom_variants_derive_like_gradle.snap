@@ -40,6 +40,8 @@ sources
      +--- g:api:1
      \--- g:impl:1
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 compile: lib-1.jar api-1.jar
 droid: droid-1.jar
 enforced: 

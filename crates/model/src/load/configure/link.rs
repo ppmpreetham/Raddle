@@ -74,29 +74,39 @@ pub fn consistent(
 
 pub type Link = (Vec<Reference>, Vec<Reference>, StrategyFile, Option<Reference>, Option<Reference>);
 
-pub fn configuration(project: ProjectId, name: String, file: ConfigurationFile) -> (Configuration, Link) {
+pub fn configuration(
+    project: ProjectId,
+    name: String,
+    file: ConfigurationFile,
+) -> Result<(Configuration, Link), (&'static str, bool, String)> {
+    let usage = match file.usage() {
+        Ok(usage) => usage,
+        Err((method, value)) => return Err((method, value, name)),
+    };
     let ConfigurationFile {
         description,
         extends_from,
         transitive,
-        can_be_resolved,
         artifacts,
         resolution_strategy,
         attributes,
         resolve_consistently_with,
         target_jvm_from,
+        exclude,
+        ..
     } = file;
     let configuration = Configuration {
         project,
         name,
         description,
         transitive: transitive.unwrap_or(true),
-        resolvable: can_be_resolved.unwrap_or(true),
+        usage,
         attributes: attributes.into_iter().collect(),
         consistent: None,
         target_jvm: None,
+        excludes: exclude,
     };
-    (
+    Ok((
         configuration,
         (
             extends_from,
@@ -105,7 +115,7 @@ pub fn configuration(project: ProjectId, name: String, file: ConfigurationFile) 
             resolve_consistently_with,
             target_jvm_from,
         ),
-    )
+    ))
 }
 
 pub fn local(
@@ -117,5 +127,20 @@ pub fn local(
     position(configurations, project, name).ok_or_else(|| Unresolved {
         reason: ReferenceError::Configuration(name.to_owned()),
         span: reference.span().into(),
+    })
+}
+
+pub fn declarable(configuration: &Configuration, key: &Reference, constraint: bool) -> Result<(), Unresolved> {
+    if configuration.is_declarable() {
+        return Ok(());
+    }
+    let name = key.get_ref().to_owned();
+    Err(Unresolved {
+        span: key.span().into(),
+        reason: if constraint {
+            ReferenceError::UnconstrainedConfiguration(name)
+        } else {
+            ReferenceError::Undeclarable(name)
+        },
     })
 }

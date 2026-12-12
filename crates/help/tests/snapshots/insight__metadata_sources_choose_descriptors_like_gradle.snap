@@ -4,17 +4,23 @@ description: "--- settings.toml\nname = \"demo\"\ninclude = [\"defaults\", \"ign
 ---
 g:bare:1
   Variant runtime:
-
+    | Attribute Name    | Provided | Requested |
+    |-------------------|----------|-----------|
+    | org.gradle.status | release  |           |
 
 g:bare:1
 \--- runtime
 
 g:plain:1
   Variant fromModule:
-
+    | Attribute Name    | Provided    | Requested |
+    |-------------------|-------------|-----------|
+    | org.gradle.status | integration |           |
 
 g:plain:1
 \--- runtime
+
+A web-based, searchable dependency report is available by adding the --scan option.
 
 g:bare:1 FAILED
    Failures:
@@ -27,21 +33,31 @@ g:bare:1 FAILED
 
 g:marked:1
   Variant redirected:
-
+    | Attribute Name    | Provided    | Requested |
+    |-------------------|-------------|-----------|
+    | org.gradle.status | integration |           |
 
 g:marked:1
 \--- runtime
 
 g:plain:1
   Variant runtime:
-
+    | Attribute Name    | Provided | Requested |
+    |-------------------|----------|-----------|
+    | org.gradle.status | release  |           |
 
 g:plain:1
 \--- runtime
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 g:marked:1
   Variant runtime:
-
+    | Attribute Name    | Provided | Requested |
+    |-------------------|----------|-----------|
+    | org.gradle.status | release  |           |
 
 g:marked:1
 \--- runtime
+
+A web-based, searchable dependency report is available by adding the --scan option.

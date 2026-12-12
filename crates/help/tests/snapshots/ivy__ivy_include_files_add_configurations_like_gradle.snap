@@ -1,0 +1,5 @@
+---
+source: crates/help/tests/ivy.rs
+description: "--- settings.toml\nname = \"demo\"\n--- ivy-repo/org/lib/1.0/ivy-1.0.xml\n<ivy-module version=\"2.0\">\n  <info organisation=\"org\" module=\"lib\" revision=\"1.0\"/>\n  <configurations><include file=\"confs.xml\"/></configurations>\n  <publications><artifact name=\"lib\" conf=\"runtime\"/></publications>\n  <dependencies><dependency org=\"org\" name=\"helper\" rev=\"1.0\" conf=\"runtime\"/></dependencies>\n</ivy-module>\n--- ivy-repo/org/lib/1.0/confs.xml\n<configurations defaultconfmapping=\"runtime->default\">\n  <conf name=\"runtime\"/>\n  <conf name=\"default\" extends=\"runtime\"/>\n</configurations>\n--- ivy-repo/org/lib/1.0/lib-1.0.jar\nlib\n--- ivy-repo/org/helper/1.0/ivy-1.0.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"helper\" revision=\"1.0\"/></ivy-module>\n--- ivy-repo/org/helper/1.0/helper-1.0.jar\nhelper\n--- build.toml\nrepositories = [{ ivy = \"ivy-repo\" }]\n[configurations.runtime]\n[dependencies]\nruntime = [\"org:lib:1.0\"]\n"
+---
+lib-1.0.jar helper-1.0.jar

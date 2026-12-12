@@ -35,6 +35,7 @@ pub fn resolve(file: StrategyFile, projects: &Projects, owner: ProjectId) -> Res
         component_selection,
         cache_dynamic_versions_for,
         cache_changing_modules_for,
+        prefer_project_modules,
         capabilities,
         dependency_locking,
     } = file;
@@ -63,6 +64,7 @@ pub fn resolve(file: StrategyFile, projects: &Projects, owner: ProjectId) -> Res
         locking: dependency_locking,
         cache_dynamic_versions_for,
         cache_changing_modules_for,
+        prefer_project_modules,
     })
 }
 

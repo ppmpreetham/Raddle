@@ -1,0 +1,14 @@
+---
+source: crates/model/tests/init.rs
+description: "--- settings.toml\nname = 'demo'\ninclude = ['lib']\n--- build.toml\nplugins = [\"base\"]\nrepositories = [{ maven = \"https://root.example/\" }]\n--- gradle.properties\nversion=root\nfromBuild=root\n--- lib/notes.txt\nlib\n--- scripts/first.toml\n[allprojects]\nrepositories = [\"maven-central\", { maven = \"https://first.example/\" }]\n[allprojects.properties]\nversion = \"first\"\nfromFirst = \"first\"\n--- scripts/unknown.toml\n[allprojects]\nplugins = [\"org.example.unknown\"]\n--- scripts/invalid.toml\n[settings]\n--- home/init.toml\n[allprojects]\nrepositories = [{ maven = \"https://home.example/\" }]\n[allprojects.properties]\nversion = \"home\"\n--- home/init.d/b.toml\n[allprojects.properties]\nversion = \"b\"\n--- home/init.d/.toml\n[allprojects.properties]\nfromDot = \"dot\"\n--- home/init.d/a.toml\n[allprojects]\nplugins = [\"base\"]\n--- home/init.d/ignored.txt\n[allprojects]\nplugins = [\"org.example.ignored\"]\n"
+---
+-I ["scripts/unknown.toml", "missing/../nope.toml"]
+error: The specified initialization script '<dir>/nope.toml' does not exist.
+-I ["scripts"]
+error: The specified initialization script '<dir>/scripts' is not a file.
+-I ["scripts/unknown.toml"]
+error: Plugin with id 'org.example.unknown' not found.
+-I ["unknown.toml"]
+error: Project directory '<dir>/scripts' is not part of the build defined by settings 'demo'. If this is an unrelated build, it must have its own settings file.
+-I ["scripts/invalid.toml"]
+error: unknown field `settings`, expected `allprojects`

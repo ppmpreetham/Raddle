@@ -26,6 +26,8 @@ trusted
 verified
 \--- g:a:1
 
+A web-based, searchable dependency report is available by adding the --scan option.
+
 alternative: e-1.jar
 Dependency verification failed for configuration ':both'
 2 artifacts failed verification:

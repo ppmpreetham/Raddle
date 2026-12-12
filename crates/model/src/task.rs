@@ -1,20 +1,20 @@
-use std::{borrow::Cow, fmt, iter::Peekable, time::Duration};
+use std::{borrow::Cow, fmt, io, iter::Peekable, path::Path as FsPath, time::Duration};
 
 use enum_map::{Enum, EnumMap};
 use raddle_rows::Rows;
+use serde::Deserialize;
 use strum::{EnumCount, EnumIter};
 use typed_index_collections::TiVec;
 
 mod action;
 mod java;
-
 pub use action::{Action, Command, FilePattern, FileSource};
 pub(crate) use java::toolchain;
 pub use java::{Compatibility, Compile, JavaTool, JavaVersion, Javadoc, Language, Toolchain};
 
 use super::{
-    Builtin, ConfigurationId, Path, ProjectId, TaskId,
-    config::{self, HELP_GROUP},
+    Builtin, ConfigurationId, Path, ProjectId, Properties, Scope, TaskId,
+    config::{self, ENABLED_SPEC, HELP_GROUP, ONLY_IF_SPEC},
     error::MissingValue,
     name::TaskType,
     option::{self, Argument, OptionError, TaskOption},
@@ -36,7 +36,6 @@ pub enum Role {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Work<'a> {
-    Disabled,
     Lifecycle,
     Action(&'a Action),
     Builtin(Builtin),
@@ -50,6 +49,37 @@ pub(crate) enum Implementation {
     Invalid(MissingValue),
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(crate) enum OnlyIf {
+    Property {
+        property: String,
+        equals: Option<String>,
+        because: Option<String>,
+    },
+    File {
+        exists: String,
+        because: Option<String>,
+    },
+}
+
+impl OnlyIf {
+    fn reason(&self) -> &str {
+        match self {
+            Self::Property { because, .. } | Self::File { because, .. } => because.as_deref().unwrap_or(ONLY_IF_SPEC),
+        }
+    }
+
+    fn is_satisfied(&self, properties: &Properties, project: ProjectId, dir: &FsPath) -> io::Result<bool> {
+        match self {
+            Self::Property { property, equals, .. } => Ok(properties
+                .get(Scope::Project(project), property)
+                .is_some_and(|value| equals.as_deref().is_none_or(|equals| equals == value))),
+            Self::File { exists, .. } => dir.join(exists).try_exists(),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct TaskSpec {
     pub(crate) description: Option<Cow<'static, str>>,
@@ -60,6 +90,7 @@ pub struct TaskSpec {
     pub(crate) outputs: Vec<FilePattern>,
     pub(crate) destroys: Vec<FilePattern>,
     pub(crate) enabled: bool,
+    pub(crate) only_if: Vec<OnlyIf>,
     pub(crate) cacheable: bool,
     pub(crate) timeout: Option<Duration>,
 }
@@ -94,13 +125,25 @@ impl TaskSpec {
 
     #[must_use]
     pub const fn work(&self) -> Work<'_> {
-        match (&self.implementation, self.enabled) {
-            (_, false) => Work::Disabled,
-            (None, true) => Work::Lifecycle,
-            (Some(Implementation::Action(action)), true) => Work::Action(action),
-            (Some(Implementation::Builtin(builtin)), true) => Work::Builtin(*builtin),
-            (Some(Implementation::Invalid(missing)), true) => Work::Invalid(*missing),
+        match &self.implementation {
+            None => Work::Lifecycle,
+            Some(Implementation::Action(action)) => Work::Action(action),
+            Some(Implementation::Builtin(builtin)) => Work::Builtin(*builtin),
+            Some(Implementation::Invalid(missing)) => Work::Invalid(*missing),
         }
+    }
+
+    pub fn unsatisfied(&self, properties: &Properties, project: ProjectId, dir: &FsPath) -> io::Result<Option<&str>> {
+        (!self.enabled)
+            .then_some(Ok(ENABLED_SPEC))
+            .or_else(|| {
+                self.only_if.iter().find_map(|spec| {
+                    spec.is_satisfied(properties, project, dir)
+                        .map(|satisfied| (!satisfied).then(|| spec.reason()))
+                        .transpose()
+                })
+            })
+            .transpose()
     }
 
     pub(crate) const fn action(&self) -> Option<&Action> {
@@ -153,6 +196,7 @@ impl TaskSpec {
             outputs: Vec::new(),
             destroys: Vec::new(),
             enabled: true,
+            only_if: Vec::new(),
             cacheable: false,
             timeout: None,
         }
@@ -168,6 +212,7 @@ impl TaskSpec {
             outputs: Vec::new(),
             destroys: Vec::new(),
             enabled: true,
+            only_if: Vec::new(),
             cacheable: false,
             timeout: None,
         }

@@ -144,13 +144,23 @@ impl<'a> ResolveState<'a> {
 
     pub fn artifacts(&self, node: NodeId) -> impl Iterator<Item = Artifact<'a>> {
         let incoming = &self.nodes[node].incoming;
-        incoming.iter().enumerate().filter_map(|(index, &edge)| {
-            let artifact = self.edges[edge].dependency.artifact?;
-            let seen = incoming[..index]
-                .iter()
-                .any(|&known| self.edges[known].dependency.artifact == Some(artifact));
-            (!seen).then_some(artifact)
+        let requested = move |edge: EdgeId| self.edges[edge].dependency.artifacts;
+        incoming.iter().enumerate().flat_map(move |(index, &edge)| {
+            let seen = move |artifact: &Artifact<'a>| {
+                incoming[..index]
+                    .iter()
+                    .any(|&known| requested(known).contains(artifact))
+            };
+            requested(edge).iter().copied().filter(move |artifact| !seen(artifact))
         })
+    }
+
+    pub fn plain(&self, node: NodeId) -> bool {
+        let incoming = &self.nodes[node].incoming;
+        incoming.is_empty()
+            || incoming
+                .iter()
+                .any(|&edge| self.edges[edge].dependency.artifacts.is_empty())
     }
 
     pub fn edges(&self, node: NodeId) -> impl Iterator<Item = EdgeId> + Clone {
@@ -207,7 +217,9 @@ impl<'a> ResolveState<'a> {
                         write!(f, " -> {actual}")
                     }
                 }
-                (Target::Project(project), ComponentKey::Project(actual)) if project == actual => Ok(()),
+                (Target::Project(project), ComponentKey::Project { project: actual, .. }) if project == actual => {
+                    Ok(())
+                }
                 _ => write!(f, " -> {}", self.component_display(selected)),
             }
         })
@@ -272,16 +284,6 @@ impl<'a> ResolveState<'a> {
             .iter()
             .copied()
             .filter(|node| self.order.contains(node))
-    }
-
-    pub fn variant_attributes(&self, node: NodeId) -> &'a [Attribute<'a>] {
-        match (
-            self.nodes[node].variant,
-            self.components[self.nodes[node].component].resolved,
-        ) {
-            (Variant::Module(index), Resolved::Module(metadata)) => metadata.variants[index].attributes,
-            _ => &[],
-        }
     }
 
     pub fn failure_message(&self, edge: EdgeId) -> Option<&Failure> {

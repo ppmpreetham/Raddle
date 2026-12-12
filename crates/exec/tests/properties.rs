@@ -1,7 +1,7 @@
 use std::{fmt::Write, num::NonZeroUsize};
 
 use proptest::{prelude::*, sample::Index};
-use raddle_exec::{Options, execute};
+use raddle_exec::{LogLevel, Options, execute};
 use raddle_model::{StartParameter, load};
 use raddle_plan::{ExecutionPlan, PlanError, plan};
 use raddle_testing::unpack;
@@ -117,7 +117,7 @@ proptest! {
                     workers: NonZeroUsize::new(workers).unwrap_or(NonZeroUsize::MIN),
                     keep_going,
                     rerun: false,
-                    quiet: true,
+                    log_level: LogLevel::Quiet,
                     build_cache: None,
                 };
                 let summary = execute(&build, &plan, options).expect("history is writable");
