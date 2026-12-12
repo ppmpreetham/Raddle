@@ -158,8 +158,7 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
         }
         Action::JavaCompile(compile) => {
             fingerprint::clean(dir, run.previous)?;
-            let (process, javac) =
-                java::javac::command((build, session), dir, task.name().unwrap_or_default(), compile)?;
+            let (process, javac) = javac::command((build, session), dir, task.name().unwrap_or_default(), compile)?;
             spawn(
                 (process, &javac.display()),
                 dir,
