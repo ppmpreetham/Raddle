@@ -16,7 +16,7 @@ use context::Context;
 
 use super::{
     Builtin, ConfigurationId, Configurations, Convention, FileSource, LoadError, LoadErrorKind, Path, Plugin,
-    ProjectId, Projects, Properties, ReferenceError, Relation, TaskId, TaskSpec, Tasks,
+    ProjectId, Projects, Properties, ReferenceError, Relation, Scope, TaskId, TaskSpec, Tasks,
     apply::{self, TaskFiles},
     config, dependency,
     error::Source,

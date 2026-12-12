@@ -3,7 +3,7 @@ use std::{num::NonZeroUsize, path::Path, thread};
 use clap::Args;
 use miette::{Result, miette};
 use raddle_exec::{LogLevel, Options};
-use raddle_model::{Properties, compare_ignoring_case};
+use raddle_model::{Properties, Scope, compare_ignoring_case};
 
 use super::config::{CACHING_PROPERTY, PARALLEL_PROPERTY, TRUE, WORKERS_HINT, WORKERS_PROPERTY};
 
@@ -70,7 +70,7 @@ pub fn options<'c>(
     let max_workers = max_workers
         .map(Ok)
         .or_else(|| {
-            properties.build_option(WORKERS_PROPERTY).map(|value| {
+            properties.get(Scope::Build, WORKERS_PROPERTY).map(|value| {
                 value.parse().map_err(|_| {
                     miette!("Value '{value}' given for {WORKERS_PROPERTY} Gradle property is invalid ({WORKERS_HINT})")
                 })
@@ -92,7 +92,7 @@ pub fn options<'c>(
 fn enabled(on: bool, off: bool, properties: &Properties, name: &str) -> bool {
     on || (!off
         && properties
-            .build_option(name)
+            .get(Scope::Build, name)
             .is_some_and(|value| compare_ignoring_case(value.trim(), TRUE).is_eq()))
 }
 

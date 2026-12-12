@@ -1,7 +1,7 @@
 use clap::{ArgAction, ArgMatches, Args, Command, FromArgMatches, arg};
 use miette::{Result, miette};
 use raddle_exec::LogLevel;
-use raddle_model::Properties;
+use raddle_model::{Properties, Scope};
 
 use super::config::{LEVEL_FLAGS, LOG_LEVEL_HINT, LOG_LEVEL_NAMES, LOG_LEVEL_PROPERTY};
 
@@ -16,7 +16,7 @@ impl Logging {
     }
 
     pub fn level(&self, properties: &Properties) -> Result<LogLevel> {
-        let configured = properties.build_option(LOG_LEVEL_PROPERTY).map(|value| {
+        let configured = properties.get(Scope::Build, LOG_LEVEL_PROPERTY).map(|value| {
             LOG_LEVEL_NAMES
                 .iter()
                 .position(|name| value.eq_ignore_ascii_case(name))

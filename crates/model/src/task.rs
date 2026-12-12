@@ -7,7 +7,7 @@ use strum::{EnumCount, EnumIter};
 use typed_index_collections::TiVec;
 
 use super::{
-    Builtin, Path, ProjectId, Properties, TaskId,
+    Builtin, Path, ProjectId, Properties, Scope, TaskId,
     action::{Action, FilePattern, FileSource},
     config::{ENABLED_SPEC, HELP_GROUP, ONLY_IF_SPEC},
     error::MissingValue,
@@ -68,7 +68,7 @@ impl OnlyIf {
     fn is_satisfied(&self, properties: &Properties, project: ProjectId, dir: &FsPath) -> io::Result<bool> {
         match self {
             Self::Property { property, equals, .. } => Ok(properties
-                .get(project, property)
+                .get(Scope::Project(project), property)
                 .is_some_and(|value| equals.as_deref().is_none_or(|equals| equals == value))),
             Self::File { exists, .. } => dir.join(exists).try_exists(),
         }

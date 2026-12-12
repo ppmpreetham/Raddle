@@ -1,7 +1,7 @@
 use typed_index_collections::TiSlice;
 
 use super::{
-    BaseFile, ConfigurationId, Configurations, Path, ProjectId, Projects, Properties, ReferenceError, TaskId,
+    BaseFile, ConfigurationId, Configurations, Path, ProjectId, Projects, Properties, ReferenceError, Scope, TaskId,
     config::{DEFAULT_VERSION, VERSION},
     file::{Reference, Resolve, Unresolved},
     located_reference, task,
@@ -29,7 +29,7 @@ impl Resolve for Context<'_> {
         let (base, java) = self.archives?;
         let version = self
             .properties
-            .get(self.owner, VERSION)
+            .get(Scope::Project(self.owner), VERSION)
             .filter(|&version| version != DEFAULT_VERSION);
         Some(base.archive((self.projects.name(self.owner), version), extension, *java))
     }
