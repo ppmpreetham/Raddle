@@ -233,3 +233,4 @@ pub(crate) const BUILD_NUMBER_TAG: &str = "buildNumber";
 pub(crate) const NULL_TEXT: &str = "null";
 pub(crate) const VERSIONING_TAG: &str = "versioning";
 pub(crate) const UNPARSEABLE_SETTINGS: &str = "Unable to parse local Maven settings.";
+pub(crate) const IVY_INCLUDE_LOCATION: &str = "include tag must have a file or an url attribute";

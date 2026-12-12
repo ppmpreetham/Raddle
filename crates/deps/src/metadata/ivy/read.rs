@@ -74,9 +74,23 @@ fn listed<'d>(arena: &'d Bump, value: Option<&'d str>) -> &'d [&'d str] {
     })
 }
 
-pub fn configurations<'d>(arena: &'d Bump, root: Node<'d, '_>, inherited: &'d [Conf<'d>]) -> Configurations<'d> {
+pub fn configurations<'d>(
+    arena: &'d Bump,
+    root: Node<'d, '_>,
+    inherited: &'d [Conf<'d>],
+    included: &[Node<'d, '_>],
+) -> Configurations<'d> {
     let section = element(root, "configurations");
-    let own = section.into_iter().flat_map(|section| {
+    let sections = || {
+        section.into_iter().chain(included.iter().filter_map(|&root| {
+            if root.has_tag_name("configurations") {
+                Some(root)
+            } else {
+                element(root, "configurations")
+            }
+        }))
+    };
+    let own = sections().flat_map(|section| {
         elements(section, "conf").filter_map(|conf| {
             Some(Conf {
                 name: conf.attribute("name")?,
@@ -105,14 +119,13 @@ pub fn configurations<'d>(arena: &'d Bump, root: Node<'d, '_>, inherited: &'d [C
     let attribute = |name: &str| {
         dependencies
             .and_then(|section| section.attribute(name))
-            .or_else(|| section.and_then(|section| section.attribute(name)))
+            .or_else(|| sections().filter_map(|section| section.attribute(name)).next_back())
     };
-    let mapping_override =
-        |section: Option<Node<'_, '_>>| section.is_some_and(|section| flag(section, "confmappingoverride", false));
+    let mapping_override = |section: Node<'_, '_>| flag(section, "confmappingoverride", false);
     Configurations {
         default_conf: attribute("defaultconf"),
         default_mapping: attribute("defaultconfmapping"),
-        mapping_override: mapping_override(dependencies) || mapping_override(section),
+        mapping_override: dependencies.into_iter().chain(sections()).any(mapping_override),
         confs: conf::replace_wildcards(arena, confs.into_bump_slice()),
     }
 }
@@ -224,4 +237,11 @@ pub fn dependency<'d>(node: Node<'d, '_>, context: &Context<'d>) -> Result<Optio
             .into_bump_slice(),
         artifacts: ArenaVec::from_iter_in(artifacts, arena).into_bump_slice(),
     }))
+}
+
+pub fn includes<'d>(root: Node<'d, '_>) -> impl Iterator<Item = Option<&'d str>> {
+    element(root, "configurations")
+        .into_iter()
+        .flat_map(|section| elements(section, "include"))
+        .map(|include| include.attribute("file").or_else(|| include.attribute("url")))
 }
