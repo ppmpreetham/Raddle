@@ -94,6 +94,7 @@ pub enum DependencyNotation {
         transitive: Option<bool>,
         excludes: Vec<Exclude>,
         reason: Option<String>,
+        version: Option<RichVersion>,
     },
     Project {
         project: Spanned<String>,
@@ -137,7 +138,9 @@ pub enum NotationProblem {
     Configuration,
     #[error("'transitive' and 'exclude' apply to 'module', 'library' and 'bundle' dependencies.")]
     Options,
-    #[error("Only a 'module' dependency declares a rich 'version', 'changing' or 'endorse-strict-versions'.")]
+    #[error(
+        "Only a 'module', 'library' or 'bundle' dependency declares a rich 'version', and only a 'module' dependency 'changing' or 'endorse-strict-versions'."
+    )]
     Version,
     #[error("Only a 'module' dependency declares 'attributes', 'capabilities' or 'features'.")]
     Requested,
@@ -180,7 +183,8 @@ impl TryFrom<DependencyTable> for DependencyNotation {
         if requesting && module.is_none() {
             return Err(NotationProblem::Requested);
         }
-        if (version.is_some() || changing || endorse_strict_versions) && module.is_none() {
+        let external = module.is_some() || library.is_some() || bundle.is_some();
+        if (version.is_some() && !external) || ((changing || endorse_strict_versions) && module.is_none()) {
             return Err(NotationProblem::Version);
         }
         let configurable = transitive.is_none() && exclude.is_empty();
@@ -221,6 +225,7 @@ impl TryFrom<DependencyTable> for DependencyNotation {
                 transitive,
                 excludes: exclude,
                 reason: because,
+                version,
             },
             (None, None, Some(project), None) if configurable => {
                 return Ok(Self::Project {

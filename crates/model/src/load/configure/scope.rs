@@ -25,11 +25,15 @@ impl Scope<'_> {
                 entry: CatalogEntry::Library,
                 alias,
                 reason,
+                version,
                 ..
             } => self
                 .catalog
                 .find_library(alias.get_ref())
-                .map(|library| Dependency::LibraryConstraint(library, reason))
+                .map(|library| {
+                    let rich = version.map(|rich| self.catalog.library(library).1.overridden(&rich));
+                    Dependency::LibraryConstraint(library, rich, reason)
+                })
                 .ok_or_else(|| unresolved(&alias, ReferenceError::Library(alias.get_ref().to_owned()))),
             DependencyNotation::Catalog { .. } | DependencyNotation::Project { .. } | DependencyNotation::Files(_) => {
                 Err(unresolved(key, ReferenceError::Constraint))
@@ -53,22 +57,30 @@ impl Scope<'_> {
                 transitive,
                 excludes,
                 reason,
+                version,
             } => {
                 let name = alias.get_ref();
-                let options = Options {
+                let catalog = self.catalog;
+                let options = |members: &[usize]| Options {
                     transitive,
                     excludes,
                     reason,
+                    versions: version.as_ref().map_or_default(|rich| {
+                        members
+                            .iter()
+                            .map(|&member| catalog.library(member).1.overridden(rich))
+                            .collect()
+                    }),
                 };
                 let dependency = match entry {
-                    CatalogEntry::Library => self
-                        .catalog
-                        .find_library(name)
-                        .map(|library| Dependency::Library { library, options }),
-                    CatalogEntry::Bundle => self
-                        .catalog
-                        .find_bundle(name)
-                        .map(|bundle| Dependency::Bundle { bundle, options }),
+                    CatalogEntry::Library => catalog.find_library(name).map(|library| Dependency::Library {
+                        library,
+                        options: options(&[library]),
+                    }),
+                    CatalogEntry::Bundle => catalog.find_bundle(name).map(|bundle| Dependency::Bundle {
+                        bundle,
+                        options: options(catalog.bundle(bundle)),
+                    }),
                 };
                 let reason = || match entry {
                     CatalogEntry::Library => ReferenceError::Library(name.to_owned()),

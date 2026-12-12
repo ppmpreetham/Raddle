@@ -30,7 +30,7 @@ pub(crate) struct Catalog {
 }
 
 impl Catalog {
-    pub(super) fn library(&self, id: usize) -> (&Module, &VersionConstraint) {
+    pub(crate) fn library(&self, id: usize) -> (&Module, &VersionConstraint) {
         let (_, Library { module, version }) = &self.libraries[id];
         let version = match version {
             CatalogVersion::Declared(version) => version,
@@ -39,7 +39,7 @@ impl Catalog {
         (module, version)
     }
 
-    pub(super) fn bundle(&self, id: usize) -> &[usize] {
+    pub(crate) fn bundle(&self, id: usize) -> &[usize] {
         &self.bundles[id].1
     }
 

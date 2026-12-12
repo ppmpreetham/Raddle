@@ -89,6 +89,17 @@ impl VersionConstraint {
     }
 
     #[must_use]
+    pub(crate) fn overridden(&self, rich: &RichVersion) -> Self {
+        Self {
+            required: self.required.as_str().to_owned(),
+            preferred: self.preferred.as_str().to_owned(),
+            strict: self.strict.as_str().to_owned(),
+            rejected: self.rejected.iter().map(String::as_str).map(str::to_owned).collect(),
+        }
+        .configured(rich)
+    }
+
+    #[must_use]
     pub fn configured(mut self, rich: &RichVersion) -> Self {
         let ((required, preferred, strict), rejection) =
             Self::rejection(rich, (&self.required, &self.preferred, &self.strict));

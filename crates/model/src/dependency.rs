@@ -37,6 +37,7 @@ pub(crate) struct Options {
     pub(crate) transitive: Option<bool>,
     pub(crate) excludes: Vec<Exclude>,
     pub(crate) reason: Option<String>,
+    pub(crate) versions: Vec<VersionConstraint>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,7 +71,7 @@ pub(crate) enum Dependency {
     Project(ProjectId, Option<ConfigurationId>, Option<String>),
     Files(Vec<FilePattern>),
     Constraint(Module, VersionConstraint, Option<String>),
-    LibraryConstraint(usize, Option<String>),
+    LibraryConstraint(usize, Option<VersionConstraint>, Option<String>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -190,8 +191,9 @@ impl Configurations {
                     reason: reason.as_deref(),
                 }));
             }
-            Dependency::LibraryConstraint(library, reason) => {
+            Dependency::LibraryConstraint(library, rich, reason) => {
                 let (module, version) = self.catalog.library(*library);
+                let version = rich.as_ref().unwrap_or(version);
                 return Either::Left(iter::once(Declared::Constraint {
                     module,
                     version,
@@ -201,8 +203,9 @@ impl Configurations {
             Dependency::Library { library, options } => (slice::from_ref(library), options),
             Dependency::Bundle { bundle, options } => (self.catalog.bundle(*bundle), options),
         };
-        Either::Right(members.iter().map(move |&library| {
+        Either::Right(members.iter().enumerate().map(move |(index, &library)| {
             let (module, version) = self.catalog.library(library);
+            let version = options.versions.get(index).unwrap_or(version);
             Declared::Module {
                 module,
                 version,

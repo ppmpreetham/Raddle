@@ -782,3 +782,48 @@ fn configuration_excludes_apply_to_the_whole_graph_like_gradle() {
     );
     assert_fixture_snapshot!(CONFIGURATION_EXCLUDES, report);
 }
+
+const CATALOG_VERSIONS: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- gradle/libs.versions.toml
+    [libraries]
+    a = "g:a:1"
+    b = "g:b:1"
+    c = "g:c:1"
+    [bundles]
+    pair = ["b", "c"]
+    --- repo/g/a/1/a-1.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>
+    --- repo/g/a/2/a-2.pom
+    <project><groupId>g</groupId><artifactId>a</artifactId><version>2</version></project>
+    --- repo/g/b/1/b-1.pom
+    <project><groupId>g</groupId><artifactId>b</artifactId><version>1</version></project>
+    --- repo/g/c/1/c-1.pom
+    <project><groupId>g</groupId><artifactId>c</artifactId><version>1</version></project>
+    --- repo/g/d/1/d-1.pom
+    <project><groupId>g</groupId><artifactId>d</artifactId><version>1</version>
+      <dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId><version>2</version></dependency></dependencies>
+    </project>
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.runtime]
+    [configurations.constrained]
+    [dependencies]
+    runtime = [{ library = "a", version = { strictly = "2" } }, { bundle = "pair", version = { prefer = "1" } }]
+    constrained = ["g:d:1"]
+    [constraints]
+    constrained = [{ library = "a", version = { strictly = "1" } }]
+"#};
+
+#[test]
+fn catalog_dependencies_take_rich_versions_like_gradle() {
+    let dir = unpack(CATALOG_VERSIONS).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let report = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::Dependencies { configuration: None },
+    );
+    assert_fixture_snapshot!(CATALOG_VERSIONS, report);
+}
