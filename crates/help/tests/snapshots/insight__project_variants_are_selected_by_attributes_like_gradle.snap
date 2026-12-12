@@ -116,3 +116,17 @@ Unselected Variant(s)
 
 project :lib
 \--- compileClasspath
+
+## default
+project ':lib'
+  Variant apiElements:
+    | Attribute Name                 | Provided | Requested    |
+    |--------------------------------|----------|--------------|
+    | org.gradle.category            | library  | library      |
+    | org.gradle.dependency.bundling | external | external     |
+    | org.gradle.libraryelements     | jar      | classes      |
+    | org.gradle.usage               | java-api | java-api     |
+    | org.gradle.jvm.environment     |          | standard-jvm |
+
+project :lib
+\--- compileClasspath

@@ -15,8 +15,8 @@ pub enum TaskOption {
     All,
     AllVariants,
     Configuration,
-    Dependency,
     InsightConfiguration,
+    Dependency,
     Property,
     Rerun,
     SinglePath,
@@ -97,7 +97,7 @@ impl OptionError {
     #[must_use]
     pub fn dependency(notation: &str) -> Self {
         Self::Invalid(format!(
-            "Cannot convert the provided notation to an object of type Spec: {notation}.\nThe following types/formats are supported:\n  - Non-empty String or CharSequence value, for example 'some-lib' or 'org.libs:some-lib'.\n  - Closure that returns boolean and takes a single DependencyResult as a parameter.\n\nPlease check the input for the DependencyInsight.dependency element."
+            "Cannot convert the provided notation to an object of type Spec: {notation}.\nThe following types/formats are supported:\n  - Instances of Spec.\n  - Closure that returns boolean and takes a single DependencyResult as a parameter.\n  - Non-empty String or CharSequence value, for example 'some-lib' or 'org.libs:some-lib'.\n\nPlease check the input for the DependencyInsight.dependency element."
         ))
     }
 

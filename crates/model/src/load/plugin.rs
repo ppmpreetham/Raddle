@@ -25,8 +25,9 @@ impl BaseFile {
             self.dists_directory.as_deref().unwrap_or(DISTS_DIRECTORY)
         };
         let name = self.archives_name.as_deref().unwrap_or(name);
-        match version {
-            Some(version) => format!("{directory}/{name}-{version}.{extension}"),
+        let separator = if name.is_empty() { "" } else { "-" };
+        match version.filter(|version| !version.is_empty()) {
+            Some(version) => format!("{directory}/{name}{separator}{version}.{extension}"),
             None => format!("{directory}/{name}.{extension}"),
         }
     }

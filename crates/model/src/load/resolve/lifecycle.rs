@@ -24,16 +24,23 @@ pub fn link(
                 }
             })
     };
+    let edges = projects
+        .ids()
+        .flat_map(|project| needs(project).map(move |target| (project, target)))
+        .collect::<Vec<_>>();
     projects.ids().for_each(|project| {
         if let Some(task) = named(project, BUILD_NEEDED) {
-            let needed = needs(project).filter_map(|target| named(target, BUILD_NEEDED));
+            let needed = edges
+                .iter()
+                .filter(|&&(from, _)| from == project)
+                .filter_map(|&(_, target)| named(target, BUILD_NEEDED));
             relations[task][Relation::DependsOn].extend(needed);
         }
         if let Some(task) = named(project, BUILD_DEPENDENTS) {
-            let dependents = projects
-                .ids()
-                .filter(|&other| needs(other).any(|target| target == project))
-                .filter_map(|other| named(other, BUILD_DEPENDENTS));
+            let dependents = edges
+                .iter()
+                .filter(|&&(_, target)| target == project)
+                .filter_map(|&(from, _)| named(from, BUILD_DEPENDENTS));
             relations[task][Relation::DependsOn].extend(dependents);
         }
     });

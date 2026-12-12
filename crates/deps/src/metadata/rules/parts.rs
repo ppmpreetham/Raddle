@@ -1,9 +1,11 @@
+use std::iter;
+
 use bumpalo::{Bump, collections::Vec as ArenaVec};
 use raddle_model::{CapabilityRules, FileRules};
 
 use super::{
-    config::{BACKSLASH, JAR_EXTENSION},
-    descriptor::{Attribute, Capability, VariantFile},
+    config::{BACKSLASH, JAR_EXTENSION, STATUS_ATTRIBUTE},
+    descriptor::{Attribute, AttributeValue, Capability, Metadata, Variant, VariantFile},
     error::RuleError,
 };
 
@@ -126,4 +128,30 @@ pub fn files<'a>(
         Some(first) if files.len() > first => Ok(files.into_bump_slice()),
         Some(_) | None => Ok(existing),
     }
+}
+
+pub fn attributed<'a>(arena: &'a Bump, metadata: &'a Metadata<'a>) -> &'a Metadata<'a> {
+    let status = (STATUS_ATTRIBUTE, AttributeValue::Text(metadata.status));
+    let own = metadata
+        .attributes
+        .iter()
+        .copied()
+        .filter(|&(name, _)| name != STATUS_ATTRIBUTE);
+    let component = ArenaVec::from_iter_in(own.chain(iter::once(status)), arena).into_bump_slice();
+    let variants = arena.alloc_slice_fill_iter(metadata.variants.iter().map(|variant| {
+        let inherited = component
+            .iter()
+            .copied()
+            .filter(|(name, _)| !variant.attributes.iter().any(|(known, _)| known == name));
+        let attributes = ArenaVec::from_iter_in(inherited.chain(variant.attributes.iter().copied()), arena);
+        Variant {
+            attributes: attributes.into_bump_slice(),
+            ..*variant
+        }
+    }));
+    arena.alloc(Metadata {
+        attributes: component,
+        variants,
+        ..*metadata
+    })
 }

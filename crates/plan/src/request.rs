@@ -83,7 +83,7 @@ impl<'t> Requested<'t> {
                     dependency: Some(notation),
                     ..
                 } = invocation
-                    && notation.trim().is_empty()
+                    && notation.trim_matches(|c: char| c <= ' ').is_empty()
                     && let Some(&task) = selected.first()
                 {
                     return Err(PlanError::Configuration {

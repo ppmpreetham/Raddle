@@ -1,13 +1,15 @@
 use std::fmt::{self, Write};
 
 use raddle_deps::{Arena, ComponentId, EdgeId, Entry, Header, Insight, Requested, Row, Section};
-use raddle_model::{Build, Builtin, OptionError, ProjectId};
+use raddle_model::{Build, Builtin, Configuration, OptionError, ProjectId};
 use raddle_plan::NameMatcher;
 use raddle_text::forest;
 
 use super::{
     Problem,
-    config::{CONFIGURATION, CONFIGURATIONS, REPEATED_LEGEND, SELECTED_VARIANTS, UNSELECTED_VARIANTS},
+    config::{
+        COMPILE_CLASSPATH, CONFIGURATION, CONFIGURATIONS, REPEATED_LEGEND, SELECTED_VARIANTS, UNSELECTED_VARIANTS,
+    },
 };
 
 pub fn report(
@@ -22,7 +24,18 @@ pub fn report(
     } else {
         format!("{path}:{}", Builtin::DependencyInsight.name())
     };
-    let Some(name) = configuration else {
+    let configurations = build.configurations();
+    let java = build.strategies().has_jvm_ecosystem(project).then(|| {
+        configurations
+            .of(project)
+            .map(|id| configurations.get(id))
+            .find(|configuration| {
+                configuration.name() == COMPILE_CLASSPATH
+                    && !configuration.is_consumable()
+                    && !configuration.is_declarable()
+            })
+    });
+    let Some(name) = configuration.or_else(|| java.flatten().map(Configuration::name)) else {
         return Err(Problem::Invalid(format!(
             "Dependency insight report cannot be generated because the input configuration was not specified. \nIt can be specified from the command line, e.g: '{task} --configuration someConf --dependency someDep'"
         )));
@@ -32,10 +45,9 @@ pub fn report(
             "Dependency insight report cannot be generated because the dependency to show was not specified.\nIt can be specified from the command line, e.g: '{task} --dependency someDep'"
         )));
     };
-    if dependency.trim().is_empty() {
+    if dependency.trim_matches(|c: char| c <= ' ').is_empty() {
         return Err(Problem::Invalid(OptionError::dependency(dependency).to_string()));
     }
-    let configurations = build.configurations();
     let candidates = configurations.of(project).map(|id| (configurations.get(id).name(), id));
     let id = match NameMatcher::new(name).map(|matcher| matcher.find(candidates)) {
         Ok(Ok(id)) => id,

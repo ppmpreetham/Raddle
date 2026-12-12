@@ -19,8 +19,9 @@ error: Cannot locate matching tasks for an empty path. The path should include a
 requested: ["dependencyInsight", "--dependency", " "] excluded: []
 error: Problem configuring task :dependencyInsight from command line. > Cannot convert the provided notation to an object of type Spec:  .
 The following types/formats are supported:
-  - Non-empty String or CharSequence value, for example 'some-lib' or 'org.libs:some-lib'.
+  - Instances of Spec.
   - Closure that returns boolean and takes a single DependencyResult as a parameter.
+  - Non-empty String or CharSequence value, for example 'some-lib' or 'org.libs:some-lib'.
 
 Please check the input for the DependencyInsight.dependency element.
 requested: ["dependencyInsight", "--configuration"] excluded: []

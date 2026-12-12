@@ -6,7 +6,7 @@ use serde::{
     de::{Error, IgnoredAny, MapAccess, Visitor},
 };
 
-use super::config::{AVAILABLE_AT, FORMAT_VERSION_KEY};
+use super::config::{AVAILABLE_AT, FORMAT_VERSION, FORMAT_VERSION_KEY};
 
 pub(super) type Text<'a> = Cow<'a, str>;
 
@@ -50,12 +50,22 @@ impl<'a> Visitor<'a> for FileVisitor {
             component: ComponentJson::default(),
             variants: Vec::new(),
         };
-        while let Some(key) = map.next_key::<Text<'a>>()? {
+        let supported = file.format_version == FORMAT_VERSION;
+        let unsupported = |error: M::Error| {
+            if supported {
+                return error;
+            }
+            M::Error::custom(format_args!(
+                "unsupported format version '{}' specified in module metadata. This version of Gradle supports format version {FORMAT_VERSION}.",
+                file.format_version
+            ))
+        };
+        while let Some(key) = map.next_key::<Text<'a>>().map_err(unsupported)? {
             match key.as_ref() {
-                "component" => file.component = map.next_value()?,
-                "variants" => file.variants = map.next_value()?,
+                "component" => file.component = map.next_value().map_err(unsupported)?,
+                "variants" => file.variants = map.next_value().map_err(unsupported)?,
                 _ => {
-                    map.next_value::<IgnoredAny>()?;
+                    map.next_value::<IgnoredAny>().map_err(unsupported)?;
                 }
             }
         }

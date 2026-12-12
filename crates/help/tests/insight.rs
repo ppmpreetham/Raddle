@@ -415,6 +415,16 @@ fn project_variants_are_selected_by_attributes_like_gradle() {
         .ids()
         .find(|&id| build.projects().path(id).to_string() == ":app")
         .expect("app exists");
+    let fallback = raddle_help::render(
+        &build,
+        app,
+        &Invocation::DependencyInsight {
+            configuration: None,
+            dependency: Some(":lib"),
+            single_path: false,
+            all_variants: false,
+        },
+    );
     let out = ["compileClasspath", "runtimeClasspath", "native", "anything"]
         .map(|configuration| {
             let text = raddle_help::render(
@@ -440,7 +450,10 @@ fn project_variants_are_selected_by_attributes_like_gradle() {
             all_variants: true,
         },
     );
-    assert_fixture_snapshot!(PROJECT_VARIANTS, format!("{out}\n## all variants\n{all}"));
+    assert_fixture_snapshot!(
+        PROJECT_VARIANTS,
+        format!("{out}\n## all variants\n{all}\n## default\n{fallback}")
+    );
 }
 
 const JAVA_CONSISTENCY: &str = indoc! {r#"
