@@ -6,7 +6,7 @@ use raddle_model::SelectionRule;
 use super::{
     config::MODULE_SEPARATOR,
     descriptor::{Coordinates, Metadata, Target},
-    entities::{Choice, ComponentId, ComponentKey, IdResult, ModuleId, Resolved, SelectorId},
+    entities::{Choice, ComponentKey, IdResult, ModuleId, SelectorId},
     error::{Failure, Location, Reason},
     metadata,
     repository::Root,
@@ -145,22 +145,6 @@ impl<'a> ResolveState<'a> {
             })
     }
 
-    pub fn resolve_component(&mut self, component: ComponentId) -> Resolved<'a> {
-        if let Resolved::Pending = self.components[component].resolved {
-            let resolved = match self.components[component].key {
-                ComponentKey::Project { .. } => Resolved::Project,
-                ComponentKey::Module { .. } if self.is_virtual_platform(self.components[component].module) => {
-                    Resolved::Virtual
-                }
-                ComponentKey::Module { module, version } => self
-                    .component_metadata(module, version)
-                    .map_or_else(|failure| Resolved::Failed(self.fail(failure)), Resolved::Module),
-            };
-            self.components[component].resolved = resolved;
-        }
-        self.components[component].resolved
-    }
-
     pub fn component_metadata(&self, module: Coordinates<'a>, version: &'a str) -> Result<&'a Metadata<'a>, Failure> {
         self.metadata(module, version, self.rule_rejects(module, version))
     }
@@ -264,12 +248,22 @@ impl<'a> ResolveState<'a> {
                             break;
                         }
                     }
-                    None => return Ok(chosen((coordinates, candidate), false, unmatched, by_rule)),
+                    None => {
+                        return Ok(Choice::module(
+                            (coordinates, candidate),
+                            false,
+                            (unmatched.into_bump_slice(), by_rule.into_bump_slice()),
+                        ));
+                    }
                 },
             }
         }
         if !missing && let Some(candidate) = rejected {
-            return Ok(chosen((coordinates, candidate), true, unmatched, by_rule));
+            return Ok(Choice::module(
+                (coordinates, candidate),
+                true,
+                (unmatched.into_bump_slice(), by_rule.into_bump_slice()),
+            ));
         }
         if unmatched.is_empty() && by_rule.is_empty() {
             return Err(Failure::NoVersions {
@@ -287,16 +281,17 @@ impl<'a> ResolveState<'a> {
     }
 }
 
-fn chosen<'a>(
-    (module, version): (Coordinates<'a>, &'a str),
-    rejected: bool,
-    unmatched: ArenaVec<'a, &'a str>,
-    by_rule: ArenaVec<'a, (&'a str, Option<&'a str>)>,
-) -> Choice<'a> {
-    Choice {
-        component: ComponentKey::Module { module, version },
-        rejected,
-        unmatched: unmatched.into_bump_slice(),
-        by_rule: by_rule.into_bump_slice(),
+impl<'a> Choice<'a> {
+    pub const fn module(
+        (module, version): (Coordinates<'a>, &'a str),
+        rejected: bool,
+        (unmatched, by_rule): (&'a [&'a str], &'a [(&'a str, Option<&'a str>)]),
+    ) -> Self {
+        Self {
+            component: ComponentKey::Module { module, version },
+            rejected,
+            unmatched,
+            by_rule,
+        }
     }
 }

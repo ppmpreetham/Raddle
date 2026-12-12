@@ -24,6 +24,22 @@ struct Registration {
 }
 
 impl<'a> ResolveState<'a> {
+    pub fn resolve_component(&mut self, component: ComponentId) -> Resolved<'a> {
+        if let Resolved::Pending = self.components[component].resolved {
+            let resolved = match self.components[component].key {
+                ComponentKey::Project { .. } => Resolved::Project,
+                ComponentKey::Module { .. } if self.is_virtual_platform(self.components[component].module) => {
+                    Resolved::Virtual
+                }
+                ComponentKey::Module { module, version } => self
+                    .component_metadata(module, version)
+                    .map_or_else(|failure| Resolved::Failed(self.fail(failure)), Resolved::Module),
+            };
+            self.components[component].resolved = resolved;
+        }
+        self.components[component].resolved
+    }
+
     pub fn select_best(&mut self, module: ModuleId) -> Result<ComponentId, usize> {
         let mut candidates = Vec::new();
         self.resolve_selectors(module, &mut candidates)?;

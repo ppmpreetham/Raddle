@@ -5,13 +5,13 @@ use bumpalo::{Bump, collections::Vec as ArenaVec};
 use raddle_model::{AttributeValue as DeclaredValue, ComponentDetails, VariantRule};
 
 use list::Actions;
+pub use parts::RuleError;
 use parts::{attributed, merged};
 
 use super::{
     config::{self, LEGACY_CONFIGURATIONS, STATUS_ATTRIBUTE},
     derive,
     descriptor::{self, Attribute, Capability, IvyConfiguration, Metadata, Variant, declared_attribute as attribute},
-    error::{self, RuleError},
     version,
 };
 

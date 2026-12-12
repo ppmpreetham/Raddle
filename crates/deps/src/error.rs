@@ -217,55 +217,6 @@ impl Failure {
     }
 }
 
-pub struct Listed<'a>(pub &'a [&'a str]);
-
-impl fmt::Display for Listed<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.iter().enumerate().try_for_each(|(index, item)| {
-            if index > 0 {
-                f.write_str(", ")?;
-            }
-            f.write_str(item)
-        })
-    }
-}
-
-#[derive(Debug, Error)]
-pub enum RuleError<'a> {
-    #[error("{kind} '{base}' not defined in module {}:{}:{}", .coordinates.0, .coordinates.1, .coordinates.2)]
-    Base {
-        kind: &'static str,
-        base: &'a str,
-        coordinates: (&'a str, &'a str, &'a str),
-    },
-    #[error(
-        "Unexpected status '{status}' specified for {}:{}:{}. Expected one of: [{}]",
-        .coordinates.0, .coordinates.1, .coordinates.2, Listed(.scheme)
-    )]
-    Status {
-        status: &'a str,
-        scheme: &'a [&'a str],
-        coordinates: (&'a str, &'a str, &'a str),
-    },
-    #[error(
-        "Cannot add capability {group}:{name} with version {version} because it's already defined with version {defined}"
-    )]
-    Capability {
-        group: &'a str,
-        name: &'a str,
-        version: &'a str,
-        defined: &'a str,
-    },
-    #[error("Cannot add file {name} (url: {url}) because its url must use '/' as separator")]
-    Separator { name: &'a str, url: &'a str },
-    #[error("Cannot add file {name} (url: {url}) because it is already defined (url: {defined})")]
-    Defined {
-        name: &'a str,
-        url: &'a str,
-        defined: &'a str,
-    },
-}
-
 #[derive(Debug, Error)]
 pub enum IvyError<'d> {
     #[error("invalid conf {conf} for dependency: {}#{};{}", .revision.0, .revision.1, .revision.2)]
