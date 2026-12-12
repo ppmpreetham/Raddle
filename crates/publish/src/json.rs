@@ -18,7 +18,7 @@ pub struct Module<'a> {
 
 #[derive(Serialize)]
 pub struct Identity<'a> {
-    pub group: Cow<'a, str>,
+    pub group: &'a str,
     pub module: &'a str,
     pub version: &'a str,
     pub attributes: Status,
@@ -56,7 +56,7 @@ pub struct LocalVariant<'a> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Dependency<'a> {
-    pub group: Cow<'a, str>,
+    pub group: &'a str,
     pub module: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<Version<'a>>,
@@ -76,7 +76,7 @@ pub struct Dependency<'a> {
 
 #[derive(Serialize)]
 pub struct Constraint<'a> {
-    pub group: Cow<'a, str>,
+    pub group: &'a str,
     pub module: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<Version<'a>>,

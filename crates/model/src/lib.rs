@@ -16,11 +16,11 @@ pub use action::{Action, Command, Publish};
 pub use config::{IDENTIFIER_PATTERN, RELEASE_FLAG, SEPARATOR};
 pub use dependency::{
     Addition, ArtifactSelection, AttributeRule, AttributeSchema, AttributeValue, CapabilityRequest, CapabilityRules,
-    ComponentDetails, ComponentRule, Configuration, Configurations, Content, ContentMatch, ContentSpec, Credentials,
-    Declared, DependencyRule, DependencyRules, Exclude, Exclusive, FileRules, IvyRepository, IvyRoot, MavenContent,
-    MetadataSource, Modification, Module, ModuleDependency, ModulePattern, Pick, PlatformCategory, PlatformOwner,
-    Repository, RichVersion, RuleDependency, RuleTarget, Substitute, Transform, TransformAction, VariantRule,
-    VersionConstraint,
+    Component, ComponentDetails, ComponentRule, Configuration, Configurations, Content, ContentMatch, ContentSpec,
+    Coordinates, Credentials, Declared, DependencyRule, DependencyRules, Exclude, Exclusive, FileRules, IvyRepository,
+    IvyRoot, MavenContent, MetadataSource, Modification, Module, ModuleDependency, ModulePattern, Pick,
+    PlatformCategory, PlatformOwner, Publication, Publications, PublishingRepository, Repository, RepositoryRoot,
+    RichVersion, RuleDependency, RuleTarget, Substitute, Transform, TransformAction, VariantRule, VersionConstraint,
 };
 pub use error::{CatalogError, LoadError, LoadErrorKind, MissingValue, NotationError, ReferenceError};
 pub(crate) use java::{Compatibility, JavaVersion};
@@ -29,8 +29,7 @@ pub use load::load;
 pub use path::{FilePattern, FileSource};
 pub use path::{Path, compare_ignoring_case, compare_names, compare_paths};
 pub use project::{
-    Component, Coordinates, Network, Projects, Properties, Property, Publication, Publications, PublishingRepository,
-    RepositoryRoot, Scope, StartParameter, Writes, project_properties, project_property,
+    Network, Projects, Properties, Property, Scope, StartParameter, Writes, project_properties, project_property,
 };
 pub use raddle_option::{Argument, Builtin, OptionError, TaskOption, Token};
 pub use resolution::{

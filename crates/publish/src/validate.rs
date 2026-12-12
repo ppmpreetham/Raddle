@@ -2,8 +2,8 @@ use raddle_model::{Coordinates, Publications};
 
 use super::{
     component::Artifact,
-    config::{ARTIFACT_ID, CLASSIFIER_FIELD, EXTENSION_FIELD, FORBIDDEN_IN_FILE_NAME, GROUP_ID, VERSION_FIELD},
-    error::{Failure, Reason},
+    config::{FORBIDDEN_IN_FILE_NAME, NULL},
+    error::{Failure, Field, Reason},
 };
 
 pub fn publication<'a>(
@@ -15,17 +15,17 @@ pub fn publication<'a>(
         publication: name.to_owned(),
         reason,
     };
-    identifier(ARTIFACT_ID, coordinates.artifact)
-        .and_then(|()| identifier(GROUP_ID, &coordinates.group))
-        .and_then(|()| not_empty(VERSION_FIELD, coordinates.version))
-        .and_then(|()| file_name(VERSION_FIELD, coordinates.version))
+    identifier(Field::ArtifactId, coordinates.artifact)
+        .and_then(|()| identifier(Field::GroupId, coordinates.group))
+        .and_then(|()| not_empty(Field::Version, coordinates.version))
+        .and_then(|()| file_name(Field::Version, coordinates.version))
         .map_err(invalid)?;
     let problem = artifacts.iter().enumerate().find_map(|(index, artifact)| {
-        file_name(EXTENSION_FIELD, artifact.extension)
+        file_name(Field::Extension, artifact.extension)
             .and_then(|()| {
                 artifact.classifier.map_or(Ok(()), |classifier| {
-                    optional_not_empty(CLASSIFIER_FIELD, classifier)
-                        .and_then(|()| file_name(CLASSIFIER_FIELD, classifier))
+                    optional_not_empty(Field::Classifier, classifier)
+                        .and_then(|()| file_name(Field::Classifier, classifier))
                 })
             })
             .err()
@@ -52,22 +52,25 @@ fn duplicate(artifacts: &[Artifact<'_>]) -> Option<Reason> {
         artifacts[..index]
             .iter()
             .any(|known| (known.extension, known.classifier) == (artifact.extension, artifact.classifier))
-            .then(|| Reason::Duplicate {
-                extension: artifact.extension.to_owned(),
-                classifier: artifact.classifier.map(str::to_owned),
+            .then(|| {
+                Reason::Duplicate(format!(
+                    "('{}', '{}')",
+                    artifact.extension,
+                    artifact.classifier.unwrap_or(NULL)
+                ))
             })
     })
 }
 
-fn not_empty(field: &'static str, value: &str) -> Result<(), Reason> {
+const fn not_empty(field: Field, value: &str) -> Result<(), Reason> {
     if value.is_empty() { Err(Reason::Empty(field)) } else { Ok(()) }
 }
 
-fn optional_not_empty(field: &'static str, value: &str) -> Result<(), Reason> {
+const fn optional_not_empty(field: Field, value: &str) -> Result<(), Reason> {
     if value.is_empty() { Err(Reason::Blank(field)) } else { Ok(()) }
 }
 
-fn identifier(field: &'static str, value: &str) -> Result<(), Reason> {
+fn identifier(field: Field, value: &str) -> Result<(), Reason> {
     not_empty(field, value)?;
     if Publications::is_identifier(value) {
         Ok(())
@@ -79,7 +82,7 @@ fn identifier(field: &'static str, value: &str) -> Result<(), Reason> {
     }
 }
 
-fn file_name(field: &'static str, value: &str) -> Result<(), Reason> {
+fn file_name(field: Field, value: &str) -> Result<(), Reason> {
     value.chars().try_for_each(|character| {
         if character.is_control() {
             Err(Reason::Control {

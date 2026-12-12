@@ -78,7 +78,7 @@ impl Target {
     }
 }
 
-fn generated(build: &Build, task: TaskId, extension: &'static str) -> impl Iterator<Item = Artifact<'_>> {
+fn generated<'b>(build: &'b Build, task: TaskId, extension: &'static str) -> impl Iterator<Item = Artifact<'b>> {
     component::task_artifacts(build, task).map(move |artifact| Artifact { extension, ..artifact })
 }
 
@@ -88,7 +88,7 @@ fn deploy(
     publication: &Publication,
     repository: Option<&PublishingRepository>,
 ) -> Result<(), Failure> {
-    let coordinates = publication.coordinates(build);
+    let coordinates = publication.coordinates();
     let mut artifacts = component::component_artifacts(build, publication);
     let (main, pom) = (component::main_artifact(&artifacts), artifacts.len());
     artifacts.extend(generated(build, publish.pom, POM_EXTENSION));
@@ -134,7 +134,7 @@ fn deploy(
         })?;
     let record = |path: &Path, existing, published| {
         let metadata = Metadata {
-            group: &coordinates.group,
+            group: coordinates.group,
             artifact: coordinates.artifact,
             version: coordinates.version,
             updated,
@@ -170,8 +170,8 @@ fn existing(path: &Path) -> Result<Option<String>, Failure> {
 }
 
 fn parse<'t>(path: &Path, text: Option<&'t str>) -> Result<Option<Document<'t>>, Failure> {
-    text.map(Document::parse).transpose().map_err(|source| Failure::Parse {
+    text.map(Document::parse).transpose().map_err(|error| Failure::Read {
         path: path.to_path_buf(),
-        source,
+        source: io::Error::new(io::ErrorKind::InvalidData, error),
     })
 }

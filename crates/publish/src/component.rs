@@ -230,11 +230,11 @@ pub fn project_coordinates(build: &Build, project: ProjectId) -> Result<Coordina
     let declared = move || publications.of(project).map(move |id| publications.get(id));
     let mut components = declared().filter(|publication| publication.component().is_some());
     if let (Some(only), None) = (components.next(), components.next()) {
-        return Ok(only.coordinates(build));
+        return Ok(only.coordinates());
     }
-    let mut coordinates = declared().map(|publication| publication.coordinates(build));
+    let mut coordinates = declared().map(|publication| publication.coordinates());
     let Some(first) = coordinates.next() else {
-        return Ok(Coordinates::implicit(build, project));
+        return Ok(publications.implicit(project));
     };
     if coordinates.all(|other| other == first) {
         return Ok(first);
@@ -246,7 +246,7 @@ pub fn project_coordinates(build: &Build, project: ProjectId) -> Result<Coordina
                 f(&format_args!(
                     "\n  - Maven publication '{}' with coordinates {}",
                     publication.name(),
-                    publication.coordinates(build)
+                    publication.coordinates()
                 ))
             })
             .to_string(),

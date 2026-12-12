@@ -9,16 +9,12 @@ use typed_index_collections::{TiSlice, TiVec};
 
 mod project_property;
 mod properties;
-mod publishing;
 
+pub(crate) use project_property::implicit_group;
 pub use project_property::{project_properties, project_property};
 pub use properties::{Network, Properties, Property, Scope, StartParameter, Writes};
-pub use publishing::{Component, Coordinates, Publication, Publications, PublishingRepository, RepositoryRoot};
 
-use super::{
-    Build, ConfigurationId, Configurations, LoadError, LoadErrorKind, Path, ProjectId, PublicationId, RepositoryId,
-    config,
-};
+use super::{Build, LoadError, LoadErrorKind, Path, ProjectId, config};
 
 #[derive(Debug)]
 pub struct Projects {

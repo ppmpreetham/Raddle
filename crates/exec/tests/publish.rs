@@ -35,7 +35,7 @@ fn listing(root: &Path) -> String {
         .filter_map(Result::ok)
         .filter(|entry| entry.file_type().is_file())
         .map(|entry| {
-            let relative = entry.path().strip_prefix(root).unwrap_or(entry.path());
+            let relative = entry.path().strip_prefix(root).unwrap_or_else(|_| entry.path());
             masked(&relative.to_string_lossy().replace('\\', "/"))
         })
         .collect::<Vec<_>>()
@@ -69,7 +69,7 @@ fn with_maven_local(fixture: &str) -> tempfile::TempDir {
     let repository = dir.path().join("m2").to_string_lossy().replace('\\', "/");
     let properties = dir.path().join("gradle.properties");
     let declared = fs::read_to_string(&properties).unwrap_or_default();
-    fs::write(&properties, format!("{declared}systemProp.maven.repo.local={repository}\n"))
+    fs::write(&properties, format!("{declared}\nsystemProp.maven.repo.local={repository}\n"))
         .expect("properties are writable");
     dir
 }

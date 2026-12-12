@@ -36,6 +36,7 @@ impl Digest {
         &self.bytes[..self.len]
     }
 
+    #[must_use]
     pub fn matches(&self, hex: &str) -> bool {
         hex.len() == self.len * 2
             && hex
@@ -73,6 +74,7 @@ fn update<D: sha2::Digest>(hasher: &mut Option<D>, chunk: &[u8]) {
 }
 
 impl Kind {
+    #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
         match name {
             "md5" => Some(Self::Md5),
@@ -83,6 +85,7 @@ impl Kind {
         }
     }
 
+    #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Self::Md5 => "md5",

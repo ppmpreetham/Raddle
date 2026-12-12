@@ -18,7 +18,7 @@ use super::{
 impl<'a> Module<'a> {
     pub fn new(build: &'a Build, id: PublicationId) -> Result<Self, Failure> {
         let publication = build.publications().get(id);
-        let coordinates = publication.coordinates(build);
+        let coordinates = publication.coordinates();
         let variants = component::variants(build, publication)
             .map(|variant| local(build, &coordinates, variant))
             .collect::<Result<Vec<_>, _>>()?;
@@ -89,7 +89,7 @@ fn dependency<'a>(build: &'a Build, declared: Declared<'a>) -> Result<Option<Dep
             reason,
             ..
         } => Dependency {
-            group: Cow::Borrowed(module.group()),
+            group: module.group(),
             module: module.name(),
             version: self::version(version),
             excludes: Excludes::of(transitive, excludes),
@@ -143,7 +143,7 @@ fn dependency<'a>(build: &'a Build, declared: Declared<'a>) -> Result<Option<Dep
 fn constraint<'a>(build: &'a Build, declared: Declared<'a>) -> Result<Option<Constraint<'a>>, Failure> {
     Ok(match declared {
         Declared::Constraint { module, version, reason } => Some(Constraint {
-            group: Cow::Borrowed(module.group()),
+            group: module.group(),
             module: module.name(),
             version: self::version(version),
             reason: reason.filter(|reason| !reason.is_empty()),

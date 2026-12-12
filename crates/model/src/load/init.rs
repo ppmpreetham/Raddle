@@ -1,6 +1,6 @@
 use std::{
     collections::BTreeMap,
-    fs, iter,
+    fs, iter, mem,
     path::{Component, Path as FsPath, PathBuf},
 };
 
@@ -139,8 +139,8 @@ impl Loaded {
         &self.repositories
     }
 
-    pub fn into_properties(self) -> BTreeMap<String, String> {
-        self.properties
+    pub fn take_properties(&mut self) -> BTreeMap<String, String> {
+        mem::take(&mut self.properties)
     }
 }
 

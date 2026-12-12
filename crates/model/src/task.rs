@@ -148,7 +148,7 @@ impl TaskSpec {
         }
     }
 
-    pub(crate) const fn clean_rule(target: TaskId) -> Self {
+    pub(crate) fn clean_rule(target: TaskId) -> Self {
         Self::generated((None, None), Some(Implementation::Action(Action::Clean(target))), true)
     }
 
@@ -157,7 +157,7 @@ impl TaskSpec {
         Self::generated(named, Some(Implementation::Builtin(builtin)), true)
     }
 
-    pub(crate) const fn generated(
+    pub(crate) fn generated(
         (description, group): (Option<Cow<'static, str>>, Option<Cow<'static, str>>),
         implementation: Option<Implementation>,
         enabled: bool,

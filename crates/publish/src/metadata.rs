@@ -109,7 +109,7 @@ impl Metadata<'_, '_, '_> {
     fn module(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let existing = |name| self.existing.and_then(|node| child(node, name));
         text(f, 2, "latest", self.version)?;
-        if let Some(release) = Some(self.version).filter(|_| self.release).or_else(|| existing("release")) {
+        if let Some(release) = self.release.then_some(self.version).or_else(|| existing("release")) {
             text(f, 2, "release", release)?;
         }
         if let Some(snapshot) = self.existing.and_then(|node| xml_children(node, "snapshot").next()) {

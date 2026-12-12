@@ -1,6 +1,7 @@
 mod catalog;
 mod configuration;
 mod module;
+mod publishing;
 mod repository;
 mod rules;
 mod version;
@@ -19,6 +20,8 @@ pub(crate) use catalog::{Catalog, CatalogPlugin, CatalogVersion, Library};
 pub(crate) use configuration::position;
 pub use configuration::{Configuration, Usage};
 pub use module::{CapabilityRequest, Exclude, Module, ModuleDependency};
+pub(crate) use publishing::Identity;
+pub use publishing::{Component, Coordinates, Publication, Publications, PublishingRepository, RepositoryRoot};
 pub use repository::{
     Content, ContentMatch, ContentSpec, Credentials, Exclusive, IvyRepository, IvyRoot, MavenContent, MetadataSource,
     Patterns, Repository,
@@ -30,7 +33,9 @@ pub use rules::{
 };
 pub use version::{RichVersion, VersionConstraint};
 
-use super::{ConfigurationId, FilePattern, NotationError, ProjectId, Projects, TaskId, config};
+use super::{
+    ConfigurationId, FilePattern, NotationError, ProjectId, Projects, PublicationId, RepositoryId, TaskId, config,
+};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Options {
@@ -224,33 +229,6 @@ impl Configurations {
                 reason: options.reason.as_deref(),
             }
         }))
-    }
-
-    pub(crate) fn build_dependencies(&self, id: ConfigurationId) -> Vec<TaskId> {
-        let mut seen = Vec::new();
-        let mut pending = vec![id];
-        let mut tasks = Vec::new();
-        while let Some(next) = pending.pop() {
-            if seen.contains(&next) {
-                continue;
-            }
-            seen.push(next);
-            self.dependencies(next).for_each(|dependency| {
-                if let Declared::Project(project, target, _) = dependency {
-                    let targets = target.map_or_else(
-                        || Either::Right(self.variants(project)),
-                        |target| Either::Left(iter::once(target)),
-                    );
-                    targets.for_each(|target| {
-                        tasks.extend(self.artifacts(target));
-                        if self.get(target).is_transitive() {
-                            pending.push(target);
-                        }
-                    });
-                }
-            });
-        }
-        tasks
     }
 
     pub fn artifacts(&self, id: ConfigurationId) -> impl Iterator<Item = TaskId> {

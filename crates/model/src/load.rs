@@ -29,12 +29,11 @@ use plugin::{BaseFile, Convention, Feature, Plugin, extension};
 use toml::Spanned;
 
 use super::{
-    Action, AttributeValue, Build, Builtin, CapabilityRequest, CatalogError, Command, Compatibility, Compile, Component,
+    Action, AttributeValue, Build, Builtin, CapabilityRequest, CatalogError, Command, Compatibility, Compile,
     Configuration, ConfigurationId, Configurations, Credentials, Exclude, FilePattern, FileSource, IvyRepository,
     IvyRoot, JavaVersion, Javadoc, Launch, LoadError, LoadErrorKind, Module, ModuleDependency, NotationError, Path,
-    ProjectId, Projects, Properties, Property, Publication, PublicationId, Publications, Publish, PublishingRepository,
-    ReferenceError, Relation, Repository, RepositoryId, RepositoryRoot, Scope, StartParameter, StartScripts, TaskId,
-    TaskSpec, Tasks,
+    ProjectId, Projects, Properties, Property, PublicationId, Publish, ReferenceError, Relation, Repository,
+    RepositoryId, Scope, StartParameter, StartScripts, TaskId, TaskSpec, Tasks,
     config::{
         self, BASE_EXTENSION, BUILD_FILE, CATALOG_FILE, DESCRIPTION, GROUP, JAVA_EXTENSION, PUBLISHING_EXTENSION,
         SETTINGS_FILE, VERSION,
@@ -44,7 +43,8 @@ use super::{
     },
     error::{self, Source},
     name::{self, Name, Project},
-    project, resolution, task,
+    project::{self, implicit_group},
+    resolution, task,
 };
 
 pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, ProjectId), LoadError> {
@@ -61,7 +61,7 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         }
         .into());
     };
-    let init = init.loaded()?;
+    let mut init = init.loaded()?;
     let catalog = catalog(&layout.dirs()[Projects::ROOT])?;
     let Declarations {
         default_tasks,
@@ -79,7 +79,8 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         .collect();
     let status = plugins.iter().map(|plugins| plugin::status(plugins)).collect();
     let projects = layout.into_projects(default_tasks, rules, status);
-    let declared = resolve::declare(&projects, tasks, (&plugins, publishing), bases)?;
+    let properties = Properties::load(&projects, parameter, (assigned, init.take_properties()))?;
+    let declared = resolve::declare(&projects, tasks, (&plugins, publishing, &properties), bases)?;
     let jvm = plugins
         .iter()
         .map(|plugins| plugins.iter().any(|plugin| plugin.applies(Convention::JvmEcosystem)))
@@ -93,7 +94,6 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         &mut sources,
         &jvm,
     )?;
-    let properties = Properties::load(&projects, parameter, (assigned, init.into_properties()))?;
     let (tasks, publications) = declared.finish((&projects, &properties), &configurations, &mut sources)?;
     Ok((
         Build {

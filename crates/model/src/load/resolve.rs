@@ -5,25 +5,28 @@ use std::{
 };
 
 use enum_map::EnumMap;
-use itertools::{Either, Itertools};
+use itertools::Itertools;
 use strum::IntoEnumIterator;
 use typed_index_collections::{TiSlice, TiVec};
 
 mod context;
 mod lifecycle;
 mod publishing;
+mod wiring;
 
 use context::Context;
 use publishing::PublishingTask;
+use wiring::wired;
 
 use super::{
     Action, Builtin, Compatibility, ConfigurationId, Configurations, Convention, FilePattern, FileSource, LoadError,
-    LoadErrorKind, Path, Plugin, ProjectId, Projects, Properties, PublicationId, Publications, Publish, ReferenceError,
-    Relation, RepositoryId, Scope, TaskId, TaskSpec, Tasks,
+    LoadErrorKind, Path, Plugin, ProjectId, Projects, Properties, PublicationId, Publish, ReferenceError, Relation,
+    RepositoryId, Scope, TaskId, TaskSpec, Tasks,
     apply::{self, TaskFiles},
-    config, dependency,
+    config,
+    dependency::{self, Publications},
     error::Source,
-    file::{self, Invalid, PublishingFile, Reference, Relations, TaskFile, UnknownProperty, Unresolved},
+    file::{self, Invalid, Publishing, Reference, Relations, TaskFile, UnknownProperty, Unresolved},
     plugin::BaseFile,
     task::Implementation,
 };
@@ -52,10 +55,11 @@ pub struct Declared {
 pub fn declare(
     projects: &Projects,
     tasks: TiVec<ProjectId, TaskFiles>,
-    (plugins, publishing): (&TiSlice<ProjectId, Vec<Plugin>>, TiVec<ProjectId, Option<PublishingFile>>),
+    publishing: Publishing<'_>,
     bases: TiVec<ProjectId, Option<(BaseFile, Compatibility)>>,
 ) -> Result<Declared, LoadError> {
-    let publications = file::publications(projects, publishing, plugins)?;
+    let plugins = publishing.0;
+    let publications = file::publications(projects, publishing)?;
     let mut first = 0;
     let mut files = Vec::new();
     let (project, path, drafts) = tasks
@@ -165,16 +169,6 @@ impl Declared {
         });
         Ok((Tasks::new(path, project, spec, relations), publications))
     }
-}
-
-fn wired(spec: &TaskSpec, configurations: &Configurations) -> impl Iterator<Item = TaskId> {
-    spec.inputs().chain(spec.sources()).flat_map(|source| match source {
-        FileSource::Pattern(_) => Either::Left(None.into_iter()),
-        FileSource::Outputs(task) => Either::Left(Some(*task).into_iter()),
-        FileSource::Configuration(configuration) => {
-            Either::Right(configurations.build_dependencies(*configuration).into_iter())
-        }
-    })
 }
 
 fn located_reference<T>(reference: &Reference, found: Result<T, ReferenceError>) -> Result<T, Unresolved> {

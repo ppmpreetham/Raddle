@@ -136,6 +136,7 @@ pub fn configuration_attributes(build: &Build, id: ConfigurationId) -> impl Iter
     declared.iter().map(declared_attribute).chain(inferred)
 }
 
+#[must_use]
 pub fn declared_attribute((name, value): &(String, DeclaredValue)) -> Attribute<'_> {
     let value = match value {
         DeclaredValue::Flag(flag) => AttributeValue::Flag(*flag),

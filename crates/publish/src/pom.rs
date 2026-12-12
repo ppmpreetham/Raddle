@@ -17,7 +17,7 @@ use super::{
 
 #[derive(Debug, Hash)]
 struct Entry<'a> {
-    group: Cow<'a, str>,
+    group: &'a str,
     artifact: &'a str,
     version: Option<Cow<'a, str>>,
     kind: Option<&'a str>,
@@ -30,18 +30,18 @@ impl Entry<'_> {
     fn is_module(&self, coordinates: &Coordinates<'_>) -> bool {
         self.kind.is_none()
             && self.classifier.is_none()
-            && (&*self.group, self.artifact) == (&*coordinates.group, coordinates.artifact)
+            && (self.group, self.artifact) == (coordinates.group, coordinates.artifact)
     }
 
     fn same(&self, other: &Self) -> bool {
-        (&self.group, self.artifact, self.kind, self.classifier)
-            == (&other.group, other.artifact, other.kind, other.classifier)
+        (self.group, self.artifact, self.kind, self.classifier)
+            == (other.group, other.artifact, other.kind, other.classifier)
     }
 
     fn write(&self, f: &mut Formatter<'_>, depth: usize) -> fmt::Result {
         nested(f, depth, "dependency", |f| {
             let inner = depth + 1;
-            text(f, inner, GROUP_ID, &self.group)?;
+            text(f, inner, GROUP_ID, self.group)?;
             text(f, inner, ARTIFACT_ID, self.artifact)?;
             self.version
                 .as_ref()
@@ -85,7 +85,7 @@ pub struct Pom<'a> {
 impl<'a> Pom<'a> {
     pub fn new(build: &'a Build, id: PublicationId) -> Result<Self, Failure> {
         let publication = build.publications().get(id);
-        let coordinates = publication.coordinates(build);
+        let coordinates = publication.coordinates();
         let (mut dependencies, mut constraints, mut platforms) = (Vec::new(), Vec::new(), Vec::new());
         component::variants(build, publication).try_for_each(|variant| {
             build
@@ -138,7 +138,7 @@ fn convert<'a>(build: &'a Build, variant: Variant<'a>, dependency: Declared<'a>)
             attributes,
             ..
         } if component::is_platform(attributes) => Converted::Platform(entry(
-            Cow::Borrowed(module.group()),
+            module.group(),
             module.name(),
             component::requested(version).map(component::maven_version),
             (Some(POM_EXTENSION), None),
@@ -153,7 +153,7 @@ fn convert<'a>(build: &'a Build, variant: Variant<'a>, dependency: Declared<'a>)
             excludes,
             ..
         } => Converted::Dependency(entry(
-            Cow::Borrowed(module.group()),
+            module.group(),
             module.name(),
             component::requested(version).map(component::maven_version),
             artifact.map_or((None, None), |(classifier, extension)| {
@@ -186,7 +186,7 @@ fn convert<'a>(build: &'a Build, variant: Variant<'a>, dependency: Declared<'a>)
         Declared::Constraint { module, version, .. } => {
             component::requested(version).map_or(Converted::Skipped, |requested| {
                 Converted::Constraint(entry(
-                    Cow::Borrowed(module.group()),
+                    module.group(),
                     module.name(),
                     Some(component::maven_version(requested)),
                     (None, None),
@@ -208,7 +208,7 @@ impl fmt::Display for Pom<'_> {
                 .try_for_each(|line| comment(f, 1, line))?;
         }
         text(f, 1, "modelVersion", MODEL_VERSION)?;
-        text(f, 1, GROUP_ID, &self.coordinates.group)?;
+        text(f, 1, GROUP_ID, self.coordinates.group)?;
         text(f, 1, ARTIFACT_ID, self.coordinates.artifact)?;
         text(f, 1, VERSION_FIELD, self.coordinates.version)?;
         if self.packaging != DEFAULT_PACKAGING {
