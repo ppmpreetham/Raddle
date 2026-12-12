@@ -854,3 +854,34 @@ fn root_configuration_is_never_selected_as_a_variant_like_gradle() {
     let error = raddle_deps::files(&build, id).map_or_else(|error| error.to_string(), |_| String::new());
     assert_fixture_snapshot!(ROOT_VARIANT, format!("{error}\n"));
 }
+
+const PROJECT_CONSTRAINT: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    include = ["lib"]
+    --- lib/build.toml
+    group = "org.demo"
+    version = "2.0"
+    [configurations.default]
+    --- repo/org/demo/lib/1.0/lib-1.0.pom
+    <project><groupId>org.demo</groupId><artifactId>lib</artifactId><version>1.0</version></project>
+    --- build.toml
+    repositories = [{ maven = "repo" }]
+    [configurations.runtime]
+    [dependencies]
+    runtime = ["org.demo:lib:1.0"]
+    [constraints]
+    runtime = [{ project = ":lib", because = "use the local build" }]
+"#};
+
+#[test]
+fn project_constraints_select_the_project_like_gradle() {
+    let dir = unpack(PROJECT_CONSTRAINT).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let report = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::Dependencies { configuration: None },
+    );
+    assert_fixture_snapshot!(PROJECT_CONSTRAINT, report);
+}

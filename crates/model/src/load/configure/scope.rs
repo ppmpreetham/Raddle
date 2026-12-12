@@ -35,10 +35,27 @@ impl Scope<'_> {
                     Dependency::LibraryConstraint(library, rich, reason)
                 })
                 .ok_or_else(|| unresolved(&alias, ReferenceError::Library(alias.get_ref().to_owned()))),
+            DependencyNotation::Project {
+                project,
+                configuration: None,
+                reason,
+            } => Ok(Dependency::ProjectConstraint(self.owner(&project)?, reason)),
             DependencyNotation::Catalog { .. } | DependencyNotation::Project { .. } | DependencyNotation::Files(_) => {
                 Err(unresolved(key, ReferenceError::Constraint))
             }
         }
+    }
+
+    fn owner(&self, project: &Reference) -> Result<ProjectId, Unresolved> {
+        let unresolved = |reason| Unresolved {
+            reason,
+            span: project.span().into(),
+        };
+        let path = Path::parse(project.get_ref()).ok_or_else(|| unresolved(ReferenceError::Empty))?;
+        let path = self.projects.path(self.project).absolute(path);
+        self.projects
+            .find(&path)
+            .ok_or_else(|| unresolved(ReferenceError::Project(path)))
     }
 
     pub fn resolve(&self, notation: DependencyNotation, add: &mut impl FnMut(Dependency)) -> Result<(), Unresolved> {
@@ -93,12 +110,7 @@ impl Scope<'_> {
                 configuration,
                 reason,
             } => {
-                let path = Path::parse(project.get_ref()).ok_or_else(|| unresolved(&project, ReferenceError::Empty))?;
-                let path = self.projects.path(self.project).absolute(path);
-                let owner = self
-                    .projects
-                    .find(&path)
-                    .ok_or_else(|| unresolved(&project, ReferenceError::Project(path)))?;
+                let owner = self.owner(&project)?;
                 let target = configuration
                     .map(|reference| {
                         let name = reference.get_ref();

@@ -72,6 +72,20 @@ pub fn declared<'a>(arena: &'a Bump, build: &'a Build, configuration: Configurat
                 attributes: &[],
                 capabilities: &[],
             }),
+            Declared::ProjectConstraint(project, reason) => Some(Dependency {
+                target: Target::Project(project),
+                configuration: None,
+                artifact: None,
+                transitive: false,
+                constraint: true,
+                options: Options {
+                    reason,
+                    ..Options::default()
+                },
+                excludes: &[],
+                attributes: &[],
+                capabilities: &[],
+            }),
             Declared::Constraint {
                 module: coordinates,
                 version,

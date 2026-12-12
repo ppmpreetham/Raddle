@@ -55,6 +55,7 @@ pub enum Declared<'a> {
         reason: Option<&'a str>,
     },
     Project(ProjectId, Option<ConfigurationId>, Option<&'a str>),
+    ProjectConstraint(ProjectId, Option<&'a str>),
     Files(&'a [FilePattern]),
     Constraint {
         module: &'a Module,
@@ -72,6 +73,7 @@ pub(crate) enum Dependency {
     Files(Vec<FilePattern>),
     Constraint(Module, VersionConstraint, Option<String>),
     LibraryConstraint(usize, Option<VersionConstraint>, Option<String>),
+    ProjectConstraint(ProjectId, Option<String>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -184,6 +186,9 @@ impl Configurations {
                 return Either::Left(iter::once(Declared::Project(*project, *target, reason.as_deref())));
             }
             Dependency::Files(patterns) => return Either::Left(iter::once(Declared::Files(patterns))),
+            Dependency::ProjectConstraint(project, reason) => {
+                return Either::Left(iter::once(Declared::ProjectConstraint(*project, reason.as_deref())));
+            }
             Dependency::Constraint(module, version, reason) => {
                 return Either::Left(iter::once(Declared::Constraint {
                     module,

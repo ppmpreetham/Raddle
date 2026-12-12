@@ -165,7 +165,10 @@ fn declared_files(build: &Build, configuration: ConfigurationId) -> impl Iterato
         .dependencies(configuration)
         .filter_map(|dependency| match dependency {
             Declared::Files(patterns) => Some(patterns),
-            Declared::Module { .. } | Declared::Project(..) | Declared::Constraint { .. } => None,
+            Declared::Module { .. }
+            | Declared::Project(..)
+            | Declared::ProjectConstraint(..)
+            | Declared::Constraint { .. } => None,
         })
         .flatten()
         .map(move |pattern| File::Pattern(dir, pattern))

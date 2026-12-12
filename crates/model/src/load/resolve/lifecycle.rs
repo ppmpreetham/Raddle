@@ -19,9 +19,11 @@ pub fn link(
             .flat_map(|id| configurations.dependencies(id))
             .filter_map(move |dependency| match dependency {
                 Declared::Project(target, ..) if target != project => Some(target),
-                Declared::Project(..) | Declared::Module { .. } | Declared::Files(_) | Declared::Constraint { .. } => {
-                    None
-                }
+                Declared::Project(..)
+                | Declared::ProjectConstraint(..)
+                | Declared::Module { .. }
+                | Declared::Files(_)
+                | Declared::Constraint { .. } => None,
             })
     };
     let edges = projects
