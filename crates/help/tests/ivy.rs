@@ -200,3 +200,29 @@ fn ivy_repositories_resolve_like_gradle() {
         .join("\n");
     assert_fixture_snapshot!(IVY, format!("{report}\n{files}\n"));
 }
+
+const STATUS_CONFLICT: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- ivy-repo/org/lib/1.0-rc1/ivy-1.0-rc1.xml
+    <ivy-module version="2.0"><info organisation="org" module="lib" revision="1.0-rc1" status="integration"/></ivy-module>
+    --- ivy-repo/org/lib/1.0-alpha/ivy-1.0-alpha.xml
+    <ivy-module version="2.0"><info organisation="org" module="lib" revision="1.0-alpha" status="release"/></ivy-module>
+    --- build.toml
+    repositories = [{ ivy = "ivy-repo" }]
+    [configurations.runtime]
+    [dependencies]
+    runtime = ["org:lib:1.0-rc1", "org:lib:1.0-alpha"]
+"#};
+
+#[test]
+fn conflicts_prefer_release_status_like_gradle() {
+    let dir = unpack(STATUS_CONFLICT).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let report = raddle_help::render(
+        &build,
+        Projects::ROOT,
+        &Invocation::Dependencies { configuration: None },
+    );
+    assert_fixture_snapshot!(STATUS_CONFLICT, report);
+}

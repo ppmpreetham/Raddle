@@ -224,3 +224,4 @@ pub(crate) const VERSION_PROPERTY: &str = "version";
 pub const NOTATION_CAPACITY: usize = 128;
 pub(crate) const FORMAT_VERSION_KEY: &str = "formatVersion";
 pub(crate) const AVAILABLE_AT: &str = "available-at";
+pub(crate) const STATUS_PROPERTY: &str = "status";

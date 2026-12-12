@@ -6,7 +6,9 @@ use std::{cmp::Ordering, iter};
 pub use constraint::{Constraint, Requested, Rich};
 pub use selector::Selector;
 
-use super::config::{self, SNAPSHOT_SUFFIX, SPECIAL_MEANINGS, VERSION_SEPARATORS};
+use smallvec::SmallVec;
+
+use super::config::{self, SPECIAL_MEANINGS, VERSION_SEPARATORS};
 
 fn parts(text: &str) -> impl Iterator<Item = &str> {
     let bytes = text.as_bytes();
@@ -89,7 +91,7 @@ fn extra(part: &str) -> Ordering {
     }
 }
 
-fn base(text: &str) -> &str {
+pub fn base(text: &str) -> &str {
     let mut state = (0, false, None);
     text.bytes().enumerate().for_each(|(at, byte)| {
         let (start, digit, end) = &mut state;
@@ -112,36 +114,42 @@ fn base(text: &str) -> &str {
     state.2.filter(|&end| end > 0).map_or(text, |end| &text[..end])
 }
 
-pub fn latest<'v>(candidates: impl IntoIterator<Item = &'v str>) -> Option<&'v str> {
-    let mut matches: Vec<&str> = Vec::new();
-    candidates.into_iter().for_each(|candidate| {
-        let known = matches.first().map(|known| base(known));
+pub fn latest<'v, T: Copy>(
+    candidates: impl IntoIterator<Item = (&'v str, T)>,
+    release: impl Fn(T) -> bool,
+    snapshot: impl Fn(T) -> bool,
+) -> Option<T> {
+    let mut matches = SmallVec::<[(&str, T); 4]>::new();
+    candidates.into_iter().for_each(|(candidate, item)| {
+        let known = matches.first().map(|&(known, _)| base(known));
         match known.map(|known| compare(base(candidate), known)) {
             None | Some(Ordering::Greater) => {
                 matches.clear();
-                matches.push(candidate);
+                matches.push((candidate, item));
             }
-            _ if known == Some(base(candidate)) && !matches.contains(&candidate) => matches.push(candidate),
+            _ if known == Some(base(candidate)) && !matches.iter().any(|&(seen, _)| seen == candidate) => {
+                matches.push((candidate, item));
+            }
             _ => {}
         }
     });
-    matches.sort_by(|left, right| compare(right, left));
+    matches.sort_by(|(left, _), (right, _)| compare(right, left));
     let (mut best, mut unqualified) = (None, None);
-    for &version in &matches {
+    for &(version, item) in &matches {
         if base(version) == version {
             if best.is_none() {
-                return Some(version);
+                return Some(item);
             }
-            unqualified = unqualified.or(Some(version));
+            unqualified = unqualified.or(Some(item));
         }
         if best.is_none() {
-            if !version.ends_with(SNAPSHOT_SUFFIX) {
-                return Some(version);
+            if release(item) {
+                return Some(item);
             }
-            best = Some(version);
+            best = snapshot(item).then_some(item);
         }
     }
-    unqualified.or(best).or_else(|| matches.first().copied())
+    unqualified.or(best).or_else(|| matches.first().map(|&(_, item)| item))
 }
 
 #[cfg(test)]
@@ -185,10 +193,18 @@ mod tests {
 
     #[test]
     fn conflicts_pick_the_latest_like_gradle() {
-        assert_eq!(latest(["1.0", "2.0", "1.5"]), Some("2.0"));
-        assert_eq!(latest(["1.0-rc1", "1.0"]), Some("1.0"));
-        assert_eq!(latest(["1.0-SNAPSHOT", "1.0-rc1"]), Some("1.0-SNAPSHOT"));
-        assert_eq!(latest(["2.0-beta", "1.9"]), Some("2.0-beta"));
+        let pick = |versions: &[&'static str]| {
+            let snapshot = |version: &str| version.ends_with("-SNAPSHOT");
+            latest(
+                versions.iter().map(|&version| (version, version)),
+                |version| !snapshot(version),
+                snapshot,
+            )
+        };
+        assert_eq!(pick(&["1.0", "2.0", "1.5"]), Some("2.0"));
+        assert_eq!(pick(&["1.0-rc1", "1.0"]), Some("1.0"));
+        assert_eq!(pick(&["1.0-SNAPSHOT", "1.0-rc1"]), Some("1.0-SNAPSHOT"));
+        assert_eq!(pick(&["2.0-beta", "1.9"]), Some("2.0-beta"));
         assert_eq!(base("1.0-rc1"), "1.0");
         assert_eq!(base("1.0rc"), "1.0");
     }

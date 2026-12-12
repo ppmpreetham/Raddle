@@ -1,0 +1,14 @@
+---
+source: crates/help/tests/ivy.rs
+description: "--- settings.toml\nname = \"demo\"\n--- ivy-repo/org/lib/1.0-rc1/ivy-1.0-rc1.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"lib\" revision=\"1.0-rc1\" status=\"integration\"/></ivy-module>\n--- ivy-repo/org/lib/1.0-alpha/ivy-1.0-alpha.xml\n<ivy-module version=\"2.0\"><info organisation=\"org\" module=\"lib\" revision=\"1.0-alpha\" status=\"release\"/></ivy-module>\n--- build.toml\nrepositories = [{ ivy = \"ivy-repo\" }]\n[configurations.runtime]\n[dependencies]\nruntime = [\"org:lib:1.0-rc1\", \"org:lib:1.0-alpha\"]\n"
+---
+
+------------------------------------------------------------
+Root project 'demo'
+------------------------------------------------------------
+
+runtime
++--- org:lib:1.0-rc1 -> 1.0-alpha
+\--- org:lib:1.0-alpha
+
+(*) - Indicates repeated occurrences of a transitive dependency subtree. Gradle expands transitive dependency subtrees only once per project; repeat occurrences only display the root of the subtree, followed by this annotation.

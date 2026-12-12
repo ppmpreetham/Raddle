@@ -5,7 +5,7 @@ use bumpalo::collections::Vec as ArenaVec;
 use super::{
     config::MODULE_SEPARATOR,
     descriptor::{Coordinates, Metadata, Target},
-    entities::{Choice, ComponentKey, IdResult, ModuleId, SelectorId},
+    entities::{Choice, ComponentId, ComponentKey, IdResult, ModuleId, Resolved, SelectorId},
     error::{Failure, Location, Reason},
     metadata,
     repository::Root,
@@ -136,6 +136,22 @@ impl<'a> ResolveState<'a> {
                     .iter()
                     .any(|rejected| Selector::parse(rejected).accepts(version))
             })
+    }
+
+    pub fn resolve_component(&mut self, component: ComponentId) -> Resolved<'a> {
+        if let Resolved::Pending = self.components[component].resolved {
+            let resolved = match self.components[component].key {
+                ComponentKey::Project { .. } => Resolved::Project,
+                ComponentKey::Module { .. } if self.is_virtual_platform(self.components[component].module) => {
+                    Resolved::Virtual
+                }
+                ComponentKey::Module { module, version } => self
+                    .component_metadata(module, version)
+                    .map_or_else(|failure| Resolved::Failed(self.fail(failure)), Resolved::Module),
+            };
+            self.components[component].resolved = resolved;
+        }
+        self.components[component].resolved
     }
 
     pub fn component_metadata(&self, module: Coordinates<'a>, version: &'a str) -> Result<&'a Metadata<'a>, Failure> {
