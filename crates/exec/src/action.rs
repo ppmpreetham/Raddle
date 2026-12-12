@@ -11,16 +11,16 @@ use blake3::Hash;
 use command_group::CommandGroup;
 use parking_lot::Mutex;
 use raddle_deps::Session;
-use raddle_model::{Action, Build, Path as TaskPath, TaskSpec};
+use raddle_model::{Action, Build, Path as TaskPath, ProjectId, TaskSpec};
 use raddle_plan::NodeId;
 use wait_timeout::ChildExt;
 
 use super::{
-    ActionError, Outcome, TaskFailure, cache,
+    ActionError, Exited, Outcome, TaskFailure, cache,
     config::BUFFER,
     fingerprint,
     history::{Entry, Files, Record},
-    javac,
+    javac, javadoc,
     job::{Chunk, Done, Execution, Job, Message, Shared, Stream},
     operations,
 };
@@ -34,6 +34,7 @@ enum Check {
 struct TaskRun<'a> {
     node: NodeId,
     task: &'a TaskPath,
+    project: ProjectId,
     dir: &'a Path,
     spec: &'a TaskSpec,
     action: &'a Action,
@@ -51,10 +52,12 @@ pub fn run<'a>(build: &'a Build, job: Job, shared: Shared<'_, 'a>) -> Done<'a> {
         rerun,
     } = job;
     let tasks = build.tasks();
+    let project = tasks.project(task);
     let run = TaskRun {
         node,
         task: tasks.path(task),
-        dir: build.projects().dir(tasks.project(task)),
+        project,
+        dir: build.projects().dir(project),
         spec: tasks.spec(task),
         action,
         build,
@@ -142,9 +145,11 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
             dir,
             (spec.timeout(), run.node),
             shared,
-            |code| ActionError::Exit {
-                program: command.to_string(),
-                code,
+            |code| {
+                ActionError::Exit(Exited {
+                    program: command.to_string(),
+                    code,
+                })
             },
         )?,
         Action::Delete(paths) => operations::delete(dir, paths)?,
@@ -164,6 +169,20 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
                 shared,
                 |code| ActionError::Compilation { code },
             )?
+        }
+        Action::Javadoc(javadoc) => {
+            let (process, executable, options) =
+                javadoc::command((build, session), (dir, run.project), task.name().unwrap_or_default(), javadoc)?;
+            let program = executable.display();
+            spawn((process, &program), dir, (spec.timeout(), run.node), shared, |code| {
+                ActionError::Javadoc {
+                    options,
+                    exit: Exited {
+                        program: program.to_string(),
+                        code,
+                    },
+                }
+            })?
         }
     };
     let outcome = if did_work { Outcome::Executed } else { Outcome::UpToDate };

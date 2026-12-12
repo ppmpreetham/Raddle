@@ -1,7 +1,7 @@
 use std::{borrow::Cow, error::Error, fmt::Write, fs, io::Read, iter, num::NonZeroUsize, path::Path};
 
 use raddle_exec::{Options, execute};
-use raddle_model::{StartParameter, load};
+use raddle_model::{JavaTool, StartParameter, java_home, java_tool, load};
 use raddle_plan::plan;
 use raddle_testing::{assert_fixture_snapshot, indoc, unpack};
 use zip::ZipArchive;
@@ -24,6 +24,19 @@ fn summary(dir: &Path, requested: &[&str], excluded: &[&str]) -> String {
         let written = write!(out, "\n{failure}").and_then(|()| causes.try_for_each(|cause| write!(out, "\n> {cause}")));
         written.map_or_else(|_| String::new(), |()| out)
     })
+}
+
+fn normalized(dir: &Path, text: &str) -> String {
+    let root = dunce::canonicalize(dir).expect("fixture dir resolves");
+    let root = root.to_string_lossy();
+    let javadoc = java_home().map(|home| java_tool(&home, JavaTool::Javadoc).to_string_lossy().into_owned());
+    let text = javadoc.map_or_else(|| text.to_owned(), |javadoc| text.replace(&javadoc, "<javadoc>"));
+    text.replace("\r\n", "\n")
+        .replace(&root.replace('\\', "\\\\"), "<dir>")
+        .replace(&*root, "<dir>")
+        .replace("\\\\", "/")
+        .replace('\\', "/")
+        .replace(';', ":")
 }
 
 fn entries(archive: &Path) -> String {
@@ -146,4 +159,140 @@ fn compile_deletes_only_its_previous_outputs_like_gradle() {
         .collect::<Vec<_>>();
     left.sort_unstable();
     assert_fixture_snapshot!(STALE, format!("{first}\n{second}\n{left:?}"));
+}
+
+const COMPATIBILITY: &str = indoc! {r#"
+    --- settings.toml
+    name = "compat"
+    --- build.toml
+    plugins = ["java"]
+    [java]
+    source-compatibility = 10
+    target-compatibility = "11"
+    [tasks.compileTestJava]
+    options = { release = 17 }
+    --- src/main/java/Main.java
+    public final class Main {}
+    --- src/test/java/MainTest.java
+    final class MainTest {
+        Main main;
+    }
+"#};
+
+#[test]
+fn release_and_compatibility_reach_javac_and_jvm_attributes_like_gradle() {
+    let dir = unpack(COMPATIBILITY).expect("fixture unpacks");
+    let (build, current) = load(dir.path(), StartParameter::default()).expect("build loads");
+    let configurations = build.configurations();
+    let attributes = configurations.of(current).filter_map(|id| {
+        let configuration = configurations.get(id);
+        configuration
+            .attributes()
+            .iter()
+            .find(|(name, _)| name == "org.gradle.jvm.version")
+            .map(|(_, value)| format!("{}: {value:?}", configuration.name()))
+    });
+    let built = summary(dir.path(), &["compileTestJava"], &[]);
+    let arguments = ["compileJava", "compileTestJava"].map(|task| {
+        let file = dir.path().join("build/tmp").join(task).join("java-compiler-args.txt");
+        normalized(dir.path(), &fs::read_to_string(file).expect("arguments are written"))
+    });
+    let out = attributes.chain([built]).chain(arguments).collect::<Vec<_>>();
+    assert_fixture_snapshot!(COMPATIBILITY, out.join("\n"));
+}
+
+const RELEASE_TWICE: &str = indoc! {r#"
+    --- build.toml
+    plugins = ["java"]
+    [tasks.compileJava]
+    options = { release = 17, compiler-args = ["--release", "17"] }
+    --- src/main/java/Main.java
+    class Main {}
+"#};
+
+const UNKNOWN_VERSION: &str = indoc! {r#"
+    --- build.toml
+    plugins = ["java"]
+    [java]
+    source-compatibility = "x"
+"#};
+
+const WITHOUT_JAVA: &str = indoc! {r#"
+    --- build.toml
+    plugins = ["base"]
+    [java]
+    target-compatibility = 17
+"#};
+
+#[test]
+fn java_extension_and_release_errors_match_gradle() {
+    let fixtures = [RELEASE_TWICE, UNKNOWN_VERSION, WITHOUT_JAVA];
+    let out = fixtures.map(|fixture| {
+        let dir = unpack(fixture).expect("fixture unpacks");
+        load(dir.path(), StartParameter::default())
+            .map_or_else(|error| error.to_string(), |_| summary(dir.path(), &["compileJava"], &[]))
+    });
+    assert_fixture_snapshot!(&fixtures.join("\n"), out.join("\n"));
+}
+
+const DOCUMENTED: &str = indoc! {r#"
+    --- settings.toml
+    name = "docs"
+    --- gradle.properties
+    version = 1.0
+    --- build.toml
+    plugins = ["java"]
+    [java]
+    with-javadoc-jar = true
+    with-sources-jar = true
+    --- src/main/java/docs/Greeting.java
+    package docs;
+
+    /** Greets the caller. */
+    public final class Greeting {
+        private Greeting() {}
+
+        /** Returns the greeting. @return the greeting */
+        public static String text() {
+            return "hello";
+        }
+    }
+    --- src/main/resources/docs.properties
+    name=docs
+"#};
+
+#[test]
+fn javadoc_and_documentation_jars_run_like_gradle() {
+    let dir = unpack(DOCUMENTED).expect("fixture unpacks");
+    let built = summary(dir.path(), &["assemble"], &[]);
+    let options = fs::read_to_string(dir.path().join("build/tmp/javadoc/javadoc.options")).expect("options are written");
+    let javadoc = entries(&dir.path().join("build/libs/docs-javadoc.jar"));
+    let unchanged = summary(dir.path(), &["javadoc"], &[]);
+    let out = [
+        built,
+        normalized(dir.path(), &options),
+        format!("documented: {}", javadoc.split(' ').any(|entry| entry == "docs/Greeting.html")),
+        format!("docs-sources.jar: {}", entries(&dir.path().join("build/libs/docs-sources.jar"))),
+        unchanged,
+    ];
+    assert_fixture_snapshot!(DOCUMENTED, out.join("\n"));
+}
+
+const UNDOCUMENTED: &str = indoc! {r#"
+    --- build.toml
+    plugins = ["java"]
+    [tasks.javadoc]
+    title = ""
+    --- src/main/java/Broken.java
+    /** See {@link Missing}. */
+    public final class Broken {}
+"#};
+
+#[test]
+fn javadoc_failures_name_the_options_file_like_gradle() {
+    let dir = unpack(UNDOCUMENTED).expect("fixture unpacks");
+    let failed = summary(dir.path(), &["javadoc"], &[]);
+    let options = fs::read_to_string(dir.path().join("build/tmp/javadoc/javadoc.options")).expect("options are written");
+    let out = [failed, options].map(|text| normalized(dir.path(), &text));
+    assert_fixture_snapshot!(UNDOCUMENTED, out.join("\n"));
 }

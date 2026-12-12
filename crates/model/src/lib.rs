@@ -1,6 +1,5 @@
 use derive_more::{From, Into};
 
-mod action;
 mod config;
 mod dependency;
 mod error;
@@ -12,8 +11,7 @@ mod project;
 mod resolution;
 mod task;
 
-pub use action::{Action, Command, Compile, FilePattern, FileSource};
-pub use config::SEPARATOR;
+pub use config::{RELEASE_FLAG, SEPARATOR};
 pub use dependency::{
     Addition, ArtifactSelection, AttributeRule, AttributeSchema, AttributeValue, CapabilityRequest, CapabilityRules,
     ComponentDetails, ComponentRule, Configuration, Configurations, Content, ContentMatch, ContentSpec, Credentials,
@@ -27,13 +25,16 @@ pub use load::load;
 pub use option::{Argument, Builtin, OptionError, TaskOption, Token};
 pub use path::{Path, compare_ignoring_case, compare_names, compare_paths};
 pub use project::{
-    Network, Projects, Properties, Property, StartParameter, Writes, project_properties, project_property,
+    Network, Projects, Properties, Property, StartParameter, Writes, api_title, project_properties, project_property,
 };
 pub use resolution::{
     CapabilityRule, CapabilitySelect, ComponentRequest, FailOn, LockMode, Locking, ResolutionStrategy, SelectionRule,
     Strategies,
 };
-pub use task::{Relation, Role, TaskSpec, Tasks, Work};
+pub use task::{
+    Action, Command, Compatibility, Compile, FilePattern, FileSource, JavaTool, JavaVersion, Javadoc, Relation, Role,
+    TaskSpec, Tasks, Work, java_home, java_tool, java_version,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
 pub struct ProjectId(pub(crate) usize);

@@ -2,12 +2,14 @@ use std::{
     borrow::Cow,
     fs,
     io::ErrorKind,
+    iter,
     path::{Path as FsPath, PathBuf},
 };
 
 use itertools::Itertools;
 use miette::NamedSource;
 use serde::de::DeserializeOwned;
+use toml::Spanned;
 use typed_index_collections::{TiSlice, TiVec};
 
 mod apply;
@@ -23,16 +25,19 @@ use apply::TaskFiles;
 use catalog::CatalogFile;
 use dependencies::DependencyFile;
 use file::{BuildFile, SettingsFile};
-use plugin::{Convention, Plugin};
+use plugin::{Convention, Feature, JavaFile, Plugin};
 
 use super::{
-    AttributeValue, Build, Builtin, CapabilityRequest, CatalogError, Configuration, ConfigurationId, Configurations,
-    Credentials, Exclude, FilePattern, FileSource, IvyRepository, IvyRoot, LoadError, LoadErrorKind, Module,
-    ModuleDependency, NotationError, Path, ProjectId, Projects, Properties, ReferenceError, Relation, Repository,
-    StartParameter, TaskId, TaskSpec, Tasks, action,
-    config::{self, BUILD_FILE, CATALOG_FILE, DEFAULT_STATUS, INTEGRATION_STATUS, SETTINGS_FILE},
+    Action, AttributeValue, Build, Builtin, CapabilityRequest, CatalogError, Command, Compatibility, Compile,
+    Configuration, ConfigurationId, Configurations, Credentials, Exclude, FilePattern, FileSource, IvyRepository,
+    IvyRoot, JavaVersion, Javadoc, LoadError, LoadErrorKind, Module, ModuleDependency, NotationError, Path, ProjectId,
+    Projects, Properties, ReferenceError, Relation, Repository, StartParameter, TaskId, TaskSpec, Tasks,
+    config::{
+        self, BUILD_FILE, CATALOG_FILE, DEFAULT_STATUS, EXTRA_PROPERTIES_EXTENSION, INTEGRATION_STATUS, SETTINGS_FILE,
+    },
     dependency::{self, Catalog, CatalogVersion, Dependency, Library, Options, RichVersion, VersionConstraint},
     error::{self, Source},
+    java_home, java_version,
     name::{self, Name, Project},
     project, resolution, task,
 };
@@ -56,6 +61,7 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         mut sources,
         tasks,
         dependencies,
+        compatibility,
     } = documents(layout.dirs())?;
     let rules = plugins
         .iter()
@@ -81,9 +87,10 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         .iter()
         .map(|plugins| plugins.iter().any(|plugin| plugin.applies(Convention::JvmEcosystem)))
         .collect::<Vec<_>>();
-    let (configurations, strategies) =
+    let (mut configurations, strategies) =
         configure::configurations(&projects, dependencies, &declared, catalog, &mut sources, &jvm)?;
-    let tasks = declared.finish(&projects, &configurations, &mut sources)?;
+    let tasks = declared.finish(&projects, &configurations, &compatibility, &mut sources)?;
+    plugin::target_jvm(&tasks, &mut configurations, &plugins);
     let properties = Properties::load(&projects, parameter)?;
     Ok((
         Build {
@@ -121,6 +128,7 @@ struct Declarations {
     sources: TiVec<ProjectId, Option<Source>>,
     tasks: TiVec<ProjectId, TaskFiles>,
     dependencies: TiVec<ProjectId, DependencyFile>,
+    compatibility: TiVec<ProjectId, Compatibility>,
 }
 
 fn documents(dirs: &TiSlice<ProjectId, PathBuf>) -> Result<Declarations, LoadError> {
@@ -128,18 +136,20 @@ fn documents(dirs: &TiSlice<ProjectId, PathBuf>) -> Result<Declarations, LoadErr
         .map(|dir| read::<BuildFile>(&dir.join(BUILD_FILE)).and_then(|file| file.map(declaration).transpose()))
         .process_results(|declarations| {
             declarations.fold(Declarations::default(), |mut all, declaration| {
-                let (default_tasks, plugins, source, tasks, dependencies) = declaration.unwrap_or_default();
+                let (default_tasks, plugins, source, tasks, dependencies, compatibility) =
+                    declaration.unwrap_or_default();
                 all.default_tasks.push(default_tasks);
                 all.plugins.push(plugins);
                 all.sources.push(source);
                 all.tasks.push(tasks);
                 all.dependencies.push(dependencies);
+                all.compatibility.push(compatibility);
                 all
             })
         })
 }
 
-type Declaration = (Vec<String>, Vec<Plugin>, Option<Source>, TaskFiles, DependencyFile);
+type Declaration = (Vec<String>, Vec<Plugin>, Option<Source>, TaskFiles, DependencyFile, Compatibility);
 
 fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadError> {
     let BuildFile {
@@ -156,6 +166,7 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
         attributes_schema,
         transforms,
         exclusive_content,
+        java,
     } = file;
     let plugins = plugins.into_iter().try_fold(Vec::new(), |mut applied, id| {
         let Ok(plugin) = id.get_ref().parse::<Plugin>() else {
@@ -168,34 +179,52 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
         });
         Ok(applied)
     });
-    match plugins {
-        Ok(plugins) => {
-            let (tasks, configurations) = apply::apply(&plugins, tasks, configurations)
-                .map_err(|name| LoadError::from(LoadErrorKind::DuplicateTask(Cow::Owned(name.into_string()))))?;
-            let dependencies = DependencyFile {
-                repositories,
-                configurations,
-                dependencies,
-                constraints,
-                modules,
-                components,
-                locking: dependency_locking,
-                attributes_schema,
-                transforms,
-                exclusive_content,
-            };
-            Ok((default_tasks, plugins, Some(source), tasks, dependencies))
-        }
+    let plugins = match plugins {
+        Ok(plugins) => plugins,
         Err(id) => {
             let span = id.span().into();
-            Err(LoadErrorKind::UnknownPlugin {
+            return Err(LoadErrorKind::UnknownPlugin {
                 id: id.into_inner(),
                 src: source,
                 span,
             }
-            .into())
+            .into());
         }
+    };
+    if let Some(java) = &java
+        && !plugins.iter().any(|plugin| plugin.applies(Convention::JavaExtension))
+    {
+        let names = iter::once(EXTRA_PROPERTIES_EXTENSION).chain(plugins.iter().copied().map(Plugin::extension));
+        return Err(LoadErrorKind::UnknownExtension {
+            names: names.format(", ").to_string(),
+            src: source,
+            span: java.span().into(),
+        }
+        .into());
     }
+    let java = java.map(Spanned::into_inner).unwrap_or_default();
+    let (tasks, configurations) = apply::apply((&plugins, java.features()), tasks, configurations)
+        .map_err(|name| LoadError::from(LoadErrorKind::DuplicateTask(Cow::Owned(name.into_string()))))?;
+    let dependencies = DependencyFile {
+        repositories,
+        configurations,
+        dependencies,
+        constraints,
+        modules,
+        components,
+        locking: dependency_locking,
+        attributes_schema,
+        transforms,
+        exclusive_content,
+    };
+    Ok((
+        default_tasks,
+        plugins,
+        Some(source),
+        tasks,
+        dependencies,
+        java.compatibility(),
+    ))
 }
 
 fn catalog(root: &FsPath) -> Result<Catalog, LoadError> {

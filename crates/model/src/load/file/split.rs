@@ -6,13 +6,16 @@ use miette::SourceSpan;
 use serde::Deserialize;
 
 use super::{
-    Action, Command, Compile, FileNotation, FilePattern, FileSource, Implementation, MissingValue, Reference,
-    ReferenceError, Relation, Relations, Resolve, TaskFile, TaskProperty, TaskSpec, TaskType,
-    config::{JAR_EXTENSION, LIBS_DIRECTORY},
+    Action, Command, Compile, FileNotation, FilePattern, FileSource, Implementation, Javadoc, LoadError, LoadErrorKind,
+    MissingValue, Path, Reference, ReferenceError, Relation, Relations, Resolve, Source, TaskFile, TaskProperty,
+    TaskSpec, TaskType,
+    config::{CLASSIFIER_SEPARATOR, JAR_EXTENSION, JAVADOC_DIRECTORY, LIBS_DIRECTORY},
     extended,
 };
 
 type Notations = Option<Vec<FileNotation<String>>>;
+
+type Patterns = Option<Vec<FileNotation<FilePattern>>>;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
@@ -21,6 +24,7 @@ pub struct OptionsFile {
     header_output_directory: Option<String>,
     generated_source_output_directory: Option<String>,
     compiler_args: Option<Vec<String>>,
+    release: Option<u32>,
 }
 
 impl OptionsFile {
@@ -34,6 +38,7 @@ impl OptionsFile {
                 .generated_source_output_directory
                 .or(self.generated_source_output_directory),
             compiler_args: extended(self.compiler_args, configuration.compiler_args),
+            release: configuration.release.or(self.release),
         }
     }
 }
@@ -43,6 +48,14 @@ fn files(notations: Notations, resolver: &impl Resolve) -> Result<Vec<FileSource
         .into_iter()
         .flatten()
         .map(|notation| notation.source(FilePattern::path, resolver))
+        .collect()
+}
+
+fn patterns(notations: Patterns, resolver: &impl Resolve) -> Result<Vec<FileSource>, Unresolved> {
+    notations
+        .into_iter()
+        .flatten()
+        .map(|notation| notation.source(convert::identity, resolver))
         .collect()
 }
 
@@ -64,16 +77,30 @@ pub enum Invalid {
     Reference(Unresolved),
 }
 
+pub fn located(invalid: Invalid, task: &Path, src: Source) -> LoadError {
+    match invalid {
+        Invalid::Property(UnknownProperty { property, task_type }) => LoadErrorKind::UnknownProperty {
+            task: task.to_owned(),
+            property,
+            task_type,
+        },
+        Invalid::Reference(Unresolved { reason, span }) => LoadErrorKind::Reference { reason, src, span },
+    }
+    .into()
+}
+
 struct TypedProperties {
     command: Option<Command>,
     delete: Option<Vec<String>>,
     from: Option<Vec<FileNotation<String>>>,
     into: Option<String>,
     archive: Option<String>,
-    source: Option<Vec<FileNotation<FilePattern>>>,
+    archive_classifier: Option<String>,
+    source: Patterns,
     classpath: Notations,
     destination_directory: Option<String>,
     options: Option<OptionsFile>,
+    title: Option<String>,
 }
 
 impl TypedProperties {
@@ -84,10 +111,12 @@ impl TypedProperties {
             (TaskProperty::From, self.from.is_some()),
             (TaskProperty::Into, self.into.is_some()),
             (TaskProperty::Archive, self.archive.is_some()),
+            (TaskProperty::ArchiveClassifier, self.archive_classifier.is_some()),
             (TaskProperty::Source, self.source.is_some()),
             (TaskProperty::Classpath, self.classpath.is_some()),
             (TaskProperty::DestinationDirectory, self.destination_directory.is_some()),
             (TaskProperty::Options, self.options.is_some()),
+            (TaskProperty::Title, self.title.is_some()),
         ]
         .into_iter()
         .filter_map(|(property, given)| given.then_some(property))
@@ -114,10 +143,12 @@ impl TypedProperties {
             from,
             into,
             archive,
+            archive_classifier,
             source,
             classpath,
             destination_directory,
             options,
+            title,
         } = self;
         let missing = |property| Implementation::Invalid(MissingValue::new(task_type, property));
         let from = files(from, resolver)?;
@@ -147,37 +178,58 @@ impl TypedProperties {
             }),
             TaskType::Jar => Some(action(Action::Jar {
                 from,
-                archive: FilePattern::path(
-                    archive.unwrap_or_else(|| format!("{LIBS_DIRECTORY}/{}.{JAR_EXTENSION}", resolver.archives_name())),
-                ),
+                archive: FilePattern::path(archive.unwrap_or_else(|| {
+                    let classifier = archive_classifier.as_deref().filter(|classifier| !classifier.is_empty());
+                    format!(
+                        "{LIBS_DIRECTORY}/{}{}{}.{JAR_EXTENSION}",
+                        resolver.archives_name(),
+                        classifier.map_or("", |_| CLASSIFIER_SEPARATOR),
+                        classifier.unwrap_or_default()
+                    )
+                })),
             })),
             TaskType::JavaCompile => Some(match (classpath, destination_directory) {
                 (None, _) => missing(TaskProperty::Classpath),
                 (_, None) => missing(TaskProperty::DestinationDirectory),
-                (classpath, Some(destination)) => {
-                    let OptionsFile {
-                        annotation_processor_path,
-                        header_output_directory,
-                        generated_source_output_directory,
-                        compiler_args,
-                    } = options.unwrap_or_default();
-                    action(Action::JavaCompile(Compile {
-                        source: source
-                            .into_iter()
-                            .flatten()
-                            .map(|notation| notation.source(convert::identity, resolver))
-                            .collect::<Result<_, _>>()?,
-                        classpath: files(classpath, resolver)?,
-                        processors: files(annotation_processor_path, resolver)?,
-                        destination: FilePattern::path(destination),
-                        headers: header_output_directory.map(FilePattern::path),
-                        generated: generated_source_output_directory.map(FilePattern::path),
-                        arguments: compiler_args.unwrap_or_default(),
-                    }))
-                }
+                (classpath, Some(destination)) => action(Action::JavaCompile(compile(
+                    (source, classpath, destination),
+                    options.unwrap_or_default(),
+                    resolver,
+                )?)),
             }),
+            TaskType::Javadoc => Some(action(Action::Javadoc(Javadoc {
+                source: patterns(source, resolver)?,
+                classpath: files(classpath, resolver)?,
+                destination: FilePattern::path(destination_directory.unwrap_or_else(|| JAVADOC_DIRECTORY.to_owned())),
+                title,
+            }))),
         })
     }
+}
+
+fn compile(
+    (source, classpath, destination): (Patterns, Notations, String),
+    options: OptionsFile,
+    resolver: &impl Resolve,
+) -> Result<Compile, Unresolved> {
+    let OptionsFile {
+        annotation_processor_path,
+        header_output_directory,
+        generated_source_output_directory,
+        compiler_args,
+        release,
+    } = options;
+    Ok(Compile {
+        source: patterns(source, resolver)?,
+        classpath: files(classpath, resolver)?,
+        processors: files(annotation_processor_path, resolver)?,
+        destination: FilePattern::path(destination),
+        headers: header_output_directory.map(FilePattern::path),
+        generated: generated_source_output_directory.map(FilePattern::path),
+        arguments: compiler_args.unwrap_or_default(),
+        release,
+        compatibility: resolver.compatibility(),
+    })
 }
 
 pub fn split(task: TaskFile, resolver: &impl Resolve) -> Result<(TaskSpec, Relations), Invalid> {
@@ -190,10 +242,12 @@ pub fn split(task: TaskFile, resolver: &impl Resolve) -> Result<(TaskSpec, Relat
         from,
         into,
         archive,
+        archive_classifier,
         source,
         classpath,
         destination_directory,
         options,
+        title,
         inputs,
         sources,
         outputs,
@@ -212,23 +266,19 @@ pub fn split(task: TaskFile, resolver: &impl Resolve) -> Result<(TaskSpec, Relat
         from,
         into,
         archive,
+        archive_classifier,
         source,
         classpath,
         destination_directory,
         options,
-    };
-    let files = |notations: Vec<FileNotation<FilePattern>>| {
-        notations
-            .into_iter()
-            .map(|notation| notation.source(convert::identity, resolver))
-            .collect::<Result<_, _>>()
+        title,
     };
     let spec = TaskSpec {
         description: description.map(Cow::Owned),
         group: group.map(Cow::Owned),
         implementation: typed.into_implementation(task_type, resolver)?,
-        inputs: files(inputs)?,
-        sources: files(sources)?,
+        inputs: patterns(Some(inputs), resolver)?,
+        sources: patterns(Some(sources), resolver)?,
         outputs,
         destroys,
         enabled: enabled.unwrap_or(true),

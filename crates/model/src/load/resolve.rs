@@ -10,12 +10,12 @@ use strum::IntoEnumIterator;
 use typed_index_collections::{TiSlice, TiVec};
 
 use super::{
-    Builtin, ConfigurationId, Configurations, Convention, FileSource, LoadError, LoadErrorKind, Path, Plugin,
-    ProjectId, Projects, ReferenceError, Relation, TaskId, TaskSpec, Tasks,
+    Builtin, Compatibility, ConfigurationId, Configurations, Convention, FileSource, LoadError, LoadErrorKind, Path,
+    Plugin, ProjectId, Projects, ReferenceError, Relation, TaskId, TaskSpec, Tasks,
     apply::{self, TaskFiles},
     dependency,
     error::Source,
-    file::{self, Invalid, Reference, Relations, Resolve, TaskFile, UnknownProperty, Unresolved},
+    file::{self, Reference, Relations, Resolve, TaskFile, Unresolved, located},
 };
 
 type Column<T> = TiVec<TaskId, T>;
@@ -79,6 +79,7 @@ impl Declared {
         self,
         projects: &Projects,
         configurations: &Configurations,
+        compatibility: &TiSlice<ProjectId, Compatibility>,
         sources: &mut TiVec<ProjectId, Option<Source>>,
     ) -> Result<Tasks, LoadError> {
         let Self {
@@ -98,6 +99,7 @@ impl Declared {
                     path: &path,
                     configurations,
                     owner,
+                    compatibility: compatibility[owner],
                 };
                 let (spec, mut relations) = match draft {
                     Draft::Builtin(builtin) => {
@@ -148,6 +150,7 @@ struct Context<'a> {
     path: &'a TiSlice<TaskId, Path>,
     configurations: &'a Configurations,
     owner: ProjectId,
+    compatibility: Compatibility,
 }
 
 impl Resolve for Context<'_> {
@@ -160,6 +163,10 @@ impl Resolve for Context<'_> {
 
     fn archives_name(&self) -> &str {
         self.projects.name(self.owner)
+    }
+
+    fn compatibility(&self) -> Compatibility {
+        self.compatibility
     }
 
     fn configuration(&self, reference: &Reference) -> Result<ConfigurationId, Unresolved> {
@@ -265,18 +272,6 @@ fn rules(declared: &[(Cow<'static, str>, Slot)], first: usize) -> Vec<(Cow<'stat
         .into_iter()
         .map(|(rule, target)| (Cow::Owned(rule), (Draft::Rule(TaskId::from(target)), None)))
         .collect()
-}
-
-fn located(invalid: Invalid, task: &Path, src: Source) -> LoadError {
-    match invalid {
-        Invalid::Property(UnknownProperty { property, task_type }) => LoadErrorKind::UnknownProperty {
-            task: task.to_owned(),
-            property,
-            task_type,
-        },
-        Invalid::Reference(Unresolved { reason, span }) => LoadErrorKind::Reference { reason, src, span },
-    }
-    .into()
 }
 
 fn build_dependencies(configurations: &Configurations, id: ConfigurationId) -> Vec<TaskId> {

@@ -1,6 +1,6 @@
 mod split;
 
-pub use split::{Invalid, UnknownProperty, Unresolved, split};
+pub use split::{Invalid, UnknownProperty, Unresolved, located, split};
 
 use split::OptionsFile;
 
@@ -15,14 +15,13 @@ use serde::{
 use toml::Spanned;
 
 use super::{
-    ConfigurationId, ReferenceError, Relation, TaskId, TaskSpec,
-    action::{Action, Command, Compile, FilePattern, FileSource},
-    config,
+    Action, Command, Compatibility, Compile, ConfigurationId, FilePattern, FileSource, JavaFile, Javadoc, LoadError,
+    LoadErrorKind, Path, ReferenceError, Relation, TaskId, TaskSpec, config,
     dependencies::{
         AttributesSchemaFile, ComponentFile, ConfigurationFile, DependencyNotation, ExclusiveFile, LockingFile,
         ModuleFile, RepositoryFile, TransformFile,
     },
-    error::MissingValue,
+    error::{MissingValue, Source},
     name::{Configuration as ConfigurationNoun, Include, Name, Project, Task, TaskProperty, TaskType},
     task::Implementation,
 };
@@ -75,6 +74,7 @@ pub struct BuildFile {
     pub transforms: Vec<TransformFile>,
     #[serde(default)]
     pub exclusive_content: Vec<ExclusiveFile>,
+    pub java: Option<Spanned<JavaFile>>,
 }
 
 pub trait Resolve {
@@ -83,6 +83,8 @@ pub trait Resolve {
     fn configuration(&self, reference: &Reference) -> Result<ConfigurationId, Unresolved>;
 
     fn archives_name(&self) -> &str;
+
+    fn compatibility(&self) -> Compatibility;
 }
 
 #[derive(Debug)]
@@ -150,10 +152,12 @@ pub struct TaskFile {
     from: Option<Vec<FileNotation<String>>>,
     into: Option<String>,
     archive: Option<String>,
+    archive_classifier: Option<String>,
     source: Option<Vec<FileNotation<FilePattern>>>,
     classpath: Option<Vec<FileNotation<String>>>,
     destination_directory: Option<String>,
     options: Option<OptionsFile>,
+    title: Option<String>,
     #[serde(default)]
     inputs: Vec<FileNotation<FilePattern>>,
     #[serde(default)]
@@ -192,10 +196,12 @@ impl TaskFile {
             from,
             into,
             archive,
+            archive_classifier,
             source,
             classpath,
             destination_directory,
             options,
+            title,
             inputs,
             sources,
             outputs,
@@ -215,6 +221,7 @@ impl TaskFile {
         self.from = extended(self.from, from);
         self.into = into.or(self.into);
         self.archive = archive.or(self.archive);
+        self.archive_classifier = archive_classifier.or(self.archive_classifier);
         self.source = extended(self.source, source);
         self.classpath = classpath.or(self.classpath);
         self.destination_directory = destination_directory.or(self.destination_directory);
@@ -222,6 +229,7 @@ impl TaskFile {
             (Some(base), Some(more)) => Some(base.configure(more)),
             (base, more) => more.or(base),
         };
+        self.title = title.or(self.title);
         self.inputs.extend(inputs);
         self.sources.extend(sources);
         self.outputs.extend(outputs);

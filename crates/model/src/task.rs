@@ -5,10 +5,15 @@ use raddle_rows::Rows;
 use strum::{EnumCount, EnumIter};
 use typed_index_collections::TiVec;
 
+mod action;
+mod java;
+
+pub use action::{Action, Command, FilePattern, FileSource};
+pub use java::{Compatibility, Compile, JavaTool, JavaVersion, Javadoc, java_home, java_tool, java_version};
+
 use super::{
-    Builtin, Path, ProjectId, TaskId,
-    action::{Action, FilePattern, FileSource},
-    config::HELP_GROUP,
+    Builtin, ConfigurationId, Path, ProjectId, TaskId,
+    config::{self, HELP_GROUP},
     error::MissingValue,
     name::TaskType,
     option::{self, Argument, OptionError, TaskOption},
@@ -97,7 +102,7 @@ impl TaskSpec {
         }
     }
 
-    const fn action(&self) -> Option<&Action> {
+    pub(crate) const fn action(&self) -> Option<&Action> {
         match &self.implementation {
             Some(Implementation::Action(action)) => Some(action),
             Some(Implementation::Builtin(_) | Implementation::Invalid(_)) | None => None,

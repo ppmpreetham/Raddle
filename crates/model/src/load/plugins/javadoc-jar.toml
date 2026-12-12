@@ -1,0 +1,15 @@
+[tasks.javadocJar]
+type = "Jar"
+description = "Assembles a jar archive containing the main javadoc."
+group = "build"
+from = [{ outputs = "javadoc" }]
+archive-classifier = "javadoc"
+
+[tasks.assemble]
+depends-on = ["javadocJar"]
+
+[configurations.javadocElements]
+description = "javadoc elements for main."
+can-be-resolved = false
+artifacts = ["javadocJar"]
+attributes = { "org.gradle.usage" = "java-runtime", "org.gradle.category" = "documentation", "org.gradle.dependency.bundling" = "external", "org.gradle.docstype" = "javadoc" }

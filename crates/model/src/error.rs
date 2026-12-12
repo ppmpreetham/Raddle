@@ -10,6 +10,7 @@ use thiserror::Error;
 
 use super::{
     Path,
+    config::JAVA_EXTENSION,
     name::{NameError, TaskProperty, TaskType},
 };
 
@@ -75,6 +76,15 @@ pub enum LoadErrorKind {
         #[source_code]
         src: Source,
         #[label("applied here")]
+        span: SourceSpan,
+    },
+    #[error("Extension with name '{JAVA_EXTENSION}' does not exist. Currently registered extension names: [{names}]")]
+    #[diagnostic(code(raddle::unknown_extension))]
+    UnknownExtension {
+        names: String,
+        #[source_code]
+        src: Source,
+        #[label("configured here")]
         span: SourceSpan,
     },
     #[error("Cannot add task '{0}' as a task with that name already exists.")]

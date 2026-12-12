@@ -6,6 +6,7 @@ mod error;
 mod fingerprint;
 mod history;
 mod javac;
+mod javadoc;
 mod job;
 mod operations;
 mod outcome;
@@ -21,7 +22,7 @@ use raddle_plan::ExecutionPlan;
 use config::STATE_DIR;
 use console::Console;
 use error::Warning;
-pub use error::{ActionError, BuildFailure, HistoryError, Stalled, TaskFailure};
+pub use error::{ActionError, BuildFailure, Exited, HistoryError, Stalled, TaskFailure};
 use history::{Entry, Files, History};
 pub use outcome::{Outcome, Summary};
 

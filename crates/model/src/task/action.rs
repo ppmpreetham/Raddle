@@ -7,7 +7,7 @@ use std::{
 use glob::{Pattern, PatternError};
 use serde::Deserialize;
 
-use super::{ConfigurationId, TaskId, name::TaskType};
+use super::{Compile, ConfigurationId, Javadoc, TaskId, TaskType};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "Vec<String>")]
@@ -98,17 +98,6 @@ pub enum FileSource {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Compile {
-    pub source: Vec<FileSource>,
-    pub classpath: Vec<FileSource>,
-    pub processors: Vec<FileSource>,
-    pub destination: FilePattern,
-    pub headers: Option<FilePattern>,
-    pub generated: Option<FilePattern>,
-    pub arguments: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Exec(Command),
     Clean(TaskId),
@@ -126,6 +115,7 @@ pub enum Action {
         archive: FilePattern,
     },
     JavaCompile(Compile),
+    Javadoc(Javadoc),
 }
 
 impl Action {
@@ -133,22 +123,23 @@ impl Action {
         match self {
             Self::Copy { from, .. } | Self::Zip { from, .. } | Self::Jar { from, .. } => from,
             Self::JavaCompile(compile) => &compile.source,
+            Self::Javadoc(javadoc) => &javadoc.source,
             Self::Exec(_) | Self::Clean(_) | Self::Delete(_) => &[],
         }
     }
 
     pub(crate) fn inputs(&self) -> impl Iterator<Item = &FileSource> + Clone {
-        match self {
-            Self::JavaCompile(compile) => Some(compile.classpath.iter().chain(&compile.processors)),
+        let (classpath, processors): (&[FileSource], &[FileSource]) = match self {
+            Self::JavaCompile(compile) => (&compile.classpath, &compile.processors),
+            Self::Javadoc(javadoc) => (&javadoc.classpath, &[]),
             Self::Exec(_)
             | Self::Clean(_)
             | Self::Delete(_)
             | Self::Copy { .. }
             | Self::Zip { .. }
-            | Self::Jar { .. } => None,
-        }
-        .into_iter()
-        .flatten()
+            | Self::Jar { .. } => (&[], &[]),
+        };
+        classpath.iter().chain(processors)
     }
 
     pub(crate) const fn outputs(&self) -> Option<&FilePattern> {
@@ -157,6 +148,9 @@ impl Action {
             | Self::Zip { archive: output, .. }
             | Self::Jar { archive: output, .. }
             | Self::JavaCompile(Compile {
+                destination: output, ..
+            })
+            | Self::Javadoc(Javadoc {
                 destination: output, ..
             }) => Some(output),
             Self::Exec(_) | Self::Clean(_) | Self::Delete(_) => None,
@@ -171,7 +165,8 @@ impl Action {
             | Self::Copy { .. }
             | Self::Zip { .. }
             | Self::Jar { .. }
-            | Self::JavaCompile(_) => &[],
+            | Self::JavaCompile(_)
+            | Self::Javadoc(_) => &[],
         }
     }
 
@@ -183,6 +178,7 @@ impl Action {
             Self::Zip { .. } => TaskType::Zip,
             Self::Jar { .. } => TaskType::Jar,
             Self::JavaCompile(_) => TaskType::JavaCompile,
+            Self::Javadoc(_) => TaskType::Javadoc,
         }
     }
 }
@@ -214,6 +210,14 @@ impl Hash for Action {
                     .map(|directory| directory.map_or("", AsRef::as_ref)),
                 );
                 words(state, &compile.arguments);
+                compile.release.hash(state);
+                compile.compatibility.hash(state);
+            }
+            Self::Javadoc(javadoc) => {
+                sources(state, &javadoc.source);
+                sources(state, &javadoc.classpath);
+                words(state, [&javadoc.destination]);
+                javadoc.title.hash(state);
             }
         }
     }

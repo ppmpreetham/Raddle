@@ -43,6 +43,13 @@ description = "Assembles test classes."
 group = "build"
 depends-on = ["compileTestJava", "processTestResources"]
 
+[tasks.javadoc]
+type = "Javadoc"
+description = "Generates Javadoc API documentation for the 'main' feature."
+group = "documentation"
+source = ["src/main/java/**/*.java"]
+classpath = [{ outputs = "compileJava" }, { outputs = "processResources" }, { configuration = "compileClasspath" }]
+
 [tasks.assemble]
 depends-on = ["jar"]
 

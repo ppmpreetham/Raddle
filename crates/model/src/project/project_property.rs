@@ -74,6 +74,19 @@ pub fn project_property<'a>(build: &'a Build, project: ProjectId, name: &str) ->
     shown(build.projects(), value)
 }
 
+#[must_use]
+pub fn api_title(build: &Build, project: ProjectId) -> impl Display + use<'_> {
+    let name = build.projects().name(project);
+    let version = build
+        .properties()
+        .get(project, ProjectProperty::Version.into())
+        .filter(|&version| version != DEFAULT_VERSION);
+    fmt::from_fn(move |f| match version {
+        Some(version) => write!(f, "{name} {version} API"),
+        None => write!(f, "{name} API"),
+    })
+}
+
 fn value(build: &Build, project: ProjectId, property: ProjectProperty) -> Value<'_> {
     let projects = build.projects();
     let assigned = |default| {

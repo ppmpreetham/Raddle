@@ -1,8 +1,6 @@
 use std::{
     borrow::Cow,
-    env::{self, consts::EXE_EXTENSION},
     ffi::OsString,
-    fmt,
     fs::{self, File},
     io::{self, BufWriter, Write},
     iter,
@@ -12,14 +10,11 @@ use std::{
 };
 
 use raddle_deps::{File as Root, Session};
-use raddle_model::{Build, Compile};
+use raddle_model::{Build, Compile, JavaTool, JavaVersion, RELEASE_FLAG, java_home, java_tool, java_version};
 
 use super::{
     ActionError,
-    config::{
-        CLASSPATH_SEPARATOR, COMPILER_ARGUMENTS_FILE, JAVA_HOME, JAVA_VERSION_KEY, JAVAC, PATH_VARIABLE, RELEASE_FILE,
-        TEMPORARY_DIRECTORY, UNSHARED_TABLE,
-    },
+    config::{CLASSPATH_SEPARATOR, COMPILER_ARGUMENTS_FILE, PROCESSING_VERSION, TEMPORARY_DIRECTORY, UNSHARED_TABLE},
     fingerprint,
 };
 
@@ -34,25 +29,14 @@ struct Arguments<W, S> {
 }
 
 struct Options<'a> {
-    version: Option<Version>,
+    release: Option<u32>,
+    versions: Option<(JavaVersion, JavaVersion)>,
+    flagged: bool,
     destination: &'a Path,
     headers: Option<&'a Path>,
     generated: Option<&'a Path>,
     processors: &'a [PathBuf],
     sourcepath: bool,
-}
-
-#[derive(Clone, Copy)]
-struct Version(u32);
-
-impl fmt::Display for Version {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.0 <= 8 {
-            write!(f, "1.{}", self.0)
-        } else {
-            write!(f, "{}", self.0)
-        }
-    }
 }
 
 impl<W: Write, S> Arguments<W, S> {
@@ -103,10 +87,12 @@ impl<W: Write> Arguments<W, Main> {
     }
 
     fn main(mut self, options: &Options<'_>) -> io::Result<Arguments<W, Classpath>> {
-        if let Some(version) = options.version {
-            ["-source", "-target"]
-                .into_iter()
-                .try_for_each(|flag| writeln!(self.out, "{flag}\n{version}"))?;
+        match (options.release, options.versions) {
+            (Some(release), _) => writeln!(self.out, "{RELEASE_FLAG}\n{release}")?,
+            (None, Some((source, target))) if !options.flagged => {
+                writeln!(self.out, "-source\n{source}\n-target\n{target}")?;
+            }
+            (None, _) => {}
         }
         self.path("-d", Some(options.destination))?;
         self.path("-h", options.headers)?;
@@ -115,13 +101,18 @@ impl<W: Write> Arguments<W, Main> {
             self.word("-sourcepath")?;
             self.word("")?;
         }
-        if options.processors.is_empty() {
-            self.word("-proc:none")?;
-        } else {
-            self.word("-processorpath")?;
-            self.joined(options.processors.iter().map(|path| path.to_string_lossy()))?;
+        if options
+            .versions
+            .is_none_or(|(source, _)| source.major() >= PROCESSING_VERSION)
+        {
+            if options.processors.is_empty() {
+                self.word("-proc:none")?;
+            } else {
+                self.word("-processorpath")?;
+                self.joined(options.processors.iter().map(|path| path.to_string_lossy()))?;
+            }
+            self.path("-s", options.generated)?;
         }
-        self.path("-s", options.generated)?;
         self.word(UNSHARED_TABLE)?;
         Ok(self.next())
     }
@@ -167,10 +158,11 @@ pub fn command(
     compile: &Compile,
 ) -> Result<(Process, PathBuf), ActionError> {
     let arguments = &compile.arguments;
-    if let Some(reason) = arguments.iter().find_map(|argument| rejected(argument)) {
+    let released = compile.release.is_some();
+    if let Some(reason) = arguments.iter().find_map(|argument| rejected(argument, released)) {
         return Err(ActionError::CompilerArguments(reason));
     }
-    let (javac, version) = toolchain()?;
+    let (javac, toolchain) = toolchain(JavaTool::Javac)?;
     let destination = created(dir.join(compile.destination.as_ref()))?;
     let [generated, headers] = [&compile.generated, &compile.headers].map(|directory| {
         directory
@@ -183,7 +175,9 @@ pub fn command(
     let classpath = entries(fingerprint::roots(context, dir, &compile.classpath)?)?;
     let processors = entries(fingerprint::roots(context, dir, &compile.processors)?)?;
     let options = Options {
-        version: (!arguments.iter().any(|argument| argument == "--release")).then_some(version),
+        release: compile.release,
+        versions: compile.versions(toolchain),
+        flagged: compile.flags_release(),
         destination: &destination,
         headers: headers.as_deref(),
         generated: generated.as_deref(),
@@ -213,7 +207,7 @@ pub fn command(
     Ok((process, javac))
 }
 
-const fn rejected(argument: &str) -> Option<&'static str> {
+fn rejected(argument: &str, released: bool) -> Option<&'static str> {
     match argument.as_bytes() {
         b"-sourcepath" | b"--source-path" => Some(
             "Cannot specify -sourcepath or --source-path via `CompileOptions.compilerArgs`. Use the `CompileOptions.sourcepath` property instead.",
@@ -224,42 +218,23 @@ const fn rejected(argument: &str) -> Option<&'static str> {
         [b'-', b'J', ..] => Some(
             "Cannot specify -J flags via `CompileOptions.compilerArgs`. Use the `CompileOptions.forkOptions.jvmArgs` property instead.",
         ),
+        _ if released && argument == RELEASE_FLAG => Some(
+            "Cannot specify --release via `CompileOptions.compilerArgs` when using `CompileOptions.release`.",
+        ),
         _ => None,
     }
 }
 
-fn toolchain() -> Result<(PathBuf, Version), ActionError> {
-    let executable = |home: &Path| home.join("bin").join(JAVAC).with_extension(EXE_EXTENSION);
-    let home = env::var_os(JAVA_HOME).map(PathBuf::from).or_else(|| {
-        env::split_paths(&env::var_os(PATH_VARIABLE)?)
-            .map(|dir| dir.join(JAVAC).with_extension(EXE_EXTENSION))
-            .find(|javac| javac.is_file())
-            .and_then(|javac| fs::canonicalize(javac).ok())
-            .and_then(|javac| Some(javac.parent()?.parent()?.to_path_buf()))
-    });
-    let home = home.ok_or(ActionError::NoToolchain)?;
-    let version = fs::read_to_string(home.join(RELEASE_FILE))
-        .ok()
-        .and_then(|release| {
-            release
-                .lines()
-                .find_map(|line| line.strip_prefix(JAVA_VERSION_KEY))
-                .and_then(|version| language(version.trim_matches('"')))
-        })
-        .ok_or_else(|| ActionError::ToolchainVersion {
-            home: executable(&home),
-        })?;
-    Ok((executable(&home), version))
+pub fn toolchain(tool: JavaTool) -> Result<(PathBuf, JavaVersion), ActionError> {
+    let home = java_home().ok_or(ActionError::NoToolchain)?;
+    let executable = java_tool(&home, tool);
+    match java_version(&home) {
+        Some(version) => Ok((executable, version)),
+        None => Err(ActionError::ToolchainVersion { home: executable }),
+    }
 }
 
-fn language(version: &str) -> Option<Version> {
-    let mut parts = version.split(['.', '_', '-', '+']);
-    let major = parts.next()?.parse().ok()?;
-    let major = if major == 1 { parts.next()?.parse().ok()? } else { major };
-    Some(Version(major))
-}
-
-fn created(directory: PathBuf) -> Result<PathBuf, ActionError> {
+pub fn created(directory: PathBuf) -> Result<PathBuf, ActionError> {
     match fs::create_dir_all(&directory) {
         Ok(()) => Ok(directory),
         Err(source) => Err(ActionError::CreateDirectory {
@@ -269,7 +244,7 @@ fn created(directory: PathBuf) -> Result<PathBuf, ActionError> {
     }
 }
 
-fn entries(roots: Vec<Root<'_>>) -> Result<Vec<PathBuf>, ActionError> {
+pub fn entries(roots: Vec<Root<'_>>) -> Result<Vec<PathBuf>, ActionError> {
     roots.into_iter().try_fold(Vec::new(), |mut entries, root| {
         match root {
             Root::Path(path) => entries.push(path),

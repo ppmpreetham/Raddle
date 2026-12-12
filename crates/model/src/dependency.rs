@@ -27,7 +27,10 @@ pub use rules::{
 };
 pub use version::{RichVersion, VersionConstraint};
 
-use super::{ConfigurationId, FilePattern, NotationError, ProjectId, Projects, TaskId, config};
+use super::{
+    ConfigurationId, FilePattern, NotationError, ProjectId, Projects, TaskId,
+    config::{self, JVM_VERSION_ATTRIBUTE},
+};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Options {
@@ -206,6 +209,16 @@ impl Configurations {
         self.hierarchy(id)
             .into_iter()
             .flat_map(|part| self.artifacts.get(part).iter().copied())
+    }
+
+    pub(crate) fn target_jvm(&mut self, project: ProjectId, name: &str, version: u32) {
+        let Some(id) = position(&self.declared, project, name) else {
+            return;
+        };
+        let attributes = &mut self.declared[id].attributes;
+        if attributes.iter().all(|(attribute, _)| attribute != JVM_VERSION_ATTRIBUTE) {
+            attributes.push((JVM_VERSION_ATTRIBUTE.to_owned(), AttributeValue::Number(version.into())));
+        }
     }
 
     #[must_use]
