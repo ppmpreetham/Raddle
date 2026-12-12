@@ -19,7 +19,14 @@ pub fn location(build: &Build) -> Result<PathBuf, String> {
         .and_then(|dir| local_repository(dir.join(USER_SETTINGS)))
         .or_else(|| env::var_os(M2_HOME).and_then(|home| local_repository(PathBuf::from(home).join(GLOBAL_SETTINGS))));
     match configured {
-        Some(path) => placeholders(path.trim(), property).map(PathBuf::from),
+        Some(path) => placeholders(path.trim(), property).map(|path| {
+            let path = PathBuf::from(path);
+            if path.has_root() && !path.is_absolute() {
+                std::path::absolute(&path).unwrap_or(path)
+            } else {
+                path
+            }
+        }),
         None => Ok(user.unwrap_or_default().join(LOCAL_REPOSITORY_DIR)),
     }
 }
