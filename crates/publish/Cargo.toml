@@ -1,0 +1,20 @@
+[package]
+name = "raddle-publish"
+description = "maven publishing of a raddle build: poms, gradle module metadata and repository layout"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+raddle-model.workspace = true
+raddle-deps.workspace = true
+humantime.workspace = true
+itertools.workspace = true
+roxmltree.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

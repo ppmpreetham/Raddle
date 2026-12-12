@@ -9,11 +9,12 @@ mod name;
 mod option;
 mod path;
 mod project;
+mod publishing;
 mod resolution;
 mod task;
 
-pub use action::{Action, Command, Compile, FilePattern, FileSource};
-pub use config::SEPARATOR;
+pub use action::{Action, Command, Compile, FilePattern, FileSource, Publish};
+pub use config::{IDENTIFIER_PATTERN, SEPARATOR};
 pub use dependency::{
     Addition, ArtifactSelection, AttributeRule, AttributeSchema, AttributeValue, CapabilityRequest, CapabilityRules,
     ComponentDetails, ComponentRule, Configuration, Configurations, Content, ContentMatch, ContentSpec, Credentials,
@@ -28,6 +29,9 @@ pub use option::{Argument, Builtin, OptionError, TaskOption, Token};
 pub use path::{Path, compare_ignoring_case, compare_names, compare_paths};
 pub use project::{
     Network, Projects, Properties, Property, StartParameter, Writes, project_properties, project_property,
+};
+pub use publishing::{
+    Component, Coordinates, Publication, Publications, PublishingRepository, RepositoryRoot, is_identifier,
 };
 pub use resolution::{
     CapabilityRule, CapabilitySelect, ComponentRequest, FailOn, LockMode, Locking, ResolutionStrategy, SelectionRule,
@@ -44,6 +48,12 @@ pub struct TaskId(usize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
 pub struct ConfigurationId(usize);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
+pub struct PublicationId(usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into)]
+pub struct RepositoryId(usize);
+
 #[derive(Debug)]
 pub struct Build {
     projects: Projects,
@@ -51,6 +61,7 @@ pub struct Build {
     configurations: Configurations,
     strategies: Strategies,
     properties: Properties,
+    publications: Publications,
 }
 
 impl Build {
@@ -77,5 +88,10 @@ impl Build {
     #[must_use]
     pub const fn properties(&self) -> &Properties {
         &self.properties
+    }
+
+    #[must_use]
+    pub const fn publications(&self) -> &Publications {
+        &self.publications
     }
 }

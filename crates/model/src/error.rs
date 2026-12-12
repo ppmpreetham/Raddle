@@ -10,6 +10,7 @@ use thiserror::Error;
 
 use super::{
     Path,
+    config::{ELIDED, IDENTIFIER_PATTERN},
     name::{NameError, TaskProperty, TaskType},
 };
 
@@ -111,6 +112,26 @@ pub enum LoadErrorKind {
         #[label("here")]
         span: Option<SourceSpan>,
     },
+    #[error("Could not find method publishing() for arguments [{ELIDED}] on {project} of type org.gradle.api.Project.")]
+    #[diagnostic(code(raddle::publishing))]
+    PublishingExtension { project: String },
+    #[error("Cannot create a MavenPublication because this type is not known to Publication container. Known types are: (None)")]
+    #[diagnostic(code(raddle::publishing))]
+    PublicationType,
+    #[error(
+        "Could not get unknown property '{0}' for SoftwareComponent container of type org.gradle.api.internal.component.DefaultSoftwareComponentContainer."
+    )]
+    #[diagnostic(code(raddle::publishing))]
+    UnknownComponent(&'static str),
+    #[error("Publication name '{0}' is not valid for publication. Must match regex {IDENTIFIER_PATTERN}.")]
+    #[diagnostic(code(raddle::publishing))]
+    PublicationName(String),
+    #[error("Repository name '{0}' is not valid for publication. Must match regex {IDENTIFIER_PATTERN}.")]
+    #[diagnostic(code(raddle::publishing))]
+    RepositoryName(String),
+    #[error("Repository '{0}' cannot be published to: only file maven repositories and maven local are supported.")]
+    #[diagnostic(code(raddle::publishing))]
+    RemoteRepository(String),
     #[error("{reason}")]
     #[diagnostic(code(raddle::reference))]
     Reference {

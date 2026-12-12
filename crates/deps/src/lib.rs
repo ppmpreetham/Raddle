@@ -17,7 +17,10 @@ use builder::DependencyGraphBuilder;
 pub use builder::{ComponentId, EdgeId, NodeId, ROOT, Resolution};
 pub use bumpalo::Bump as Arena;
 pub use error::Failure;
-pub use result::{Entry, File, Header, Insight, Requested, ResolveError, Row, Section, Session, Variant};
+pub use repository::maven_local;
+pub use result::{
+    Checksum, Digest, Entry, File, Header, Insight, Requested, ResolveError, Row, Section, Session, Variant,
+};
 pub use version::{Selector, compare};
 
 #[must_use]

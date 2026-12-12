@@ -7,7 +7,7 @@ use std::{
 use glob::{Pattern, PatternError};
 use serde::Deserialize;
 
-use super::{ConfigurationId, TaskId, name::TaskType};
+use super::{ConfigurationId, PublicationId, RepositoryId, TaskId, name::TaskType};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "Vec<String>")]
@@ -108,6 +108,14 @@ pub struct Compile {
     pub arguments: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Publish {
+    pub publication: PublicationId,
+    pub repository: Option<RepositoryId>,
+    pub pom: TaskId,
+    pub metadata: TaskId,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Exec(Command),
@@ -126,6 +134,15 @@ pub enum Action {
         archive: FilePattern,
     },
     JavaCompile(Compile),
+    GenerateMavenPom {
+        publication: PublicationId,
+        destination: FilePattern,
+    },
+    GenerateModuleMetadata {
+        publication: PublicationId,
+        output: FilePattern,
+    },
+    Publish(Publish),
 }
 
 impl Action {
@@ -133,7 +150,12 @@ impl Action {
         match self {
             Self::Copy { from, .. } | Self::Zip { from, .. } | Self::Jar { from, .. } => from,
             Self::JavaCompile(compile) => &compile.source,
-            Self::Exec(_) | Self::Clean(_) | Self::Delete(_) => &[],
+            Self::Exec(_)
+            | Self::Clean(_)
+            | Self::Delete(_)
+            | Self::GenerateMavenPom { .. }
+            | Self::GenerateModuleMetadata { .. }
+            | Self::Publish(_) => &[],
         }
     }
 
@@ -145,7 +167,10 @@ impl Action {
             | Self::Delete(_)
             | Self::Copy { .. }
             | Self::Zip { .. }
-            | Self::Jar { .. } => None,
+            | Self::Jar { .. }
+            | Self::GenerateMavenPom { .. }
+            | Self::GenerateModuleMetadata { .. }
+            | Self::Publish(_) => None,
         }
         .into_iter()
         .flatten()
@@ -158,8 +183,12 @@ impl Action {
             | Self::Jar { archive: output, .. }
             | Self::JavaCompile(Compile {
                 destination: output, ..
-            }) => Some(output),
-            Self::Exec(_) | Self::Clean(_) | Self::Delete(_) => None,
+            })
+            | Self::GenerateMavenPom {
+                destination: output, ..
+            }
+            | Self::GenerateModuleMetadata { output, .. } => Some(output),
+            Self::Exec(_) | Self::Clean(_) | Self::Delete(_) | Self::Publish(_) => None,
         }
     }
 
@@ -171,7 +200,10 @@ impl Action {
             | Self::Copy { .. }
             | Self::Zip { .. }
             | Self::Jar { .. }
-            | Self::JavaCompile(_) => &[],
+            | Self::JavaCompile(_)
+            | Self::GenerateMavenPom { .. }
+            | Self::GenerateModuleMetadata { .. }
+            | Self::Publish(_) => &[],
         }
     }
 
@@ -183,7 +215,16 @@ impl Action {
             Self::Zip { .. } => TaskType::Zip,
             Self::Jar { .. } => TaskType::Jar,
             Self::JavaCompile(_) => TaskType::JavaCompile,
+            Self::GenerateMavenPom { .. } => TaskType::GenerateMavenPom,
+            Self::GenerateModuleMetadata { .. } => TaskType::GenerateModuleMetadata,
+            Self::Publish(Publish { repository: None, .. }) => TaskType::PublishToMavenLocal,
+            Self::Publish(Publish { repository: Some(_), .. }) => TaskType::PublishToMavenRepository,
         }
+    }
+
+    #[must_use]
+    pub const fn can_be_up_to_date(&self) -> bool {
+        !matches!(self, Self::GenerateModuleMetadata { .. })
     }
 }
 
@@ -192,7 +233,11 @@ impl Hash for Action {
         words(state, [<&str>::from(self.task_type())]);
         match self {
             Self::Exec(command) => command.hash(state),
-            Self::Clean(_) => {}
+            Self::Clean(_) | Self::Publish(_) => {}
+            Self::GenerateMavenPom {
+                destination: output, ..
+            }
+            | Self::GenerateModuleMetadata { output, .. } => words(state, [output]),
             Self::Delete(paths) => words(state, paths),
             Self::Copy { from, into: output }
             | Self::Zip { from, archive: output }

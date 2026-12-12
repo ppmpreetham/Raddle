@@ -2303,6 +2303,7 @@ dependencies = [
  "raddle-help",
  "raddle-model",
  "raddle-plan",
+ "raddle-publish",
  "raddle-testing",
  "raddle-text",
  "rustc-hash",
@@ -2381,6 +2382,20 @@ dependencies = [
  "strum",
  "thiserror",
  "typed-index-collections",
+]
+
+[[package]]
+name = "raddle-publish"
+version = "0.1.0"
+dependencies = [
+ "humantime",
+ "itertools",
+ "raddle-deps",
+ "raddle-model",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

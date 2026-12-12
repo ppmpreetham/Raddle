@@ -35,6 +35,14 @@ pub enum TaskType {
     Zip,
     Jar,
     JavaCompile,
+    #[serde(skip)]
+    GenerateMavenPom,
+    #[serde(skip)]
+    GenerateModuleMetadata,
+    #[serde(skip)]
+    PublishToMavenRepository,
+    #[serde(skip)]
+    PublishToMavenLocal,
 }
 
 impl TaskType {
@@ -47,12 +55,20 @@ impl TaskType {
             Self::Zip => "raddle.Zip",
             Self::Jar => "raddle.Jar",
             Self::JavaCompile => "raddle.JavaCompile",
+            Self::GenerateMavenPom => "raddle.GenerateMavenPom",
+            Self::GenerateModuleMetadata => "raddle.GenerateModuleMetadata",
+            Self::PublishToMavenRepository => "raddle.PublishToMavenRepository",
+            Self::PublishToMavenLocal => "raddle.PublishToMavenLocal",
         }
     }
 
     pub(crate) const fn properties(self) -> &'static [TaskProperty] {
         match self {
-            Self::DefaultTask => &[],
+            Self::DefaultTask
+            | Self::GenerateMavenPom
+            | Self::GenerateModuleMetadata
+            | Self::PublishToMavenRepository
+            | Self::PublishToMavenLocal => &[],
             Self::Exec => &[TaskProperty::Command],
             Self::Delete => &[TaskProperty::Delete],
             Self::Copy => &[TaskProperty::From, TaskProperty::Into],

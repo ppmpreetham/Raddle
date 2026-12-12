@@ -1,0 +1,3 @@
+[tasks.publishToMavenLocal]
+description = "Publishes all Maven publications produced by this project to the local Maven cache."
+group = "publishing"

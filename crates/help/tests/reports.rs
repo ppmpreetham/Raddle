@@ -569,3 +569,24 @@ fn component_selection_rules_reject_like_gradle() {
     );
     assert_fixture_snapshot!(SELECTION_RULES, format!("{report}\n{out}\n"));
 }
+
+const PUBLISHING: &str = indoc! {r#"
+    --- settings.toml
+    name = "demo"
+    --- build.toml
+    plugins = ["java", "maven-publish"]
+    [publishing]
+    repositories = [{ maven = { name = "internal", url = "build/repo" } }]
+    [publishing.publications.mavenJava]
+    from = "java"
+"#};
+
+#[test]
+fn tasks_report_lists_publishing_tasks_like_gradle() {
+    let dir = unpack(PUBLISHING).expect("fixture unpacks");
+    let (build, _) = load(dir.path(), StartParameter::default()).expect("build loads");
+    assert_fixture_snapshot!(
+        PUBLISHING,
+        raddle_help::render(&build, Projects::ROOT, &Invocation::Tasks { all: false })
+    );
+}

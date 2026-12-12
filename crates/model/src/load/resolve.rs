@@ -11,11 +11,12 @@ use typed_index_collections::{TiSlice, TiVec};
 
 use super::{
     Builtin, ConfigurationId, Configurations, Convention, FileSource, LoadError, LoadErrorKind, Path, Plugin,
-    ProjectId, Projects, ReferenceError, Relation, TaskId, TaskSpec, Tasks,
+    ProjectId, Projects, Publications, ReferenceError, Relation, TaskId, TaskSpec, Tasks,
     apply::{self, TaskFiles},
     dependency,
     error::Source,
     file::{self, Invalid, Reference, Relations, Resolve, TaskFile, UnknownProperty, Unresolved},
+    publishing::PublishingTask,
 };
 
 type Column<T> = TiVec<TaskId, T>;
@@ -25,6 +26,7 @@ enum Draft {
     File,
     Builtin(Builtin),
     Rule(TaskId),
+    Publishing(PublishingTask),
 }
 
 type Slot = (Draft, Option<TaskFile>);
@@ -34,19 +36,23 @@ pub struct Declared {
     path: Column<Path>,
     drafts: Column<Draft>,
     files: Vec<TaskFile>,
+    lifecycle: Vec<(TaskId, TaskId)>,
 }
 
 pub fn declare(
     projects: &Projects,
     tasks: TiVec<ProjectId, TaskFiles>,
     plugins: &TiSlice<ProjectId, Vec<Plugin>>,
+    publications: &Publications,
 ) -> Result<Declared, LoadError> {
     let mut first = 0;
     let mut files = Vec::new();
+    let mut lifecycle = Vec::new();
     let (project, path, drafts) = tasks
         .into_iter_enumerated()
         .map(|(id, tasks)| {
-            let declared = declare_project(projects, id, tasks, &plugins[id], first)?;
+            let declared = declare_project(projects, (id, tasks), &plugins[id], publications, first)?;
+            lifecycle.extend(dependents(&declared, first, publications));
             first += declared.len();
             Ok::<_, LoadError>(declared.into_iter().map(move |(path, slot)| (id, path, slot)))
         })
@@ -64,6 +70,7 @@ pub fn declare(
         path,
         drafts,
         files,
+        lifecycle,
     })
 }
 
@@ -79,6 +86,7 @@ impl Declared {
         self,
         projects: &Projects,
         configurations: &Configurations,
+        publications: &Publications,
         sources: &mut TiVec<ProjectId, Option<Source>>,
     ) -> Result<Tasks, LoadError> {
         let Self {
@@ -86,6 +94,7 @@ impl Declared {
             path,
             drafts,
             files,
+            lifecycle,
         } = self;
         let mut files = files.into_iter();
         let (spec, mut relations): (Column<_>, Column<Relations>) = drafts
@@ -106,6 +115,9 @@ impl Declared {
                         (spec, EnumMap::default())
                     }
                     Draft::Rule(target) => (TaskSpec::clean_rule(target), EnumMap::default()),
+                    Draft::Publishing(kind) => kind.spec(publications, configurations, |name| {
+                        self::task(projects, &project, &path, owner, name).ok()
+                    }),
                     Draft::File => {
                         let file = files.next().expect("every file draft owns a task file");
                         file::split(file, &context).map_err(|invalid| {
@@ -115,6 +127,12 @@ impl Declared {
                     }
                 };
                 relations[Relation::DependsOn].extend(wired(&spec, configurations));
+                relations[Relation::DependsOn].extend(
+                    lifecycle
+                        .iter()
+                        .filter(|(dependent, _)| *dependent == task)
+                        .map(|&(_, dependency)| dependency),
+                );
                 relations.values_mut().for_each(|related| {
                     related.sort_unstable();
                     related.dedup();
@@ -212,24 +230,27 @@ fn task(
 
 fn declare_project(
     projects: &Projects,
-    project: ProjectId,
-    tasks: TaskFiles,
+    (project, tasks): (ProjectId, TaskFiles),
     plugins: &[Plugin],
+    publications: &Publications,
     first: usize,
 ) -> Result<Vec<(Path, Slot)>, LoadError> {
     let mut declared = tasks
         .into_iter()
         .map(|(name, task)| (Cow::Owned(name.into_string()), (Draft::File, Some(task))))
         .collect::<BTreeMap<_, Slot>>();
-    Builtin::iter().try_for_each(|builtin| match declared.entry(Cow::Borrowed(builtin.name())) {
-        Entry::Occupied(_) => Err(LoadError::from(LoadErrorKind::DuplicateTask(Cow::Borrowed(
-            builtin.name(),
-        )))),
-        Entry::Vacant(slot) => {
-            slot.insert((Draft::Builtin(builtin), None));
-            Ok(())
-        }
-    })?;
+    let builtins = Builtin::iter().map(|builtin| (Cow::Borrowed(builtin.name()), Draft::Builtin(builtin)));
+    let publishing = PublishingTask::of(publications, project)
+        .map(|kind| (Cow::Owned(kind.name(publications)), Draft::Publishing(kind)));
+    builtins
+        .chain(publishing)
+        .try_for_each(|(name, draft)| match declared.entry(name) {
+            Entry::Occupied(slot) => Err(LoadError::from(LoadErrorKind::DuplicateTask(slot.remove_entry().0))),
+            Entry::Vacant(slot) => {
+                slot.insert((draft, None));
+                Ok(())
+            }
+        })?;
     let declared = declared.into_iter().collect::<Vec<_>>();
     let rules = if plugins.iter().any(|plugin| plugin.applies(Convention::CleanRule)) {
         rules(&declared, first)
@@ -241,6 +262,28 @@ fn declare_project(
         .merge_by(rules, |(task, _), (rule, _)| task < rule)
         .map(|(name, draft)| (projects.path(project).child(&name), draft))
         .collect())
+}
+
+fn dependents<'a>(
+    declared: &'a [(Path, Slot)],
+    first: usize,
+    publications: &'a Publications,
+) -> impl Iterator<Item = (TaskId, TaskId)> + 'a {
+    declared
+        .iter()
+        .enumerate()
+        .flat_map(move |(index, (_, (draft, _)))| {
+            let names = match draft {
+                Draft::Publishing(kind) => kind.dependents(publications),
+                Draft::File | Draft::Builtin(_) | Draft::Rule(_) => [None, None],
+            };
+            names.into_iter().flatten().filter_map(move |name| {
+                declared
+                    .binary_search_by(|(path, _)| path.name().unwrap_or_default().cmp(&*name))
+                    .ok()
+                    .map(|dependent| (TaskId::from(first + dependent), TaskId::from(first + index)))
+            })
+        })
 }
 
 fn rules(declared: &[(Cow<'static, str>, Slot)], first: usize) -> Vec<(Cow<'static, str>, Slot)> {

@@ -108,6 +108,7 @@ fn check(run: &TaskRun, previous: Option<&Record>, files: &Mutex<Files>) -> Resu
     Ok(match previous {
         Some(record)
             if spec.outputs().next().is_some()
+                && action.can_be_up_to_date()
                 && record.inputs == *inputs.as_bytes()
                 && record.outputs == *fingerprint::outputs(dir, spec, files)?.hash.as_bytes() =>
         {
@@ -154,6 +155,14 @@ fn stale(run: &TaskRun, inputs: Hash, rerun: bool, shared: Shared<'_, '_>) -> Re
             let manifest = matches!(run.action, Action::Jar { .. });
             operations::zip(dir, fingerprint::roots((build, session), dir, from)?, archive, manifest)?
         }
+        Action::GenerateMavenPom {
+            publication,
+            destination,
+        } => raddle_publish::generate_pom(build, *publication, &dir.join(destination.as_ref())).map(|()| true)?,
+        Action::GenerateModuleMetadata { publication, output } => {
+            raddle_publish::generate_module(build, *publication, &dir.join(output.as_ref())).map(|()| true)?
+        }
+        Action::Publish(publish) => raddle_publish::publish(build, publish).map(|()| true)?,
         Action::JavaCompile(compile) => {
             fingerprint::clean(dir, run.previous)?;
             let (process, javac) = javac::command((build, session), dir, task.name().unwrap_or_default(), compile)?;

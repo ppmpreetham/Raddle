@@ -4,6 +4,7 @@ use derive_more::From;
 use miette::Diagnostic;
 use raddle_deps::ResolveError;
 use raddle_model::{MissingValue, Path};
+use raddle_publish::PublishError;
 use thiserror::Error;
 
 #[derive(Debug, Error, Diagnostic)]
@@ -35,6 +36,8 @@ pub enum ActionError {
     Panic,
     #[error(transparent)]
     Resolve(#[from] ResolveError),
+    #[error(transparent)]
+    Publish(#[from] PublishError),
     #[error("Timeout has been exceeded")]
     Timeout,
     #[error("Unable to delete {} '{}'", if *.directory { "directory" } else { "file" }, .path.display())]

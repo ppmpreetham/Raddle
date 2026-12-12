@@ -27,6 +27,8 @@ const fn fragment(plugin: Plugin) -> &'static str {
         Plugin::Base => include_str!("plugins/base.toml"),
         Plugin::JvmEcosystem => include_str!("plugins/jvm-ecosystem.toml"),
         Plugin::Java => include_str!("plugins/java.toml"),
+        Plugin::Publishing => include_str!("plugins/publishing.toml"),
+        Plugin::MavenPublish => include_str!("plugins/maven-publish.toml"),
     }
 }
 

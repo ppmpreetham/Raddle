@@ -15,7 +15,7 @@ use serde::{
 use toml::Spanned;
 
 use super::{
-    ConfigurationId, ReferenceError, Relation, TaskId, TaskSpec,
+    ConfigurationId, PublishingFile, ReferenceError, Relation, TaskId, TaskSpec,
     action::{Action, Command, Compile, FilePattern, FileSource},
     config,
     dependencies::{
@@ -75,6 +75,7 @@ pub struct BuildFile {
     pub transforms: Vec<TransformFile>,
     #[serde(default)]
     pub exclusive_content: Vec<ExclusiveFile>,
+    pub publishing: Option<PublishingFile>,
 }
 
 pub trait Resolve {

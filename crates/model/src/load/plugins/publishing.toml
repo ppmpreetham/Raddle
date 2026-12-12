@@ -1,0 +1,3 @@
+[tasks.publish]
+description = "Publishes all publications produced by this project."
+group = "publishing"

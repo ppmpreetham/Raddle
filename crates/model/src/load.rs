@@ -16,6 +16,7 @@ mod configure;
 mod dependencies;
 mod file;
 mod plugin;
+mod publishing;
 mod resolve;
 mod strategy;
 
@@ -24,12 +25,14 @@ use catalog::CatalogFile;
 use dependencies::DependencyFile;
 use file::{BuildFile, SettingsFile};
 use plugin::{Convention, Plugin};
+use publishing::PublishingFile;
 
 use super::{
-    AttributeValue, Build, Builtin, CapabilityRequest, CatalogError, Configuration, ConfigurationId, Configurations,
-    Credentials, Exclude, FilePattern, FileSource, IvyRepository, IvyRoot, LoadError, LoadErrorKind, Module,
-    ModuleDependency, NotationError, Path, ProjectId, Projects, Properties, ReferenceError, Relation, Repository,
-    StartParameter, TaskId, TaskSpec, Tasks, action,
+    Action, AttributeValue, Build, Builtin, CapabilityRequest, CatalogError, Component, Configuration, ConfigurationId,
+    Configurations, Credentials, Exclude, FilePattern, FileSource, IvyRepository, IvyRoot, LoadError, LoadErrorKind,
+    Module, ModuleDependency, NotationError, Path, ProjectId, Projects, Properties, Publication, PublicationId,
+    Publications, Publish, PublishingRepository, ReferenceError, Relation, Repository, RepositoryId, RepositoryRoot,
+    StartParameter, TaskId, TaskSpec, Tasks, action, is_identifier,
     config::{self, BUILD_FILE, CATALOG_FILE, DEFAULT_STATUS, INTEGRATION_STATUS, SETTINGS_FILE},
     dependency::{self, Catalog, CatalogVersion, Dependency, Library, Options, RichVersion, VersionConstraint},
     error::{self, Source},
@@ -56,6 +59,7 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         mut sources,
         tasks,
         dependencies,
+        publishing,
     } = documents(layout.dirs())?;
     let rules = plugins
         .iter()
@@ -76,14 +80,15 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
         .collect();
     let projects = layout.into_projects(default_tasks, rules, status);
     let catalog = catalog(projects.dir(Projects::ROOT))?;
-    let declared = resolve::declare(&projects, tasks, &plugins)?;
+    let publications = publishing::publications(&projects, publishing, &plugins)?;
+    let declared = resolve::declare(&projects, tasks, &plugins, &publications)?;
     let jvm = plugins
         .iter()
         .map(|plugins| plugins.iter().any(|plugin| plugin.applies(Convention::JvmEcosystem)))
         .collect::<Vec<_>>();
     let (configurations, strategies) =
         configure::configurations(&projects, dependencies, &declared, catalog, &mut sources, &jvm)?;
-    let tasks = declared.finish(&projects, &configurations, &mut sources)?;
+    let tasks = declared.finish(&projects, &configurations, &publications, &mut sources)?;
     let properties = Properties::load(&projects, parameter)?;
     Ok((
         Build {
@@ -92,6 +97,7 @@ pub fn load(start: &FsPath, parameter: StartParameter) -> Result<(Build, Project
             configurations,
             strategies,
             properties,
+            publications,
         },
         current,
     ))
@@ -121,6 +127,7 @@ struct Declarations {
     sources: TiVec<ProjectId, Option<Source>>,
     tasks: TiVec<ProjectId, TaskFiles>,
     dependencies: TiVec<ProjectId, DependencyFile>,
+    publishing: TiVec<ProjectId, Option<PublishingFile>>,
 }
 
 fn documents(dirs: &TiSlice<ProjectId, PathBuf>) -> Result<Declarations, LoadError> {
@@ -128,18 +135,26 @@ fn documents(dirs: &TiSlice<ProjectId, PathBuf>) -> Result<Declarations, LoadErr
         .map(|dir| read::<BuildFile>(&dir.join(BUILD_FILE)).and_then(|file| file.map(declaration).transpose()))
         .process_results(|declarations| {
             declarations.fold(Declarations::default(), |mut all, declaration| {
-                let (default_tasks, plugins, source, tasks, dependencies) = declaration.unwrap_or_default();
+                let (default_tasks, plugins, source, tasks, dependencies, publishing) = declaration.unwrap_or_default();
                 all.default_tasks.push(default_tasks);
                 all.plugins.push(plugins);
                 all.sources.push(source);
                 all.tasks.push(tasks);
                 all.dependencies.push(dependencies);
+                all.publishing.push(publishing);
                 all
             })
         })
 }
 
-type Declaration = (Vec<String>, Vec<Plugin>, Option<Source>, TaskFiles, DependencyFile);
+type Declaration = (
+    Vec<String>,
+    Vec<Plugin>,
+    Option<Source>,
+    TaskFiles,
+    DependencyFile,
+    Option<PublishingFile>,
+);
 
 fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadError> {
     let BuildFile {
@@ -156,6 +171,7 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
         attributes_schema,
         transforms,
         exclusive_content,
+        publishing,
     } = file;
     let plugins = plugins.into_iter().try_fold(Vec::new(), |mut applied, id| {
         let Ok(plugin) = id.get_ref().parse::<Plugin>() else {
@@ -184,7 +200,7 @@ fn declaration((source, file): (Source, BuildFile)) -> Result<Declaration, LoadE
                 transforms,
                 exclusive_content,
             };
-            Ok((default_tasks, plugins, Some(source), tasks, dependencies))
+            Ok((default_tasks, plugins, Some(source), tasks, dependencies, publishing))
         }
         Err(id) => {
             let span = id.span().into();
