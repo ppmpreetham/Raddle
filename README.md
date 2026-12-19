@@ -1,5 +1,7 @@
 # Raddle
 
+[![Listed on Rustyard](https://rustyard.store/badge.svg)](https://rustyard.store/apps/raddle/)
+
 Groovy + Cradle => Gradle
 
 Rust + Cradle => Raddle
